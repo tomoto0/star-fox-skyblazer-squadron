@@ -15,7 +15,7 @@ export const UPGRADE_CATALOG = [
     color: '#ffe066',
     maxRank: 3,
     desc: (nextRank) => nextRank === 1
-      ? 'Unlock <b>LASER LV.4 PLASMA</b> (4-beam solar array, +1 level now) &amp; <b>+18%</b> laser power.'
+      ? 'Unlock the <b>LV.4 PLASMA</b> cap and <b>+18%</b> laser damage. Collect laser upgrades each wave.'
       : `Supercharge primary cannons: <b>+${18 + (nextRank - 1) * 20}%</b> total laser damage &amp; wider muzzle arcs.`,
   },
   {

@@ -1,3 +1,5 @@
+import { enemyReloadRate, leadTime } from '../game/balance.mjs';
+import { BULLET } from './projectiles.js';
 import { refineEnemy } from '../refit/armor.js';
 import * as THREE from 'three';
 import { buildDrone, buildLancer, buildPod, buildTurret, buildMine, buildRay, buildGunship, buildSeeker, buildSniper, buildStrafer, buildBomber, buildFlak, buildAABattery, buildHovertank, buildLauncher, buildSaucer, buildCarrier, buildSiegeCarrier, buildBreacher, buildValkyrie, buildVanguard, buildKraken, buildSilo, buildWyrm, buildScorpion, SHIP_MODELS } from './shipFactory.js';
@@ -78,7 +80,7 @@ const ELITE_TYPES = new Set(['seeker', 'sniper', 'strafer', 'fighter', 'skytalon
 const SMALL_REGULAR_TYPES = new Set(['drone', 'lancer', 'ray', 'relaydrone', 'scout', 'pod']);
 const ENTRY_MODES = new Set(['rear', 'rearPincer', 'sideSweep', 'sidePincer', 'skyDive', 'helixSurround']);
 const ALLY_TARGET_CAPABLE = new Set([
-  'drone', 'relaydrone', 'lancer', 'turret', 'seeker', 'sniper', 'strafer',
+  'drone', 'relaydrone', 'lancer', 'ray', 'turret', 'seeker', 'sniper', 'strafer',
   'flak', 'aabattery', 'saucer', 'carrier', 'skyraider', 'scout', 'fighter', 'skytalon', 'harrier',
   'phantom', 'trilobite', 'cannon', 'shorecannon', 'siegecarrier',
   'breacher', 'valkyrie', 'vanguard', 'kraken', 'silo', 'wyrm', 'scorpion',
@@ -621,6 +623,10 @@ export class Enemies {
 
     const wingmates = game.wingmates?.list ?? [];
     const earlyBarrage = this.difficultyWave <= 3;
+    // Only accelerate ordinary weapon cooldowns. Keep movement, warnings,
+    // burst spacing and the independent boss/rival timers in real seconds.
+    const reloadRate = enemyReloadRate(this.difficultyWave);
+    const reloadDt = dt * reloadRate;
     for (const w of wingmates) w.targetedBy = 0;
 
     for (let i = this.list.length - 1; i >= 0; i--) {
@@ -757,13 +763,13 @@ export class Enemies {
       }
 
       // Crisp muzzle-charge telegraph glint right before close-range weapons fire
-      if (e.fireCd > 0 && e.fireCd < 0.28 && !e.telegraphFired && p.z > -220 && p.z < -34) {
+      if (e.fireCd > 0 && e.fireCd < .28 * reloadRate && !e.telegraphFired && p.z > -220 && p.z < -34) {
         e.telegraphFired = true;
         if (game?.particles?.weaponTelegraph && (e.tier !== 'small' || e.type === 'drone')) {
           const tCol = e.type === 'phantom' ? 0xc088ff : e.type === 'sniper' || e.type === 'lancer' ? 0x72e0ff : 0xff9248;
           game.particles.weaponTelegraph(p.x, p.y, p.z + (e.ground ? 0 : 2.5), tCol, e.tier === 'heavy' ? 1.35 : 0.9);
         }
-      } else if (e.fireCd > 0.36) {
+      } else if (e.fireCd > .36 * reloadRate) {
         e.telegraphFired = false;
       }
 
@@ -853,13 +859,13 @@ export class Enemies {
             e.mesh.rotation.z = e.bankZ;
           }
           e.mesh.rotation.x = damp(e.mesh.rotation.x, clamp((p.y - prevY) * 1.6 + pitchBias, -0.58, 0.58), 6, dt);
-          e.fireCd -= dt;
+          e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -250 && p.z < -28) {
             e.fireCd = earlyBarrage ? rand(0.95, 1.48) : rand(1.25, 2.05);
             const atk = e.attackIdx++ % 3;
             if (atk === 0) {
               this._aimedShot(e, player, proj, 'orb');
-              if ((earlyBarrage && Math.random() < 0.34) || (this.difficultyWave >= 5 && Math.random() < 0.42)) {
+              if (Math.random() < (earlyBarrage ? .53 : .66)) {
                 this._scheduleShot(earlyBarrage ? 0.135 : 0.15, () => e.alive && !e.dying && this._aimedShot(e, player, proj, 'orb', earlyBarrage ? 0.85 : 1.05));
               }
             } else if (atk === 1) {
@@ -884,7 +890,7 @@ export class Enemies {
           p.y = clamp(e.y0 + Math.sin(ang * 2) * 10.5, 9, 76);
           e.mesh.rotation.y += dt * 2.6;
           e.mesh.rotation.z = clamp((prevX - p.x) * 2.6 + Math.cos(ang) * 0.45, -1.1, 1.1);
-          e.fireCd -= dt;
+          e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -250 && p.z < -28) {
             e.fireCd = rand(1.3, 1.95);
             const atk = e.attackIdx++ % 3;
@@ -919,12 +925,12 @@ export class Enemies {
             e.rollBurst = 0.44;
             e.rollDir = -e.side;
           }
-          e.fireCd -= dt;
+          e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -245 && p.z < -28) {
             e.fireCd = earlyBarrage ? rand(1.2, 1.85) : rand(1.5, 2.3);
             const atk = e.attackIdx++ % 3;
             if (atk === 0) {
-              const shots = earlyBarrage ? 2 : this.difficultyWave >= 7 ? 3 : 2;
+              const shots = this.difficultyWave >= 7 ? 4 : 3;
               for (let k = 0; k < shots; k++) {
                 if (k === 0) this._aimedShot(e, player, proj, 'bolt', earlyBarrage ? 1.0 : 1.25);
                 else this._scheduleShot(k * 0.12, () => e.alive && !e.dying && this._aimedShot(e, player, proj, 'bolt', earlyBarrage ? 1.0 : 1.25));
@@ -948,7 +954,7 @@ export class Enemies {
           e.podOpen = damp(e.podOpen, charging ? 1.0 : 0.0, charging ? 7.5 : 4.2, dt);
           e.mesh.rotation.y += dt * (1.85 + e.podOpen * 3.8);
           e.mesh.rotation.z = Math.sin(u) * 0.24;
-          e.fireCd -= dt;
+          e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -245 && p.z < -34) {
             e.fireCd = earlyBarrage ? 1.95 : 2.25;
             const atk = e.attackIdx++ % 3;
@@ -972,7 +978,7 @@ export class Enemies {
         case 'turret': {
           _v1.set(player.x, player.y, PLAYER_Z).sub(p);
           e.mesh.rotation.y = Math.atan2(_v1.x, _v1.z) + Math.PI;
-          e.fireCd -= dt;
+          e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -270 && p.z < -34) {
             e.fireCd = earlyBarrage ? rand(1.35, 2.05) : rand(1.65, 2.45);
             const atk = e.attackIdx++ % 3;
@@ -1027,7 +1033,7 @@ export class Enemies {
           e.mesh.rotation.z = e.bankZ;
           e.mesh.rotation.x = damp(e.mesh.rotation.x, clamp((p.y - prevY) * 1.5, -0.52, 0.52), 5.5, dt);
           if (e.mesh.userData.body) e.mesh.userData.body.rotation.x = Math.sin(e.age * 8.5) * 0.28;
-          e.fireCd -= dt;
+          e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -195 && p.z < -34) {
             e.fireCd = rand(1.75, 2.55);
             const atk = e.attackIdx++ % 3;
@@ -1054,7 +1060,7 @@ export class Enemies {
           e.mesh.lookAt(this._targetPosition(e, player, _v1));
           e.bankZ = damp(e.bankZ, clamp((prevX - p.x) * 2.2, -0.45, 0.45), 4, dt);
           e.mesh.rotation.z = e.bankZ;
-          e.fireCd -= dt;
+          e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -270 && p.z < -30) {
             e.fireCd = rand(1.45, 2.15);
             const atk = e.attackIdx++ % 3;
@@ -1097,7 +1103,7 @@ export class Enemies {
           p.z = damp(p.z, e.wp.z, acc * 1.15, dt);
           e.mesh.lookAt(_v1.copy(e.wp));
           e.mesh.rotation.z += clamp((prevX - p.x) * 2.2, -0.95, 0.95);
-          e.fireCd -= dt;
+          e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && e.aiState === 'dive' && p.z > -240 && p.z < -30) {
             e.fireCd = rand(1.3, 1.95);
             const atk = e.attackIdx++ % 3;
@@ -1131,7 +1137,7 @@ export class Enemies {
           p.z = damp(p.z, e.wp.z, tooClose ? 3.2 : 1.6, dt);
           if (e.mesh.userData.ring) e.mesh.userData.ring.rotation.z += dt * (locking ? 6.8 : 1.9);
           e.mesh.lookAt(this._targetPosition(e, player, _v1));
-          e.fireCd -= dt;
+          e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -250 && p.z < -42 && !tooClose) {
             e.fireCd = rand(1.75, 2.55);
             e.wpT = 0.25; // immediately dart to new sniping perch after firing!
@@ -1168,7 +1174,7 @@ export class Enemies {
           p.y = damp(p.y, e.wp.y, 1.45, dt);
           e.mesh.lookAt(this._targetPosition(e, player, _v1));
           e.mesh.rotation.z = clamp((p.x - prevX) * -5.8, -1.22, 1.22);
-          e.fireCd -= dt;
+          e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -260 && p.z < -34) {
             e.fireCd = rand(1.35, 2.0);
             const atk = e.attackIdx++ % 3;
@@ -1199,7 +1205,7 @@ export class Enemies {
           p.y = clamp(e.y0 + Math.sin(u * 1.4) * 6.5, 16, 76);
           e.mesh.rotation.y = Math.sin(u * 0.6) * 0.16;
           e.mesh.rotation.z = clamp((prevX - p.x) * 1.8, -0.32, 0.32);
-          e.fireCd -= dt;
+          e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -260 && p.z < -38) {
             e.fireCd = rand(2.0, 2.85);
             const atk = e.attackIdx++ % 3;
@@ -1225,7 +1231,7 @@ export class Enemies {
           const head = e.mesh.userData.head;
           _v1.set(player.x, player.y, PLAYER_Z).sub(p);
           if (head) head.rotation.y = damp(head.rotation.y, Math.atan2(_v1.x, _v1.z) + Math.PI, 4, dt);
-          e.fireCd -= dt;
+          e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -280 && p.z < -28) {
             e.fireCd = rand(1.9, 2.7);
             const atk = e.attackIdx++ % 3;
@@ -1257,7 +1263,7 @@ export class Enemies {
           }
           if (radar) radar.rotation.z += dt * (1.35 + (e.fireCd < 0.48 ? 3.8 : 0));
           if (sensorMat?.emissive) sensorMat.emissiveIntensity = e.fireCd < 0.48 ? 2.35 : 1.25 + Math.sin(e.age * 3.2) * 0.16;
-          e.fireCd -= dt;
+          e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -290 && p.z < -30) {
             e.fireCd = rand(2.4, 3.3);
             const muzzle = e.mesh.userData.muzzle;
@@ -1288,7 +1294,7 @@ export class Enemies {
           e.mesh.rotation.z = clamp((prevX - p.x) * 1.4, -0.24, 0.24);
           const turret = e.mesh.userData.turret;
           if (turret) { _v1.set(player.x, player.y, PLAYER_Z).sub(p); turret.rotation.y = damp(turret.rotation.y, Math.atan2(_v1.x, _v1.z) + Math.PI, 5, dt); }
-          e.fireCd -= dt;
+          e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -280 && p.z < -28) {
             e.fireCd = rand(1.75, 2.45);
             const atk = e.attackIdx++ % 3;
@@ -1307,7 +1313,7 @@ export class Enemies {
         case 'launcher': {
           const rack = e.mesh.userData.rack;
           if (rack) rack.rotation.z = Math.sin(e.age * 1.5) * 0.12;
-          e.fireCd -= dt;
+          e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -280 && p.z < -28) {
             e.fireCd = rand(2.7, 3.6);
             const atk = e.attackIdx++ % 3;
@@ -1346,7 +1352,7 @@ export class Enemies {
           e.mesh.rotation.z = clamp((prevX - p.x) * 1.8, -0.45, 0.45);
           e.mesh.rotation.x = clamp((p.y - prevY) * 1.1, -0.32, 0.32);
           if (e.mesh.userData.lights) e.mesh.userData.lights.rotation.y -= dt * 6.5;
-          e.fireCd -= dt;
+          e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -230 && p.z < -42) {
             e.fireCd = rand(1.6, 2.35);
             const atk = e.attackIdx++ % 3;
@@ -1374,7 +1380,7 @@ export class Enemies {
             for (let k = 0; k < (this.difficultyWave >= 9 ? 2 : 1); k++) this.spawn('drone', { x: p.x + rand(-8, 8), y: Math.max(8, p.y - 4), z: p.z - 8, speed: 1.05, maneuver: 'splitBreak', splitSide: k ? 1 : -1 });
             game.hud?.alert?.('⚠ FIGHTERS LAUNCHED', 1.2);
           }
-          e.fireCd -= dt;
+          e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -265 && p.z < -45) {
             e.fireCd = rand(1.7, 2.5);
             const atk = e.attackIdx++ % 3;
@@ -1398,7 +1404,7 @@ export class Enemies {
             for (let k = 0; k < (this.difficultyWave >= 10 ? 2 : 1); k++) this.spawn('relaydrone', { x: p.x + rand(-10, 10), y: Math.max(10, p.y - 5), z: p.z - 10, speed: 1.05 });
             game.hud?.alert?.('⚠ RELAY DRONES LAUNCHED', 1.2);
           }
-          e.fireCd -= dt;
+          e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -265 && p.z < -45) {
             e.fireCd = rand(1.8, 2.6);
             const atk = e.attackIdx++ % 3;
@@ -1429,7 +1435,7 @@ export class Enemies {
           p.y = damp(p.y, e.wp.y, 1.65, dt);
           e.mesh.rotation.y += dt * 1.45;
           e.mesh.rotation.z = clamp((prevX - p.x) * 2.2, -0.58, 0.58);
-          e.fireCd -= dt;
+          e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -260 && p.z < -36) {
             e.fireCd = rand(1.5, 2.25);
             const atk = e.attackIdx++ % 3;
@@ -1463,7 +1469,7 @@ export class Enemies {
           e.mesh.lookAt(this._targetPosition(e, player, _v1));
           e.mesh.rotation.z = clamp((p.x - pvx) * -6.2, -1.28, 1.28);
           e.mesh.rotation.x += clamp((p.y - pvy) * 0.14, -0.35, 0.35);
-          e.fireCd -= dt;
+          e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -255 && p.z < -28) {
             e.fireCd = e.type === 'skytalon' ? rand(1.55, 2.25) : rand(1.4, 2.05);
             const atk = e.attackIdx++ % 3;
@@ -1502,7 +1508,7 @@ export class Enemies {
           e.mesh.lookAt(this._targetPosition(e, player, _v1));
           e.mesh.rotation.x = clamp((p.y - oldY) * 0.18, -0.68, 0.68);
           e.mesh.rotation.z = clamp((oldX - p.x) * 5.2, -1.25, 1.25);
-          e.fireCd -= dt;
+          e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -255 && p.z < -30) {
             e.fireCd = rand(1.4, 2.05);
             const atk = e.attackIdx++ % 3;
@@ -1543,7 +1549,7 @@ export class Enemies {
           e.baseScale = (e.mesh.userData.meshScale ?? 1) * blinkPinch * (0.95 + (Math.sin(e.age * 8) + 1) * 0.04);
           e.mesh.rotation.z = Math.cos(e.age * 3.0 + e.phase) * 0.62;
           e.mesh.lookAt(this._targetPosition(e, player, _v1));
-          e.fireCd -= dt;
+          e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -255 && p.z < -30) {
             e.fireCd = rand(1.65, 2.35);
             const atk = e.attackIdx++ % 3;
@@ -1573,7 +1579,7 @@ export class Enemies {
             this.spawn('phantom', { x: p.x + 10, y: Math.max(20, p.y + 2), z: p.z - 16, speed: 0.92 });
             game.hud?.alert?.('⚠ PHASE ESCORTS DEPLOYED', 1.25);
           }
-          e.fireCd -= dt;
+          e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -275 && p.z < -42) {
             e.fireCd = rand(1.85, 2.7);
             const atk = e.attackIdx++ % 3;
@@ -1609,7 +1615,7 @@ export class Enemies {
             audio.escortLaunch();
             game.hud?.alert?.('⚠ AEGIS ESCORT WAVE', 1.35);
           }
-          e.fireCd -= dt;
+          e.fireCd -= reloadDt;
           const bayGlow = e.mesh.userData.glow;
           const charge = clamp((0.82 - Math.max(0, e.fireCd)) / 0.82, 0, 1);
           if (bayGlow) {
@@ -1654,7 +1660,7 @@ export class Enemies {
           e.mesh.rotation.z = clamp((prevX - p.x) * 1.1, -0.18, 0.18);
           _v1.set(player.x, player.y, PLAYER_Z).sub(p);
           e.mesh.rotation.y = damp(e.mesh.rotation.y, Math.atan2(_v1.x, _v1.z) + Math.PI, 2.4, dt);
-          e.fireCd -= dt;
+          e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -280 && p.z < -28) {
             e.fireCd = rand(1.9, 2.75);
             const atk = e.attackIdx++ % 3;
@@ -1674,7 +1680,7 @@ export class Enemies {
         case 'shorecannon': {
           _v1.set(player.x, player.y, PLAYER_Z).sub(p);
           e.mesh.rotation.y = damp(e.mesh.rotation.y, Math.atan2(_v1.x, _v1.z) + Math.PI, 2.6, dt);
-          e.fireCd -= dt;
+          e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -280 && p.z < -28) {
             const heavy = e.type === 'trilobite';
             e.fireCd = heavy ? rand(1.9, 2.7) : rand(2.0, 2.85);
@@ -1700,7 +1706,7 @@ export class Enemies {
           e.mesh.rotation.z = Math.sin(e.age * 2.8) * 0.085;
           _v1.set(player.x, player.y, PLAYER_Z).sub(p);
           e.mesh.rotation.y = damp(e.mesh.rotation.y, Math.atan2(_v1.x, _v1.z) + Math.PI, 1.8, dt);
-          e.fireCd -= dt;
+          e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -285 && p.z < -28) {
             e.fireCd = rand(2.4, 3.3);
             const origin = new THREE.Vector3(p.x, p.y + 6, p.z);
@@ -1731,7 +1737,7 @@ export class Enemies {
           e.mesh.rotation.z = Math.sin(e.age * 1.1 + e.phase) * 0.075;
           e.mesh.rotation.x = Math.cos(e.age * 0.85 + e.phase) * 0.04;
           e.mesh.rotation.y = damp(e.mesh.rotation.y, Math.sin(e.age * 0.26 + e.phase) * 0.32, 1.5, dt);
-          e.fireCd -= dt;
+          e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -295 && p.z < -36) {
             e.fireCd = big ? rand(1.45, 2.05) : rand(1.85, 2.55);
             const deckOrigin = new THREE.Vector3(p.x, p.y + 6, p.z);
@@ -1797,7 +1803,7 @@ export class Enemies {
           }
           if (u.wingL) { u.wingL.rotation.y = e.wingFold * 0.72; u.wingL.rotation.z = -e.wingFold * 0.48; }
           if (u.wingR) { u.wingR.rotation.y = -e.wingFold * 0.72; u.wingR.rotation.z = e.wingFold * 0.48; }
-          e.fireCd -= dt;
+          e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && e.age > 0.85 && p.z > -245 && p.z < -26) {
             e.fireCd = rand(1.4, 2.05);
             const atk = e.attackIdx++ % 3;
@@ -1850,7 +1856,7 @@ export class Enemies {
           }
           if (u.wingL) { u.wingL.rotation.y = e.wingFold * 0.56; u.wingL.rotation.z = -e.wingFold * 0.42; }
           if (u.wingR) { u.wingR.rotation.y = -e.wingFold * 0.56; u.wingR.rotation.z = e.wingFold * 0.42; }
-          e.fireCd -= dt;
+          e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && e.age > 0.72 && p.z > -245 && p.z < -26) {
             e.fireCd = rand(1.3, 1.95);
             const atk = e.attackIdx++ % 3;
@@ -1885,7 +1891,7 @@ export class Enemies {
           e.bankZ = damp(e.bankZ, clamp((prevX - p.x) * 4.4, -1.24, 1.24), 6.2, dt);
           e.mesh.rotation.z = e.bankZ;
           e.mesh.rotation.x += clamp((p.y - prevY) * 0.14, -0.35, 0.35);
-          e.fireCd -= dt;
+          e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && Math.abs(p.x) < 185 && p.z > -240 && p.z < -26) {
             e.fireCd = rand(1.25, 1.9);
             const atk = e.attackIdx++ % 3;
@@ -1968,7 +1974,7 @@ export class Enemies {
               game?.particles?.emit?.(p.x, 4.0, p.z, { count: 16, speed: 34, vy: 26, color: 0xffffff, color2: 0x46e6ff, life: 0.44, size: 3.2, drag: 2.0 });
             }
           }
-          e.fireCd -= dt;
+          e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && e.popErupted && p.y > 10 && p.z > -245 && p.z < -26) {
             e.fireCd = rand(1.35, 1.95);
             const atk = e.attackIdx++ % 3;
@@ -2014,7 +2020,7 @@ export class Enemies {
             }
           }
           if (u.hatch) u.hatch.position.y = (0.2 - p.y) / (e.baseScale || 1);
-          e.fireCd -= dt;
+          e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && e.popErupted && p.y > 9.0 && p.z > -275 && p.z < -28) {
             e.fireCd = rand(1.45, 2.15);
             const muzzlePos = new THREE.Vector3(p.x, p.y + 1.2, p.z - 4);
@@ -2101,7 +2107,7 @@ export class Enemies {
               seg.lookAt(u.segs[si - 1].position);
             }
           }
-          e.fireCd -= dt;
+          e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && e.popErupted && p.y > 10 && p.z > -245 && p.z < -26) {
             e.fireCd = rand(1.35, 1.95);
             const atk = e.attackIdx++ % 3;
@@ -2176,7 +2182,7 @@ export class Enemies {
             e.mesh.rotation.z = e.bankZ;
             e.mesh.rotation.x = damp(e.mesh.rotation.x, clamp((p.y - prevY) * 1.2, -0.55, 0.55), 5.5, dt);
           }
-          e.fireCd -= dt;
+          e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && e.popErupted && p.y > 10 && p.z > -245 && p.z < -26) {
             e.fireCd = rand(1.35, 1.95);
             const stingerPos = new THREE.Vector3(p.x, p.y + 7.5 * e.baseScale, p.z - 4);
@@ -2560,7 +2566,7 @@ export class Enemies {
           && w.danger <= 0 && (w.targetedBy ?? 0) < 1
           && Math.abs(w.z - e.mesh.position.z) < 220
           && Math.hypot(w.x - e.mesh.position.x, w.y - e.mesh.position.y) < 220) : [];
-        const allyTargetChance = this.difficultyWave <= 3 ? 0.32 : 0.26;
+        const allyTargetChance = this.difficultyWave <= 3 ? .36 : .40;
         if (candidates.length && Math.random() < allyTargetChance) {
           const least = Math.min(...candidates.map((w) => w.targetedBy ?? 0));
           const pool = candidates.filter((w) => (w.targetedBy ?? 0) === least);
@@ -2584,8 +2590,12 @@ export class Enemies {
     const w = e.allyTarget && e.allyTarget.hidden <= 0 && e.allyTarget.mesh.visible && e.allyTarget.hp > 0 ? e.allyTarget : null;
     const target = w ?? player;
     const targetZ = w ? w.z : PLAYER_Z;
-    _v1.set(target.x + (target.vx ?? 0) * 0.11 * leadMul, target.y + (target.vy ?? 0) * 0.08 * leadMul, targetZ).sub(p);
-    const shotType = w && (type === 'orb' || type === 'bolt') && Math.random() < 0.55 ? 'homing' : type;
+    const shotType = w && (type === 'orb' || type === 'bolt') && Math.random() < .70 ? 'homing' : type;
+    const shot = BULLET[shotType] ?? BULLET.orb;
+    const distance = Math.hypot(target.x - p.x, target.y - p.y, targetZ - p.z);
+    const lead = leadTime(distance, shot.speed, this.difficultyWave, leadMul);
+    _v1.set(target.x + (target.vx ?? 0) * lead, target.y + (target.vy ?? 0) * lead,
+      targetZ + (w?.vz ?? 0) * lead).sub(p);
     proj.fireEnemy(p.clone(), _v1.clone(), shotType, null, w, extra);
   }
 
@@ -2595,7 +2605,7 @@ export class Enemies {
     const half = (count - 1) * 0.5;
     for (let k = 0; k < count; k++) {
       const off = k - half;
-      _v1.set(player.x + off * spreadX, player.y + Math.abs(off) * spreadY, PLAYER_Z).sub(p);
+      _v1.set(player.x + off * spreadX * .78, player.y + Math.abs(off) * spreadY * .78, PLAYER_Z).sub(p);
       proj.fireEnemy(p.clone(), _v1.clone(), type);
     }
   }

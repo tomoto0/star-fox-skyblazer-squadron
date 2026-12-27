@@ -1587,3 +1587,110 @@ body.touch-device #perf-badge { right: auto; left: 16px; bottom: auto; top: 106p
   box-shadow: 0 0 20px #ffbd4255;
   border-color: #ffcc61;
 }
+
+/* The title remains a tap target outside the existing menu buttons. */
+.install-tip {
+  display: flex; align-items: center; gap: 12px;
+  width: min(520px, 92vw); margin: 18px auto 0; padding: 10px 14px;
+  text-align: left; color: #dce9ff; font: 500 13px/1.4 system-ui, sans-serif;
+  background: #0b1736da; border: 1px solid #81c6ed55; border-radius: 12px;
+}
+.install-tip img { border-radius: 8px; flex: none; }
+.install-tip strong { display: block; color: #83eaff; margin-bottom: 2px; }
+.install-tip b { color: white; white-space: nowrap; }
+.install-tip svg { width: 14px; height: 15px; vertical-align: -2px; stroke: #83eaff; stroke-width: 1.8; fill: none; }
+@media (max-width: 600px) {
+  .install-tip { max-width: 370px; padding: 10px; gap: 10px; font-size: 12px; }
+  .title-actions { gap: 8px; }
+}
+@media (max-height: 750px) {
+  #title-press, body.touch-device #title-press { margin-top: 18px; }
+  #title-controls { margin-top: 16px; padding: 9px 18px; }
+  #title-foot { bottom: 10px; }
+  .title-actions, .install-tip { margin-top: 12px; }
+}
+@media (max-height: 640px) {
+  #title-controls, #title-foot { display: none; }
+  #title-logo { font-size: min(18vw, 19vh); }
+  #title-sub { font-size: 13px; letter-spacing: 5px; }
+  #title-press, body.touch-device #title-press { margin-top: 10px; }
+  .install-tip { padding: 7px 12px; font-size: 12px; }
+  .title-actions { margin-top: 10px; }
+  #title-unlock { margin-top: 6px; }
+}
+
+#ending-movie {
+  position: fixed; inset: 0; z-index: 500; background: #01030a;
+  cursor: default; outline: none; color: #def6ff; pointer-events: auto;
+}
+#ending-video {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: contain; pointer-events: none;
+}
+#movie-status {
+  position: absolute; inset: 42% 0 auto; text-align: center;
+  font: 600 15px system-ui, sans-serif; text-shadow: 0 2px 6px #000;
+}
+.movie-tools {
+  position: absolute; display: flex; gap: 8px; align-items: center;
+  right: max(14px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom));
+}
+.movie-tools button {
+  padding: 0 16px; height: 44px; min-width: 44px; border-radius: 24px;
+  background: #071329bb; border: 1px solid #97cde670; color: white;
+  font: 600 14px system-ui, sans-serif; cursor: pointer; touch-action: manipulation;
+}
+#movie-full { padding: 0 10px; }
+#movie-full svg { width: 20px; height: 20px; stroke: currentColor; stroke-width: 2; fill: none; vertical-align: middle; }
+.movie-tools button:disabled { opacity: .45; cursor: default; }
+.movie-tools button:focus-visible { outline: 2px solid white; }
+#movie-sound.prompt { background: #95f2ff; color: #0a1b38; }
+
+/* Keep the debrief and score entry reachable when a phone is sideways. */
+body.touch-device #btn-end-title span { display: none; }
+body.touch-device #btn-end-title { min-height: 42px; }
+@media (max-width: 700px) and (orientation: portrait) {
+  #ending-screen { justify-content: center; }
+  .ending-header { margin-top: 0; }
+  .ending-unlock { max-width: 92vw; line-height: 1.35; }
+  .ending-stats span { letter-spacing: .8px; }
+  .ending-stats b { font-size: min(6vw, 28px); }
+}
+@media (orientation: portrait) and (max-height: 610px) {
+  .ending-track, .ending-rule { display: none; }
+  .ending-stamp { margin-top: 14px; font-size: 36px; }
+  .ending-message, .ending-stats { margin-top: 10px; }
+}
+@media (orientation: landscape) and (max-height: 570px) {
+  #ending-screen { justify-content: center; }
+  .ending-track, .ending-rule { display: none; }
+  .ending-header { margin-top: 0; font-size: 10px; letter-spacing: 3px; }
+  .ending-stamp { margin-top: 2.2vh; font-size: min(6vw, 9.5vh); letter-spacing: .8vw; }
+  .ending-subtitle { margin-top: 2vh; font-size: 12px; letter-spacing: 4px; }
+  .ending-comms { margin-top: 3vh; gap: 18px; }
+  .ending-pilot { font-size: 9px; gap: 2px; }
+  .ending-pilot.leader { transform: translateY(-5px); }
+  .ending-pilot img { width: 10vh; height: 10vh; }
+  .ending-pilot.leader img { width: 12vh; height: 12vh; }
+  .ending-message { margin-top: 1.4vh; font-size: 11px; letter-spacing: .8px; }
+  .ending-stats { margin-top: 2vh; width: min(600px, 84vw); }
+  .ending-stats div { padding: 5px; }
+  .ending-stats b { font-size: 22px; }
+  .ending-epilogue { margin-top: 1.5vh; font-size: 11px; letter-spacing: 1px; }
+  .ending-epilogue em { display: inline; }
+  .ending-unlock { margin-top: 1.4vh; font-size: 10px; letter-spacing: 1px; }
+  .ending-prompt { margin-top: 2vh; }
+}
+@media (max-height: 365px) {
+  .ending-epilogue, .ending-message { display: none; }
+}
+@media (max-height: 560px) {
+  #rank-entry-screen { padding: 8px; }
+  .rank-entry-frame { max-height: 100%; overflow-y: auto; touch-action: pan-y; padding: 12px 24px; }
+  .rank-entry-frame h1 { font-size: 26px; margin: 3px 0; }
+  .rank-entry-score { margin: 6px 0; padding: 4px; }
+  .rank-entry-score b { margin-top: 0; font-size: 24px; }
+  #rank-entry-copy { margin-bottom: 8px; font-size: 12px; }
+  #rank-entry-name { padding: 8px; }
+  .rank-entry-actions, .rank-entry-note { margin-top: 8px; }
+}

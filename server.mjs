@@ -1,3 +1,4 @@
+import { createEndingMedia } from './server/ending-media.mjs';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:http';
 import { gzipSync, deflateSync } from 'node:zlib';
@@ -15,6 +16,7 @@ const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png',
   '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml', '.woff2': 'font/woff2',
+  '.m4a': 'audio/mp4', '.mp4': 'video/mp4', '.glb': 'model/gltf-binary',
   '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav',
   '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8',
 };
@@ -95,10 +97,23 @@ function writeHtml(req, res, status, headers, html) {
   return write(res, status, { ...headers, Vary: vary, 'Content-Length': source.length }, source);
 }
 
+const endingMedia = createEndingMedia();
+const bundledMedia = createEndingMedia({ api: '', key: '' });
+endingMedia.warm();
+
 createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://request.local');
     const pathname = decodeURIComponent(url.pathname);
+    // Do not expose local credentials or repository files via the static server.
+    if (pathname.split('/').some(s => s.startsWith('.') && s !== '.well-known')) {
+      return write(res, 404, {}, 'not found');
+    }
+    if (pathname === '/api/media') return await endingMedia.serve(req, res);
+    if (pathname === '/assets/video/skyblazer_ending_movie.mp4') {
+      // Keep the client retry independent of a faulty storage connection.
+      return await bundledMedia.serve(req, res);
+    }
     const origin = getOrigin(req);
 
     // Stable, same-origin, non-redirecting OGP image route. Its source asset is
@@ -153,7 +168,7 @@ createServer(async (req, res) => {
     const isCode = /\.(?:html|js|mjs|css)$/i.test(file);
     const cache = (isLocal && isCode)
       ? 'no-store, must-revalidate'
-      : /\.(?:js|mjs|css|png|jpe?g|svg|woff2|ico|mp3|ogg|wav|glb|gltf|bin)$/i.test(file)
+      : /\.(?:js|mjs|css|png|jpe?g|svg|woff2|ico|mp3|m4a|ogg|wav|glb|gltf|bin)$/i.test(file)
         ? 'public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400'
         : 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400';
     return write(res, 200, {
@@ -165,4 +180,4 @@ createServer(async (req, res) => {
   } catch {
     return write(res, 404, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=60' }, 'not found');
   }
-}).listen(PORT, '0.0.0.0', () => console.log(`serving on http://0.0.0.0:${PORT}`));
+}).listen(PORT, process.env.HOST || '0.0.0.0', () => console.log(`serving on port ${PORT}`));

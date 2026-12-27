@@ -1,3 +1,5 @@
+import { lootRetention } from './balance.mjs';
+import { EndingMovie } from '../ui/endingMovie.js';
 import { sweptContact } from '../core/util.js';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -111,6 +113,7 @@ export class Game {
     this.rival = new RivalDuel(this.scene, this);
     this.hud = new Hud();
     this.settings = this._loadSettings();
+    this.movie = new EndingMovie(this.settings, () => this._toggleMute());
     this._applySettings();
     this._deflectPopCd = 0;
     this._wasBoosting = false;
@@ -434,6 +437,8 @@ export class Game {
   }
 
   _returnToTitle() {
+    this.movie.reset();
+    audio.setMovie(false);
     $('gameover-screen').classList.add('hidden');
     $('victory-screen').classList.add('hidden');
     $('ending-screen').classList.add('hidden');
@@ -470,7 +475,7 @@ export class Game {
     this._upgradeChoices = [];
     this._upgradeNextWave = null;
     if (veteran) {
-      // Veteran Afterburner+ deploys with Lv4 Plasma & Armor Piercer online for endgame HP!
+      // Veterans retain the higher laser ceiling and piercing module.
       this.upgradeRanks.overcharge = 1;
       this.upgradeRanks.piercer = 1;
     }
@@ -484,7 +489,7 @@ export class Game {
     this._pendingRankRun = null;
     this._rankEntryOffered = false;
     this._lastRankedEntryId = null;
-    this.player.laserLevel = veteran ? 4 : 1;
+    this.player.laserLevel = 1;
     this.player.bombs = veteran ? 5 : 3;
     this.player.meter = 100;
     this.hud?.setUpgrades?.(formatUpgradeBadges(this.upgradeRanks), 0);
@@ -534,11 +539,15 @@ export class Game {
     return pick(pool);
   }
 
-  /** Comprehensive loot drops across all 36+ enemy classes — keeps late-wave HP/damage scaling rewarding! */
-  _dropLoot(e) {
+  _dropLoot(e, squadWipe = false) {
+    if (Math.random() >= lootRetention(this.wave)) return;
     const p = e.mesh.position;
+    if (squadWipe) {
+      this.pickups.spawn(this._pickSmartLoot(true), p.x, p.y + 1.5, p.z);
+      audio.pickup();
+    }
     const t = e.type;
-    // Capital warships & heavy armor: guaranteed smart tactical drop + bonus gold ring
+    // Capital warships & heavy armor: smart tactical drop + bonus gold ring
     if (
       t === 'dreadwing' || t === 'siegecarrier' || t === 'frigate' || t === 'skyraider'
       || t === 'carrier' || t === 'gunboat' || t === 'mech' || t === 'aabattery'
@@ -580,6 +589,9 @@ export class Game {
   }
 
   startGame(mode = 'standard') {
+    this.movie.reset();
+    audio.setMovie(false);
+    audio.unlock();
     this.runMode = mode === 'afterburner' && this.progress.afterburnerUnlocked ? 'afterburner' : 'standard';
     this.resetRun();
     this.wave = this.runMode === 'afterburner' ? 13 : 1;
@@ -617,6 +629,9 @@ export class Game {
   loadWave(n) {
     this._cancelEncounter();
     this.wave = n;
+    this.player.laserLevel = 1;
+    this.overdriveT = 0;
+    this.hud.setLaserLevel(1, this.build.maxLaserLevel);
     this.enemies.setDifficultyWave(n);
     const spec = WAVES[n];
     this.waveSpec = spec;
@@ -746,7 +761,8 @@ export class Game {
     this.input.settings.sensitivity = s.sensitivity;
     audio.setMuted(s.muted);
     audio.setVolume(s.volume);
-    this.hud.setQuickTools({ autoFire: s.autoFire, muted: s.muted });
+    this.movie.syncAudio();
+    this.hud.setQuickTools({ autoFire: s.autoFire, muted: s.muted || !s.volume });
 
     const setToggle = (id, on) => {
       const btn = $(id);
@@ -757,7 +773,7 @@ export class Game {
     };
     setToggle('opt-invert-y', s.invertY);
     setToggle('opt-autofire', s.autoFire);
-    setToggle('opt-audio', !s.muted);
+    setToggle('opt-audio', !s.muted && s.volume > 0);
     setToggle('opt-perf-hud', s.showPerf);
     const volEl = $('opt-volume');
     if (volEl) volEl.value = String(Math.round(s.volume * 100));
@@ -801,10 +817,11 @@ export class Game {
     }
   }
   _toggleMute() {
-    audio.init();
-    this.settings.muted = !this.settings.muted;
+    this.settings.muted = !this.settings.muted && this.settings.volume > 0;
+    if (!this.settings.muted && !this.settings.volume) this.settings.volume = 1;
     this._saveSettings();
     this._applySettings();
+    audio.unlock();
   }
   _syncPauseModal(fromTitle = false) {
     if ($('pause-kicker')) $('pause-kicker').textContent = fromTitle ? 'FLIGHT CONFIGURATION' : 'COCKPIT TACTICAL MENU';
@@ -885,7 +902,23 @@ export class Game {
 
   /* ================= input bindings ================= */
   _bindKeys() {
+    // Capture before the touch controls stop propagation. An interrupted
+    // iOS audio session may need a fresh gesture beyond the first tap.
+    const unlock = () => audio.unlock();
+    for (const type of ['pointerup', 'touchend', 'click', 'keydown']) {
+      window.addEventListener(type, unlock, { capture: true, passive: true });
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && audio.enabled) audio.resume();
+    });
+    window.addEventListener('pageshow', () => { if (audio.enabled) audio.resume(); });
     addEventListener('keydown', (e) => {
+      if (this.state === 'movie') {
+        if (e.repeat) { e.preventDefault(); return; }
+        if (e.code === 'KeyM') this._toggleMute();
+        if (e.code === 'Escape') this.movie.requestSkip();
+        return;
+      }
       if (this.state === 'branch') {
         if (e.code === 'Digit1' || e.code === 'ArrowLeft') this._chooseBranch('pursue');
         else if (e.code === 'Digit2' || e.code === 'ArrowRight') this._chooseBranch('guard');
@@ -939,7 +972,7 @@ export class Game {
     addEventListener('mousedown', (e) => {
       if (this.state === 'title' && !e.target.closest('.title-actions, #title-ranking-button, #title-settings-button')) this._confirm();
     });
-    this.renderer.domElement.addEventListener('pointerdown', (e) => {
+    this.renderer.domElement.addEventListener('pointerup', (e) => {
       if (e.pointerType === 'touch' && this.state === 'title') {
         e.preventDefault();
         this._confirm();
@@ -983,10 +1016,10 @@ export class Game {
     $('opt-autofire')?.addEventListener('click', () => this._toggleAutoFire(false));
     $('opt-audio')?.addEventListener('click', () => this._toggleMute());
     $('opt-volume')?.addEventListener('input', (e) => {
-      audio.init();
       this.settings.volume = clamp(Number(e.target.value) / 100, 0, 1);
       if (this.settings.volume > 0 && this.settings.muted) this.settings.muted = false;
       this._saveSettings(); this._applySettings();
+      audio.unlock();
     });
     $('opt-sensitivity')?.addEventListener('input', (e) => {
       this.settings.sensitivity = clamp(Number(e.target.value) / 100, 0.6, 1.5);
@@ -1007,7 +1040,7 @@ export class Game {
     // Clickable end-screen buttons
     $('btn-go-retry')?.addEventListener('click', () => {
       if (this.state !== 'gameover') return;
-      audio.init(); audio.resume(); audio.ui();
+      audio.unlock(); audio.ui();
       this.startGame(this.runMode);
     });
     $('btn-go-title')?.addEventListener('click', () => {
@@ -1025,7 +1058,7 @@ export class Game {
   }
 
   _confirm() {
-    audio.init(); audio.resume();
+    audio.unlock();
     if (this.state === 'title') { audio.ui(); this._showModeSelect(); }
     else if (this.state === 'gameover') {
       audio.ui();
@@ -1085,15 +1118,13 @@ export class Game {
       this.hud.hitConfirm(true);
       const tag = opts.tag ?? (closeKill ? 'CLOSE KILL!' : (e.tier === 'heavy' ? 'DESTROYED!' : ''));
       this.hud.killPop(this._toScreen(pos), awarded, tag, opts.style ?? '');
-      this._dropLoot(e);
       const wipe = this.enemies.noteSquadKill(e);
+      this._dropLoot(e, !!wipe);
       if (wipe) {
         const wipeBonus = Math.round((220 + this.wave * 30) * (this.build?.scoreMul ?? 1));
         this.addScore(wipeBonus);
         this.hud.callout(`SQUAD WIPE! +${wipeBonus}`, '✦', '#78ffd2');
         this.hud.killPop(this._toScreen(pos), wipeBonus, 'SQUAD WIPE!', 'squad-wipe');
-        this.pickups.spawn(this._pickSmartLoot(true), pos.x, pos.y + 1.5, pos.z);
-        audio.pickup();
       }
     } else {
       this.enemies.noteSquadKill(e);
@@ -2062,9 +2093,7 @@ export class Game {
     } else {
       this.upgradeRanks[u.id] = (this.upgradeRanks[u.id] | 0) + 1;
       this._recomputeBuild();
-      if (u.id === 'overcharge' && this.upgradeRanks.overcharge === 1) {
-        P.laserLevel = Math.min(this.build.maxLaserLevel, P.laserLevel + 1);
-      } else if (u.id === 'novabomb') {
+      if (u.id === 'novabomb') {
         P.bombs = Math.min(this.build.maxBombs, P.bombs + 2);
       } else if (u.id === 'aegis') {
         this.hp = this.maxHp;
@@ -2129,6 +2158,7 @@ export class Game {
   /** Final-boss aftermath: allow the player to witness the collapse before the debrief. */
   _beginFinale(pos) {
     this.state = 'finale';
+    this.movie.preload();
     const runStats = this.stats;
     const current = () => this.stats === runStats && this.state === 'finale';
     this.timeScale = 0.42;
@@ -2151,12 +2181,12 @@ export class Game {
   }
 
   _victory() {
-    this.state = 'victory';
+    if (this.state !== 'finale') return;
+    this.state = 'movie';
     this.input.setTouchEnabled(false);
     this.timeScale = 1;
     this.wingmates.setVisible(true);
-    audio.playTrack('ending');
-    audio.comms('missionCompleted', 0.32);
+    audio.setMovie(true);
     this.hud.clearDialogue();
     this.hud.hide();
     const acc = this.stats.shots ? Math.round((this.stats.hits / this.stats.shots) * 100) : 0;
@@ -2177,10 +2207,17 @@ export class Game {
     $('end-kills').textContent = String(this.stats.kills).padStart(3, '0');
     $('end-acc').textContent = acc + '%';
     $('victory-screen').classList.add('hidden');
-    $('ending-screen').classList.remove('hidden');
-    // Let the staged final debrief play before presenting any qualifying score.
+    // Save the clear before playback. Only the debrief and ranking wait on video.
     const completedRun = this.stats;
-    setTimeout(() => { if (this.stats === completedRun && this.state === 'victory') this._offerRankEntry('complete'); }, 4450);
+    this.movie.play(() => {
+      if (this.stats !== completedRun || this.state !== 'movie') return;
+      this.state = 'victory';
+      audio.setMovie(false);
+      audio.playTrack('ending');
+      audio.comms('missionCompleted', 0.32);
+      $('ending-screen').classList.remove('hidden');
+      setTimeout(() => { if (this.stats === completedRun && this.state === 'victory') this._offerRankEntry('complete'); }, 4450);
+    });
   }
 
   /* ================= helpers ================= */
@@ -2214,6 +2251,12 @@ export class Game {
 
   /* ================= main update ================= */
   update(rawDt) {
+    if (this.state === 'movie') {
+      this.input.pollGamepad();
+      if (this.input.justPressed('GamepadPause')) this.movie.requestSkip();
+      this.input.endFrame();
+      return;
+    }
     if (!Number.isFinite(rawDt) || rawDt < 0) rawDt = 1 / 60;
     this._frameNum++;
     this.input.pollGamepad();
@@ -2508,6 +2551,7 @@ export class Game {
   }
 
   render() {
+    if (this.state === 'movie') return;
     // Emergency tier skips the full-screen post chain but leaves world/HUD
     // rendering and all combat simulation intact.
     if (this._qualityPresets[this._qualityIndex].post) this.composer.render();

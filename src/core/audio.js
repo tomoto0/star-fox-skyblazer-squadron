@@ -131,15 +131,20 @@ export class AudioEngine {
     this._musicSource = null;
     this._musicGain = null;
     this._externalLoaded = false;
+    this._musicRequest = null;
+    this._primed = false;
+    this._movie = false;
     this._engine = null;
   }
 
   init() {
     if (this.ctx) return;
     const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
     this.ctx = new AC();
     const c = this.ctx;
-    this.master = c.createGain(); this.master.gain.value = this.enabled ? 0.55 * this.volume : 0;
+    this.master = c.createGain();
+    this._syncMaster();
     this.comp = c.createDynamicsCompressor();
     this.comp.threshold.value = -14; this.comp.ratio.value = 6;
     this.master.connect(this.comp).connect(c.destination);
@@ -179,9 +184,42 @@ export class AudioEngine {
     this._loadExternalAudio();
   }
 
-  resume() { this.ctx?.state === 'suspended' && this.ctx.resume(); }
+  // A touch pointerdown can precede user activation on WebKit. Unlock in
+  // the release/click handler itself, and retry after calls or tab changes.
+  unlock() {
+    if (!this.enabled || this.volume <= 0) return;
+    this.init();
+    const c = this.ctx;
+    if (!c || (c.state === 'running' && this._primed)) return;
+    try {
+      if (navigator.audioSession) navigator.audioSession.type = 'playback';
+    } catch { /* Optional on iOS. */ }
+    this.resume();
+    const prime = c.createBufferSource();
+    prime.buffer = c.createBuffer(1, 1, c.sampleRate);
+    prime.connect(c.destination);
+    prime.onended = () => { this._primed = true; prime.disconnect(); };
+    prime.start();
+    if (this.trackName && !this._musicSource && !this._musicTimer) this.playTrack(this.trackName, true);
+  }
+
+  resume() {
+    const c = this.ctx;
+    if (c && c.state !== 'running' && c.state !== 'closed') {
+      c.resume().catch(() => { this._primed = false; });
+    }
+  }
+
+  setMovie(active) {
+    this._movie = active;
+    if (active) {
+      this.stopMusic();
+      this.updateEngine(1, 0, false, false);
+    }
+    this._syncMaster();
+  }
   _syncMaster() {
-    if (this.master) this.master.gain.value = this.enabled ? 0.55 * this.volume : 0;
+    if (this.master) this.master.gain.value = this.enabled && !this._movie ? 0.55 * this.volume : 0;
   }
   setMuted(muted) {
     this.enabled = !muted;
@@ -248,29 +286,43 @@ export class AudioEngine {
   }
 
   /* ---------------- external audio assets ---------------- */
-  async _fetchBuffer(url) {
+  async _fetchBuffer(url, signal) {
     try {
-      const response = await fetch(url);
+      const response = await fetch(url, { signal });
       if (!response.ok) throw new Error(`audio request failed: ${response.status}`);
       return await this.ctx.decodeAudioData(await response.arrayBuffer());
     } catch (err) {
+      if (signal?.aborted) return null;
       console.warn(`[audio] optional asset unavailable: ${url}`, err);
       return null;
     }
   }
 
   async _loadExternalAudio() {
-    const musicJobs = Object.entries(MUSIC_FILES).map(async ([name, url]) => {
-      const buffer = await this._fetchBuffer(url);
-      if (buffer) this.musicBuffers.set(name, buffer);
-    });
-    const sfxJobs = Object.entries(SFX_FILES).map(async ([name, url]) => {
-      const buffer = await this._fetchBuffer(url);
+    const ogg = new Audio().canPlayType('audio/ogg; codecs="vorbis"');
+    await Promise.all(Object.entries(SFX_FILES).map(async ([name, url]) => {
+      const compat = './assets/audio/compat/' + name + '.m4a';
+      const buffer = await this._fetchBuffer(ogg ? url : compat)
+        ?? await this._fetchBuffer(ogg ? compat : url);
       if (buffer) this.sfxBuffers.set(name, buffer);
-    });
-    await Promise.all([...musicJobs, ...sfxJobs]);
+    }));
     this._externalLoaded = true;
-    if (this.trackName && this.musicBuffers.has(this.trackName)) this.playTrack(this.trackName, true);
+  }
+
+  // Decoded PCM for the whole soundtrack can exhaust a phone's memory.
+  // Keep one loop, and discard a late decode if the wave has changed.
+  async _loadTrack(name) {
+    const url = MUSIC_FILES[name];
+    if (!url || !this.ctx) return;
+    const request = this._musicRequest = new AbortController();
+    this.musicBuffers.clear();
+    const buffer = await this._fetchBuffer(url, request.signal);
+    if (request.signal.aborted || this.trackName !== name) return;
+    this._musicRequest = null;
+    if (buffer) {
+      this.musicBuffers.set(name, buffer);
+      this.playTrack(name, true);
+    }
   }
 
   _playSample(name, gain = 0.12, rate = 1, pan = 0, delay = 0) {
@@ -381,8 +433,8 @@ export class AudioEngine {
 
   /** Smoothly modulate the Arwing's continuous turbine & afterburner jet bed. */
   updateEngine(speedFactor = 1, bankMag = 0, rolling = false, active = true) {
-    if (!this.ctx || !this.enabled) return;
-    if (!active) {
+    if (!this.ctx) return;
+    if (!active || !this.enabled) {
       if (this._engine) {
         const t = this.ctx.currentTime;
         this._engine.bus.gain.cancelScheduledValues(t);
@@ -931,11 +983,13 @@ export class AudioEngine {
 
   /* ---------------- music playback and procedural fallback ---------------- */
   playTrack(name, force = false) {
-    if (!this.ctx || (!force && this.trackName === name)) return;
+    if (!this.ctx) { this.trackName = name; return; }
+    if (!force && this.trackName === name && (this._musicSource || this._musicTimer)) return;
     this.stopMusic(false);
     this.trackName = name;
     // Prefer the original scene loop once decoded; retain the synthesizer as a resilient fallback.
     if (this._startExternalMusic(name)) return;
+    this._loadTrack(name);
     const spec = TRACKS[name];
     if (!spec) return;
     this._seq = { spec, step: 0, nextT: this.ctx.currentTime + 0.08 };
@@ -943,6 +997,8 @@ export class AudioEngine {
   }
 
   stopMusic(clearName = true) {
+    this._musicRequest?.abort();
+    this._musicRequest = null;
     if (this._musicTimer) { clearInterval(this._musicTimer); this._musicTimer = null; }
     this._stopExternalMusic();
     if (clearName) this.trackName = null;

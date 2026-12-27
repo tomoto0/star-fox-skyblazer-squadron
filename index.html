@@ -4,9 +4,14 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>STAR FOX — SKYBLAZER SQUADRON</title>
-<link rel="icon" href="data:,">
+<link rel="icon" type="image/svg+xml" href="./assets/ui/flight-icon.svg">
+<link rel="apple-touch-icon" sizes="180x180" href="./assets/ui/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Skyblazer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#101936">
 <!-- SOCIAL_META: server.mjs injects absolute OGP and X Card tags for every HTML response. -->
-<link rel="stylesheet" href="./css/style.css?v=flight-9">
+<link rel="stylesheet" href="./css/style.css?v=flight-10">
 <script type="importmap">
 {
   "imports": {
@@ -173,6 +178,12 @@
           <span class="title-settings-mark">⚙</span><span>FLIGHT OPTIONS</span><small>O</small>
         </button>
       </div>
+      <div class="install-tip" lang="en">
+        <img src="./assets/ui/apple-touch-icon.png" width="36" height="36" alt="">
+        <div><strong>Play from your iPhone Home Screen</strong>
+          <span>Open this page in Safari. Tap <b>Share</b> <svg viewBox="0 0 20 22" aria-hidden="true"><path d="M10 14V2M5 7l5-5 5 5M5 10H2v10h16V10h-3"/></svg> (under <b>More</b> if needed), then <b>Add to Home Screen</b>. Turn on <b>Open as Web App</b> and tap <b>Add</b>.</span>
+        </div>
+      </div>
     </div>
     <div id="title-foot">WAVE 1 – 16 &nbsp;·&nbsp; 4 COMBAT ZONES &nbsp;·&nbsp; 6 BOSSES</div>
   </div>
@@ -224,7 +235,7 @@
       </div>
       <div class="mode-card ace" data-mode="afterburner">
         <div class="mode-key">2 / →</div><div class="mode-name">AFTERBURNER+</div>
-        <div class="mode-desc">Redeploy at WAVE 13 with Hyper Laser, 5 bombs, and the unlocked veteran route.</div>
+        <div class="mode-desc">Redeploy at WAVE 13 with 5 bombs, armor piercing and the plasma upgrade unlocked.</div>
       </div>
     </div>
     <div class="mode-foot">USE 1 / 2 OR ARROW KEYS &nbsp;·&nbsp; ESC TO CANCEL</div>
@@ -278,6 +289,17 @@
     </div>
   </div>
 
+  <section id="ending-movie" class="hidden" role="dialog" aria-modal="true" aria-label="Homeward Signal" tabindex="-1">
+    <div id="movie-status" role="status" aria-live="polite"></div>
+    <div class="movie-tools">
+      <button type="button" id="movie-sound">Mute</button>
+      <button type="button" id="movie-full" aria-label="Full screen" title="Full screen">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg>
+      </button>
+      <button type="button" id="movie-skip" disabled>Skip</button>
+    </div>
+  </section>
+
   <!-- final-boss epilogue: staged over the surviving 3D scene -->
   <div id="ending-screen" class="hidden" aria-live="polite">
     <div class="ending-vignette"></div>
@@ -301,7 +323,7 @@
     </div>
     <div class="ending-epilogue">THE DUNE SEA IS QUIET. THE COAST IS SAFE. <em>GREAT FLYING, BOWIE.</em></div>
     <div id="ending-unlock" class="ending-unlock">AFTERBURNER+ // VETERAN ROUTE UNLOCKED</div>
-    <button type="button" id="btn-end-title" class="ending-prompt blink">PRESS ENTER / CLICK TO RETURN TO TITLE</button>
+    <button type="button" id="btn-end-title" class="ending-prompt blink">RETURN TO TITLE <span>· ENTER</span></button>
   </div>
 
   <!-- interactive cockpit pause & flight options modal -->
@@ -399,6 +421,6 @@
     <div class="upgrade-foot">PRESS <b>1</b> / <b>2</b> / <b>3</b> OR CLICK A MODULE TO INSTALL</div>
   </div>
 </div>
-<script type="module" src="./src/main.js?v=flight-9"></script>
+<script type="module" src="./src/main.js?v=flight-10"></script>
 </body>
 </html>
