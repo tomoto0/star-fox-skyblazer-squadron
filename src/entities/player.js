@@ -173,11 +173,11 @@ export class Player {
       new THREE.MeshBasicMaterial({ color: 0xe6fcff, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })
     );
     const ringA = new THREE.Mesh(
-      new THREE.TorusGeometry(1.55, 0.14, 6, 18),
+      new THREE.TorusGeometry(1.55, 0.10, 8, 48),
       new THREE.MeshBasicMaterial({ color: 0x62e8ff, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })
     );
     const ringB = new THREE.Mesh(
-      new THREE.TorusGeometry(1.22, 0.10, 5, 16),
+      new THREE.TorusGeometry(1.22, 0.085, 8, 40),
       new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })
     );
     ringB.rotation.x = Math.PI / 2;
@@ -189,7 +189,7 @@ export class Player {
 
   _buildBoostCone() {
     // Translucent aerodynamic Mach shock-cone wrapping the Arwing during Boost afterburner!
-    const geo = new THREE.ConeGeometry(5.6, 11.5, 16, 1, true);
+    const geo = new THREE.ConeGeometry(5.6, 11.5, 48, 1, true);
     geo.rotateX(-Math.PI / 2);
     const mat = new THREE.MeshBasicMaterial({
       color: 0x8ef2ff, transparent: true, opacity: 0, side: THREE.DoubleSide,
@@ -439,6 +439,12 @@ export class Player {
     const pitchInput = clamp(this.vy / 115, -1, 1);
     if (m.userData.wingL && m.userData.wingR) {
       const baseZ = m.userData.wingL.userData.baseRotZ ?? 0.08;
+      // Cant the tips out to unload the wing at speed. Opposed rudder
+      // inputs are in the fins' mirrored local systems.
+      const left = m.userData.wingL.userData.fin, right = m.userData.wingR.userData.fin;
+      const sweep = -.28 * bk + .2 * brakeK;
+      left.rotation.z = damp(left.rotation.z, sweep - rollInput * .14, 9, dt);
+      right.rotation.z = damp(right.rotation.z, sweep + rollInput * .14, 9, dt);
       const flexZ = baseZ - bk * 0.14 + brakeK * 0.16;
       m.userData.wingL.rotation.z = damp(m.userData.wingL.rotation.z, flexZ, 8, dt);
       m.userData.wingR.rotation.z = damp(m.userData.wingR.rotation.z, -flexZ, 8, dt);

@@ -375,18 +375,18 @@ export class Sky {
     g.clearRect(0, 0, W, H);
 
     const puffs = [];
-    let x = 56;
+    let x = 78;
     const baseY = H * 0.68;
-    while (x < W - 56) {
-      const r = rand(40, 82);
+    while (x < W - 78) {
+      const r = rand(34, 64);
       const hump = Math.sin((x / W) * Math.PI);
-      const py = baseY - r * 0.48 - hump * 48 + rand(-10, 10);
+      const py = baseY - r * 0.48 - hump * 24 + rand(-10, 10);
       puffs.push([x, py, r]);
       x += r * rand(0.68, 0.95);
     }
     for (let i = 0; i < 10; i++) {
       const p = puffs[Math.floor(rand(1, puffs.length - 1))];
-      puffs.push([p[0] + rand(-34, 34), p[1] - rand(22, 58), rand(26, 52)]);
+      puffs.push([Math.max(60, Math.min(W - 60, p[0] + rand(-40, 40))), Math.max(67, p[1] - rand(16, 40)), rand(21, 41)]);
     }
 
     const softPuff = (bx, by, r, top, bottom) => {
@@ -401,10 +401,18 @@ export class Sky {
     for (const [bx, by, r] of puffs) softPuff(bx, by - r * 0.24, r * 1.08, 'rgba(255,255,255,0.65)', 'rgba(255,255,255,0)');
     // Shaded cool-blue underbelly
     for (const [bx, by, r] of puffs) softPuff(bx, by + r * 0.34, r * 1.02, 'rgba(155,180,218,0.88)', 'rgba(155,180,218,0)');
-    // Bright painted cumulus body
-    for (const [bx, by, r] of puffs) softPuff(bx, by, r, 'rgba(255,255,255,1)', 'rgba(232,240,252,0)');
+    // Broad shadow plane and small sunward scallops within each cloud bank.
+    for (const [bx, by, r] of puffs) {
+      const light = g.createRadialGradient(bx - .32 * r, by - .42 * r, 0, bx, by, r);
+      light.addColorStop(0, '#fff9e7');
+      light.addColorStop(.55, '#eceff6');
+      light.addColorStop(.91, '#a6bada');
+      light.addColorStop(1, 'rgba(177,196,219,0)');
+      g.fillStyle = light;
+      g.fillRect(bx - r, by - r, r * 2, r * 2);
+    }
     // Crisp bright crown highlights
-    for (const [bx, by, r] of puffs) softPuff(bx, by - r * 0.44, r * 0.56, 'rgba(255,255,255,1)', 'rgba(255,255,255,0)');
+    for (const [bx, by, r] of puffs) softPuff(bx, by - r * 0.58, r * 0.40, 'rgba(255,253,241,0.42)', 'rgba(255,255,255,0)');
 
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -421,9 +429,9 @@ export class Sky {
       this.cloudMats.push(mat);
     }
     const bands = [
-      { n: 16, dist: [1450, 2100], y: [170, 500], s: [460, 780], op: 0.72 },
-      { n: 16, dist: [900, 1450],  y: [115, 380], s: [290, 540], op: 0.92 },
-      { n: 12, dist: [540, 900],   y: [75, 250],  s: [170, 340], op: 1.0 },
+      { n: 14, dist: [1450, 2100], y: [170, 500], s: [380, 680] },
+      { n: 11, dist: [900, 1450],  y: [115, 380], s: [260, 430] },
+      { n: 7, dist: [540, 900],   y: [125, 250], s: [140, 260] },
     ];
     for (const band of bands) {
       for (let i = 0; i < band.n; i++) {
@@ -433,9 +441,8 @@ export class Sky {
         const y = rand(band.y[0], band.y[1]);
         spr.position.set(Math.sin(ang) * dist, y, -Math.cos(ang) * dist);
         const s = rand(band.s[0], band.s[1]);
-        spr.scale.set(s, s * 0.54, 1);
+        spr.scale.set(s, s * .39, 1);
         spr.userData.drift = rand(1.4, 5.2) * (band.dist[0] < 800 ? 1.5 : 1);
-        spr.userData.bandOp = band.op;
         this.clouds.add(spr);
       }
     }
@@ -456,7 +463,7 @@ export class Sky {
       top: new THREE.Color(s.top), mid: new THREE.Color(s.mid), horizon: new THREE.Color(s.horizon),
       sun: new THREE.Color(s.sun), glow: new THREE.Color(s.sunGlow), size: s.sunSize,
       dir: new THREE.Vector3(...(zone.sun.pos)).normalize().setY(Math.max(zone.sky.sunY, 0.02)).normalize(),
-      cloudTint: new THREE.Color(s.cloudTint), cloudOp: s.clouds,
+      cloudTint: new THREE.Color(s.cloudTint), cloudOp: s.clouds * .76,
       planet: new THREE.Color(s.planet ?? 0xc8c0e4),
       planetRing: new THREE.Color(s.planetRing ?? 0xffe0b8),
       horizonRidge: new THREE.Color(zone.fog?.color ?? s.mid).lerp(new THREE.Color(zone.rock?.base ?? 0x334455), 0.35),
@@ -522,7 +529,7 @@ export class Sky {
     }
     for (const m of this.cloudMats) {
       m.color.copy(f ? mix(f.cloudTint, t.cloudTint) : t.cloudTint);
-      m.opacity = (f ? f.cloudOp + (t.cloudOp - f.cloudOp) * k : t.cloudOp) * 0.94;
+      m.opacity = f ? f.cloudOp + (t.cloudOp - f.cloudOp) * k : t.cloudOp;
     }
   }
 

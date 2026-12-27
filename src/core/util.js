@@ -130,6 +130,9 @@ export function loadDetailTexture(url, opts = {}) {
       d[i] = clamp(r, 0, 255); d[i + 1] = clamp(gg, 0, 255); d[i + 2] = clamp(b, 0, 255);
     }
     g.putImageData(id, 0, 0);
+    // Release immutable WebGL storage if the tiny placeholder was already
+    // uploaded. Its allocation cannot accept a larger texSubImage2D.
+    tex.dispose();
     tex.image = c;
     tex.needsUpdate = true;
   };

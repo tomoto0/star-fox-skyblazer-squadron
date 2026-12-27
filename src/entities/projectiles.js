@@ -1,3 +1,5 @@
+import { fitting } from '../refit/fittings.js';
+import { ChargeWake } from '../refit/chargeWake.mjs';
 import * as THREE from 'three';
 import { dotTexture, toonMat, _v1 } from '../core/util.js';
 import { audio } from '../core/audio.js';
@@ -53,13 +55,13 @@ export class Projectiles {
 
     /* player lasers — sculpted tapered energy lance: pointed spearhead, hot core, faceted outer sheath & twin field rings */
     this.lasers = [];
-    const boltGeo = new THREE.CapsuleGeometry(0.24, 5.4, 3, 6);
+    const boltGeo = new THREE.CapsuleGeometry(0.24, 5.4, 4, 10);
     boltGeo.rotateX(Math.PI / 2);
-    const noseGeo = new THREE.ConeGeometry(0.46, 2.2, 6);
+    const noseGeo = new THREE.ConeGeometry(0.46, 2.2, 16);
     noseGeo.rotateX(-Math.PI / 2);
-    const sheathGeo = new THREE.CylinderGeometry(0.32, 0.70, 6.2, 6, 1, true);
+    const sheathGeo = new THREE.CylinderGeometry(0.32, 0.70, 6.2, 12, 1, true);
     sheathGeo.rotateX(Math.PI / 2);
-    const railGeo = new THREE.TorusGeometry(0.84, 0.085, 5, 12);
+    const railGeo = new THREE.TorusGeometry(0.84, 0.085, 6, 24);
     for (let i = 0; i < MAXL; i++) {
       const g = new THREE.Group();
       const core = new THREE.Mesh(boltGeo, new THREE.MeshBasicMaterial({ color: 0xf4fff8, fog: false }));
@@ -100,8 +102,8 @@ export class Projectiles {
 
     /* charge shots — gyroscopic plasma singularity with twin counter-rotating energy rings */
     this.charges = [];
-    const cCoreGeo = new THREE.IcosahedronGeometry(0.98, 1);
-    const cGyroGeo = new THREE.TorusGeometry(1.75, 0.16, 6, 18);
+    const cCoreGeo = new THREE.IcosahedronGeometry(0.98, 2);
+    const cGyroGeo = new THREE.TorusGeometry(1.75, 0.13, 8, 40);
     for (let i = 0; i < MAXC; i++) {
       const g = new THREE.Group();
       const orb = new THREE.Mesh(cCoreGeo, new THREE.MeshBasicMaterial({ color: 0xe8fbff, fog: false }));
@@ -110,35 +112,29 @@ export class Projectiles {
       const gyroB = new THREE.Mesh(cGyroGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false }));
       gyroB.rotation.x = Math.PI / 2;
       gyroB.scale.setScalar(0.80);
-      g.add(orb, halo, gyroA, gyroB);
+      const wake = new ChargeWake();
+      g.add(orb, halo, gyroA, gyroB, wake);
       g.visible = false;
       scene.add(g);
-      this.charges.push({ mesh: g, orb, halo, gyroA, gyroB, active: false, vel: new THREE.Vector3(), target: null, life: 0, trailCd: 0, dmgMul: 1, radMul: 1, trailCol: 0x62d8ff });
+      this.charges.push({ mesh: g, orb, halo, gyroA, gyroB, wake, active: false, vel: new THREE.Vector3(), target: null, life: 0, trailCd: 0, dmgMul: 1, radMul: 1, trailCol: 0x62d8ff });
     }
 
     /* bombs — a spinning finned warhead with glowing plasma collar & hot core */
     this.bombs = [];
     for (let i = 0; i < MAXB; i++) {
       const g = new THREE.Group();
-      const shell = new THREE.Mesh(new THREE.IcosahedronGeometry(1.38, 1), toonMat(0xc9cdd6, { emissive: 0xff7030, emissiveIntensity: 0.55, flat: true }));
-      const bandGeo = new THREE.TorusGeometry(1.35, 0.28, 6, 14);
-      const band = new THREE.Mesh(bandGeo, toonMat(0xd83a2a, { emissive: 0xff4020, emissiveIntensity: 0.95, flat: true }));
-      const band2 = new THREE.Mesh(bandGeo, new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.65, blending: THREE.AdditiveBlending, depthWrite: false }));
-      band2.rotation.y = Math.PI / 2;
-      band2.scale.setScalar(1.18);
-      const core = new THREE.Mesh(new THREE.SphereGeometry(0.64, 8, 6), new THREE.MeshBasicMaterial({ color: 0xfff0c0, fog: false }));
-      const fins = new THREE.Group();
-      for (let f = 0; f < 4; f++) {
-        const fin = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.15, 0.75), toonMat(0xd83a2a, { flat: true }));
-        fin.position.set(Math.cos(f * Math.PI / 2) * 1.25, 0, Math.sin(f * Math.PI / 2) * 1.25);
-        fin.lookAt(0, 0, 0);
-        fins.add(fin);
-      }
-      const halo = glowSprite(0xffb060, 5.6);
-      g.add(shell, band, band2, core, fins, halo);
+      const shell = fitting('PulseCharge', 1);
+      const band = new THREE.Mesh(new THREE.TorusGeometry(1, .09, 8, 40),
+        toonMat(0xcb5426, { emissive: 0xff5a20, emissiveIntensity: 1.1 }));
+      const core = new THREE.Mesh(new THREE.SphereGeometry(.40, 20, 12),
+        new THREE.MeshBasicMaterial({ color: 0xfff0c0, fog: false }));
+      core.position.z = 1.34;
+      const halo = glowSprite(0xff9840, 3.3);
+      halo.position.z = 1.63;
+      g.add(shell, band, core, halo);
       g.visible = false;
       scene.add(g);
-      this.bombs.push({ mesh: g, spinner: g, core, halo, active: false, vel: new THREE.Vector3(), fuse: 0 });
+      this.bombs.push({ mesh: g, band, core, halo, active: false, vel: new THREE.Vector3(), fuse: 0 });
     }
 
     /* enemy bullets — precision-sculpted pooled ordnance (orb/bolt/armoured shell/dual plasma ring/finned missile/crystal dart) */
@@ -199,7 +195,7 @@ export class Projectiles {
     b.mesh.position.copy(from);
     b.previous.copy(from);
     b.vel.copy(toward).sub(from).normalize().multiplyScalar(LASER_SPEED);
-    b.mesh.lookAt(_v1.copy(from).add(b.vel));
+    b.mesh.lookAt(_v1.copy(b.mesh.position).sub(b.vel)); // spearhead faces local -Z
     // Tuned engagement range (~365 units) keeps combat excitingly close-up!
     b.life = level >= 4 ? 0.78 : 0.70;
     b.dmg = dmg;
@@ -235,7 +231,7 @@ export class Projectiles {
     b.active = true; b.mesh.visible = true;
     b.mesh.position.copy(from);
     b.vel.copy(toward).sub(from).normalize().multiplyScalar(520);
-    b.mesh.lookAt(_v1.copy(from).add(b.vel));
+    b.mesh.lookAt(_v1.copy(b.mesh.position).sub(b.vel)); // spearhead faces local -Z
     b.life = 1.2;
     b.dmg = 1;
     b.halo.material.color.set(color);
@@ -256,6 +252,7 @@ export class Projectiles {
     c.radMul = opts?.radMul ?? 1;
     const col = opts?.crimson ? 0xff5a80 : opts?.overdrive ? 0xffe268 : 0x59c6ff;
     c.trailCol = col;
+    c.wake.reset(from, col);
     c.halo.material.color.set(col);
     c.gyroA.material.color.set(opts?.crimson ? 0xff92a8 : opts?.overdrive ? 0xfff0a0 : 0x70ecff);
     c.mesh.scale.setScalar(0.95 + (c.radMul - 1) * 0.55);
@@ -268,6 +265,9 @@ export class Projectiles {
     b.active = true; b.mesh.visible = true;
     b.mesh.position.copy(from);
     b.vel.set(0, 1.8, -145);
+    b.mesh.rotation.set(Math.atan2(b.vel.y, -b.vel.z), 0, 0);
+    b.halo.material.opacity = .58;
+    b.band.material.emissiveIntensity = 1.1;
     b.fuse = 2.1;   // wider window to press B again for a manual big detonation
     return b;
   }
@@ -391,7 +391,6 @@ export class Projectiles {
       b.life -= dt;
       if (b.life <= 0 || b.mesh.position.z < -900) { b.active = false; b.mesh.visible = false; }
     }
-    const now = performance.now();
     for (const c of this.charges) {
       if (!c.active) continue;
       if (c.target && c.target.alive) {
@@ -399,11 +398,12 @@ export class Projectiles {
         c.vel.lerp(_v1, 1 - Math.pow(1 - 8 / 60, 60 * dt));
       }
       c.mesh.position.addScaledVector(c.vel, dt);
+      c.wake.advance(c.mesh.position, dt, c.mesh.scale.x);
       c.gyroA.rotation.z += dt * 11;
       c.gyroA.rotation.x += dt * 6;
       c.gyroB.rotation.y -= dt * 13;
       c.gyroB.rotation.z += dt * 5;
-      c.halo.scale.setScalar(7.0 + Math.sin(now * 0.024) * 1.6);
+      c.halo.scale.setScalar(7.0 + Math.sin(c.life * 24) * 1.6);
       if (particles?.missileTrail) {
         c.trailCd -= dt;
         if (c.trailCd <= 0) {
@@ -417,8 +417,12 @@ export class Projectiles {
     for (const b of this.bombs) {
       if (!b.active) continue;
       b.mesh.position.addScaledVector(b.vel, dt);
-      b.mesh.rotation.y += dt * 6; b.mesh.rotation.x += dt * 3.5;
-      b.core.material.color.setRGB(1, 0.85 + Math.sin(now * 0.03) * 0.15, 0.6);
+      b.mesh.rotation.z += dt * 5.4;
+      const elapsed = 2.1 - b.fuse;
+      const pulse = .5 + .5 * Math.sin(elapsed * (9 + 7 * elapsed));
+      b.halo.material.opacity = .42 + .33 * pulse;
+      b.band.material.emissiveIntensity = .66 + 1.6 * pulse;
+      b.core.material.color.setRGB(1, .54 + .42 * pulse, .30 + .42 * pulse);
       if (particles?.missileTrail && Math.random() < 0.65) {
         particles.missileTrail(b.mesh.position.x, b.mesh.position.y, b.mesh.position.z + 1.8, 0xffaa44, true);
       }
@@ -514,7 +518,7 @@ export class Projectiles {
           particles.missileTrail(p.x, p.y, p.z, b.deflected ? 0x66fff0 : (BULLET[b.btype]?.trail ?? 0xff7a3a), b.deflected || b.btype === 'rail' || b.btype === 'spiral' || b.btype === 'boomerang');
         }
       }
-      if (b.trail.visible) b.trail.material.opacity = 0.65 + Math.sin(now * 0.05 + b.mesh.id) * 0.3;   // flickering tracer/exhaust
+      if (b.trail.visible) b.trail.material.opacity = 0.65 + Math.sin(b.age * 50 + b.mesh.id) * 0.3;   // flickering tracer/exhaust
       if (b.mesh.position.z > 40 || b.mesh.position.z < -1000 || b.mesh.position.y < -30 || b.life <= 0) { b.active = false; b.mesh.visible = false; b.targetWingmate = null; }
     }
   }

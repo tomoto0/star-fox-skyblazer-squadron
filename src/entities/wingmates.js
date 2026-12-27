@@ -435,7 +435,12 @@ class Wingmate {
       for (const pl of plumes) pl.scale.set(0.92, 0.92, pLen);
     }
     if (ud.turbineRing) ud.turbineRing.rotation.z += dt * (this.state === 'engage' ? 11.5 : 5.5);
-    if (ud.enginePetals) for (const p of ud.enginePetals) p.scale.setScalar(this.state === 'engage' ? 1.08 : 0.96);
+    if (ud.enginePetals) for (const rig of ud.enginePetals) {
+      for (const hinge of rig.children) {
+        hinge.rotation.order = 'ZYX';
+        hinge.rotation.y = damp(hinge.rotation.y, this.state === 'engage' ? .17 : -.04, 9, dt);
+      }
+    }
     if (ud.flapL && ud.flapR) {
       const rIn = clamp(this.vx / 95, -1, 1), pIn = clamp(this.vy / 80, -1, 1);
       ud.flapL.rotation.x = damp(ud.flapL.rotation.x, -pIn * 0.42 - rIn * 0.46, 12, dt);

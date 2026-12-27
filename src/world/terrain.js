@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { stoneSpan } from './stoneSpan.mjs';
 import { rand, pick, makeNoise, toonMat, clamp, TAU, toonGradient, dotTexture, loadDetailTexture } from '../core/util.js';
 
 const TEX = './assets/textures/';
@@ -6,6 +8,9 @@ const TEX = './assets/textures/';
 const CHUNK_LEN = 300;
 const NUM_CHUNKS = 8;
 const TOTAL_LEN = CHUNK_LEN * NUM_CHUNKS;
+// Chunks occupy [-CHUNK_LEN, 0]. Keep the trailing edge past the chase camera
+// before recycling or both the floor and the last obstacles disappear early.
+const RECYCLE_Z = CHUNK_LEN + 60;
 const FIELD = 240;            // lateral half-extent the player can reach
 const CEIL = 140;             // vertical ceiling the player can climb to
 const COLLIDE_REACH = 340;    // cover reachable flank cliffs & walls; beyond this is pure horizon scenery
@@ -154,7 +159,7 @@ function buildGeoTexturePair(size, repeat, evalPixel, normalStrength = 2.6, with
 // 1. AZURE SEA — seamless wave-carved coastal slate & columnar sea-basalt strata (replaces non-tileable UV atlas)
 const seaCliffMaps = buildGeoTexturePair(256, 2.4, (u, v, o) => {
   const warp = (tileFbm(u, v, 4, 4, 3.1, 3) - 0.5) * 0.24;
-  const strataRaw = Math.sin((v * 5 + warp) * TAU);
+  const strataRaw = Math.sin((v * 3 + warp * 1.75) * TAU);
   const strata = 0.5 + 0.5 * Math.tanh(strataRaw * 2.1);
   const fineBand = 0.5 + 0.5 * Math.sin((v * 15 + warp * 1.8) * TAU);
   const jointRaw = Math.abs(tileFbm(u, v, 8, 2, 11.4, 2) - 0.5) * 2;
@@ -163,7 +168,7 @@ const seaCliffMaps = buildGeoTexturePair(256, 2.4, (u, v, o) => {
   const h = clamp(0.18 + strata * 0.44 + fineBand * 0.14 + grain * 0.18 - crack * 0.46, 0, 1);
   // Crisp bright-normalized diffuse (~208 mean) with deep shadow fractures & salt-kissed edges
   const ledgeHi = Math.pow(strata, 2.2) * 28;
-  const tone = 166 + h * 68 + ledgeHi - crack * 86;
+  const tone = 186 + h * 44 + ledgeHi * .50 - crack * 62;
   o.h = h;
   o.r = tone * 0.96;
   o.g = tone * 1.00;
@@ -180,7 +185,7 @@ const duneCliffMaps = buildGeoTexturePair(256, 2.8, (u, v, o) => {
   const grain = tileVal(u, v, 24, 24, 67.1);
   const h = clamp(0.16 + shelf * 0.52 + cross * 0.18 + grain * 0.12 - fissure * 0.36, 0, 1);
   const warmShift = (beds - 0.5) * 18;
-  const base = 172 + h * 66 - fissure * 74;
+  const base = 184 + h * 45 - fissure * 62;
   o.h = h;
   o.r = base + warmShift * 0.8 + 8;
   o.g = base + warmShift * 0.2;
@@ -189,19 +194,19 @@ const duneCliffMaps = buildGeoTexturePair(256, 2.8, (u, v, o) => {
 
 // 3. DUNE SEA FLOOR — sweeping S-curved wind-blown golden sand dune ripples (STAR_FOX_3 concept art!)
 const duneFloorMaps = buildGeoTexturePair(256, 22, (u, v, o) => {
-  const swerve = Math.sin((u * 2 - v) * TAU) * 0.14 + (tileFbm(u, v, 4, 4, 83.5, 2) - 0.5) * 0.22;
-  const phase = (v * 9 + u * 2 + swerve) * TAU;
+  const swerve = Math.sin((u * 2 - v) * TAU) * .38 + (tileFbm(u, v, 4, 4, 83.5, 3) - .5) * .87;
+  const phase = (v * 7 + u * 3 + swerve) * TAU;
   // Asymmetric eolian ripple profile: gentle windward slope, crisp leeward slip-face
   const wave = 0.5 + 0.5 * Math.sin(phase + Math.sin(phase) * 0.34);
   const crest = Math.pow(wave, 1.55);
   const micro = tileVal(u, v, 32, 32, 91.2) * 0.10;
   const h = clamp(crest * 0.86 + micro, 0, 1);
-  const lit = 186 + h * 64;
+  const lit = 201 + h * 32 + tileVal(u, v, 7, 7, 37.3) * 14;
   o.h = h;
   o.r = lit + 8;
   o.g = lit + 1;
   o.b = lit - 14;
-}, 3.4);
+}, 2.1);
 
 // 4. EMBER CANYON — cooled volcanic basalt plates + incandescent magma fissure veins (STAR_FOX_2 concept art!)
 const emberFloorMaps = buildGeoTexturePair(256, 16, (u, v, o) => {
@@ -229,7 +234,7 @@ const emberCliffVeinMaps = buildGeoTexturePair(256, 3.4, (u, v, o) => {
   const n1 = tileFbm(u, v, 4, 6, 163.2, 3);
   const strataCrack = Math.pow(clamp(1 - Math.abs(Math.sin((v * 4 + (n1 - 0.5) * 0.65) * TAU)) * 6.5, 0, 1), 2.4);
   const vertCrack = Math.pow(clamp(1 - Math.abs(n1 - 0.5) * 12.5, 0, 1), 2.2);
-  const glow = clamp(Math.max(strataCrack * 0.82, vertCrack), 0, 1);
+  const glow = Math.max(strataCrack * .60, vertCrack) * (.26 + .74 * tileVal(u, v, 5, 6, 21));
   o.h = 1 - glow * 0.5;
   o.r = o.g = o.b = 200;
   o.er = glow * 255;
@@ -396,6 +401,17 @@ function makeWaterMaterial(opts) {
         return w1 * 0.44 + w2 * 0.26 + w3 * 0.18 + w4 * 0.12;
       }
 
+      float flowNoise(vec2 p) {
+        vec2 f = fract(p);
+        f = f * f * (3. - 2. * f);
+        vec2 cell = floor(p);
+        vec4 h = vec4(0., 1., 139., 140.) + dot(cell, vec2(1., 139.));
+        h = fract(h * .1031);
+        h *= h + 33.33;
+        h = fract(h * (h + h));
+        return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
+      }
+
       float ripplePattern(vec2 p) {
         float a = sin(p.x * 2.65 + p.y * 0.78 + sin(p.y * 0.72) * 0.9) * 0.5 + 0.5;
         float b = sin(p.y * 3.85 - p.x * 1.16 + sin(p.x * 0.55) * 0.8) * 0.5 + 0.5;
@@ -419,9 +435,13 @@ function makeWaterMaterial(opts) {
 
         // Fade small features before subpixel sampling produces scintillation.
         float detail = 1.0 - smoothstep(85.0, 380.0, distance(cameraPosition, vWorldPos));
-        vec2 drift = vec2(wp.x + sin(wp.y*.17 + t), wp.y - t * (uMode < .5 ? 1.6 : 3.4));
-        vec2 ripples = sin(mat2(.72, .37, .46, -1.25) * drift);
-        if (uMode < 1.5) N = normalize(N + vec3(ripples.x,0.,ripples.y)*.085*detail);
+        vec2 drift = wp - vec2(.55, 1.7) * t;
+        float swell = flowNoise(drift * vec2(.077, .121));
+        vec2 warped = drift + 5. * vec2(swell, sin(.165 * wp.x + .14 * t) + .64 * swell);
+        float chop = flowNoise(warped * vec2(.28, .56));
+        float flecks = flowNoise(warped.yx * vec2(.93, .42) - t * .42);
+        vec2 ripples = vec2(chop + .34 * flecks - .67, flecks + .6 * swell - .8);
+        if (uMode < 1.5) N = normalize(N + vec3(ripples.x,0.,ripples.y) * .37 * detail);
         float hNorm = clamp(hC * 0.5 + 0.5, 0.0, 1.0);
         float longWave = sin(wp.y * uScale - t + sin(wp.x * uScale * 0.62) * 1.7) * 0.5 + 0.5;
         float crossWave = sin(wp.x * uScale * 1.42 + t * 0.72 - wp.y * uScale * 0.32) * 0.5 + 0.5;
@@ -429,7 +449,8 @@ function makeWaterMaterial(opts) {
         float crest = smoothstep(0.70, 0.96, hNorm * 0.64 + crossWave * 0.36);
 
         vec3 col = mix(uDeep, uShallow, clamp(hNorm * 0.56 + longWave * 0.24 + tiny * 0.16, 0.0, 1.0));
-        float foam = (crest * 0.62 + tiny * 0.38) * uFoam;
+        float foam = (crest * .58 + tiny * .30) * uFoam;
+        col *= .8 + .3 * swell + .17 * (chop - .5) * detail;
 
         if (uMode < 0.5) {
           // AZURE SEA (STAR_FOX_4): deep Prussian swells, luminous teal subsurface crests & wind-streaked sea foam
@@ -439,25 +460,21 @@ function makeWaterMaterial(opts) {
                            * smoothstep(0.62, 0.92, sin(wp.y * 0.026 - t * 0.6) * 0.5 + 0.5);
           foam = max(foam, windStreak * 0.26);
         } else if (uMode < 1.5) {
-          // CASCADE GORGE RIVER (STAR_FOX_1): deep cobalt center, turquoise canyon-wall shallows & stylized cel swirls
+          // CASCADE GORGE RIVER (STAR_FOX_1): deep cobalt center, turquoise canyon-wall shallows & downstream ribbons of foam
           float worldZ = vWorldPos.z - uScroll;
           float routeCenter = sin(worldZ / 580.0 + 1.1) * 44.0;
           float bankDist = abs(vWorldPos.x - routeCenter);
           float shallowBank = smoothstep(68.0, 210.0, bankDist);
           col = mix(col, uShallow * 1.24, shallowBank * 0.68);
-          // Painterly concentric water-swirl eddies gliding downstream!
-          vec2 ep = wp * 0.046;
-          vec2 cell = fract(ep) - 0.5;
-          vec2 warpCell = cell + 0.11 * vec2(sin(ep.y * 4.5 + uTime * 2.1), cos(ep.x * 4.5 - uTime * 1.7));
-          float r = length(warpCell);
-          float ang = atan(warpCell.y, warpCell.x + 0.0001);
-          float swirlBand = smoothstep(0.64, 0.88, sin(r * 28.0 - uTime * 3.4 + ang * 2.0));
-          float swirlMask = (1.0 - smoothstep(0.14, 0.42, r)) * smoothstep(0.05, 0.13, r);
-          float eddy = swirlBand * swirlMask;
+          // The current shears past the canyon walls. Two scales of noise
+          // break up the crests without placing an eddy on every grid cell.
+          vec2 stream = vec2(wp.x * .22 + 1.44 * swell, wp.y * .052 - t * .16);
+          float eddy = smoothstep(.61, .84, flowNoise(stream) * .64 + chop * .36);
+          col = mix(col, uShallow, eddy * .43);
           // Crisp bright river rapid streaks & shoreline foam near canyon walls
           float rapidLine = smoothstep(0.80, 0.96, sin(wp.x * 0.095 + sin(wp.y * 0.042) * 2.0) * 0.5 + 0.5) * crest;
           float bankFoam = smoothstep(145.0, 245.0, bankDist) * (0.35 + crest * 0.65);
-          foam = clamp(foam + eddy * 0.52 + rapidLine * 0.28 + bankFoam * 0.52, 0.0, 0.92);
+          foam = clamp(foam + eddy * (.14 + .25 * detail) + rapidLine * 0.28 + bankFoam * 0.52, 0.0, 0.92);
         } else if (uMode < 2.5) {
           // EMBER CANYON LAVA (STAR_FOX_2): cooled obsidian crust plates & incandescent magma veins
           float plateA = sin(wp.x * 0.22 + sin(wp.y * 0.16) * 1.5 - t * 0.22) * 0.5 + 0.5;
@@ -485,19 +502,22 @@ function makeWaterMaterial(opts) {
         float specSparkle = pow(max(dot(R, L), 0.0), 96.0);
 
         if (uMode < 1.5) {
-          float froth = smoothstep(.42,.91,ripples.x*ripples.y);
-          foam *= 1.0 + detail * (froth - .22) * .74;
+          float froth = smoothstep(.53, .82, chop * .55 + flecks * .45);
+          foam = foam * (.78 + detail * froth) + froth * crest * .33 * detail;
         } else if (uMode < 2.5) {
           float seam = abs(sin(wp.x*.34 + sin(wp.y*.28) + t*.19) + .65*sin(wp.y*.6));
           col += detail * (1.0-smoothstep(.015,.095,seam)) * uGlow * uFoamColor * .48;
         }
         col = mix(col, uFoamColor, clamp(foam * 0.64,0.,1.));
-        col += uSpecular * (fresnel * 0.38 + specBroad * (0.20 + crest * 0.18) + specSparkle * 0.68);
+        float glint = specBroad * (.052 + crest * .12) + specSparkle * (.09 + .80 * detail * flecks);
+        col += uSpecular * (fresnel * .12 + glint);
         if (uMode < 1.5) {
           col += uFoamColor * uGlow * (0.12 + crest * 0.28);
         }
 
         gl_FragColor = vec4(col, uOpacity);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
         #include <fog_fragment>
       }
     `,
@@ -610,8 +630,9 @@ function vertexColoredRock(radius, height, baseColor, topColor, sides = 7) {
   // A broader radial/vertical mesh carries erosion, bedding planes and asymmetric
   // buttresses. This replaces the earlier sparse cylinder silhouette while staying
   // far below the cost of a scanned cliff for the many recycled world chunks.
-  const radial = clamp(Math.round(sides + (height > 54 ? 8 : 3)), 10, 18);
-  const vertical = clamp(Math.round(height / 10), 5, 17);
+  const minor = radius < 10 && height < 18;
+  const radial = minor ? 8 : clamp(sides + (height > 54 ? 12 : 4), 10, 24);
+  const vertical = minor ? 3 : clamp(Math.round(height / 8), 4, 20);
   const geo = new THREE.CylinderGeometry(radius * rand(0.46, 0.72), radius, height, radial, vertical, false);
   const pos = geo.attributes.position;
   _tc1.set(baseColor); _tc2.set(topColor);
@@ -629,7 +650,8 @@ function vertexColoredRock(radius, height, baseColor, topColor, sides = 7) {
     // Thin ledges and a single larger weathered shelf break the cylinder profile.
     const strataWave = Math.sin(yn * Math.PI * bedding + Math.sin(theta) * .8 + phase);
     const shelf = Math.max(0, 1 - Math.abs(yn - overhangBand) * 9) * 0.13;
-    const erosion = 1 + broad + chip + strataWave * 0.045 + shelf;
+    const fluting = Math.cos(theta * 5 + phase + yn * .75) * .072 + Math.sin(theta * 3 - phase) * .084;
+    const erosion = 1 + fluting + broad + chip + strataWave * 0.045 + shelf;
     pos.setX(i, x0 * erosion);
     pos.setZ(i, z0 * erosion * (0.90 + noise(Math.sin(theta) * .8 + phase, yn) * 0.08));
     pos.setY(i, y + noise2(Math.cos(theta) * 1.2 + phase, yn * 4.6) * height * 0.045);
@@ -637,7 +659,7 @@ function vertexColoredRock(radius, height, baseColor, topColor, sides = 7) {
     // Geological multi-band vertex shading: wet/grounded base AO, recessed rock crevices,
     // alternating sedimentary strata contrast, overhang shelf highlights & sunlit summit crown!
     const baseAO = yn < 0.18 ? (0.66 + (yn / 0.18) * 0.34) : 1.0;
-    const creviceAO = clamp(0.86 + (broad + chip) * 0.58, 0.72, 1.14);
+    const creviceAO = clamp(0.92 + (fluting + broad + chip) * 0.63, 0.68, 1.16);
     const crownLift = yn > 0.76 ? ((yn - 0.76) / 0.24) * 0.18 : 0;
     const weather = (0.78 + strata * 0.24 + shelf * 0.44) * baseAO * creviceAO + crownLift;
     _tcOut.copy(_tc1).lerp(_tc2, Math.pow(yn, 1.45)).multiplyScalar(weather);
@@ -645,7 +667,23 @@ function vertexColoredRock(radius, height, baseColor, topColor, sides = 7) {
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.computeVertexNormals();
+  geo.userData.rock = true;
   return geo;
+}
+
+// Bake the fixed strata of a single formation together, retaining separate
+// frustum culling between formations and leaving animated children alone.
+function packRocks(group) {
+  const rocks = group.children.filter(o => o.geometry?.userData.rock);
+  if (rocks.length < 2 || rocks.some(o => o.material !== rocks[0].material)) return;
+  const combined = mergeGeometries(rocks.map(o => o.geometry.applyMatrix4(o.matrix)));
+  const outcrop = new THREE.Mesh(combined, rocks[0].material);
+  outcrop.name = 'Strata';
+  for (const o of rocks) {
+    group.remove(o);
+    o.geometry.dispose();
+  }
+  group.add(outcrop);
 }
 
 function makeRock(radius, height, base, top, sides, material = _activeCliffMat) {
@@ -698,23 +736,26 @@ function buttressedCliff(radius, height, base, top, opts = {}) {
   for (let i = 0; i < 7; i++) {
     const a = rand(TAU);
     const talus = makeCliffRock(radius * rand(0.08, 0.21), height * rand(0.05, 0.15), base, top, 7, material);
-    talus.position.set(Math.cos(a) * radius * rand(0.72, 1.24), height * rand(0.02, 0.16), Math.sin(a) * radius * rand(0.72, 1.13));
+    talus.position.set(Math.cos(a) * radius * rand(0.72, 1.24), height * rand(0.01, 0.06), Math.sin(a) * radius * rand(0.72, 1.13));
     talus.rotation.z = rand(-0.22, 0.22);
     g.add(talus);
   }
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * TAU + rand(-0.35, 0.35);
     const rib = makeCliffRock(radius * rand(0.20, 0.34), Math.max(4.5, height * rand(0.04, 0.07)), base, top, 8, material);
-    rib.position.set(Math.cos(a) * radius * rand(0.56, 0.88), height * rand(0.22, 0.76), Math.sin(a) * radius * rand(0.56, 0.88));
+    rib.position.set(Math.cos(a) * radius * rand(0.38, 0.58), height * rand(0.19, 0.60), Math.sin(a) * radius * rand(0.38, 0.58));
     rib.scale.set(1.52, 0.58, 0.48);
     rib.rotation.set(rand(-0.10, 0.10), a, rand(-0.20, 0.20));
     g.add(rib);
   }
   // Fractured summit boulder crown perched asymmetrically near cliff crest
   const crown = makeCliffRock(radius * 0.42, height * 0.16, top, top, 7, material);
-  crown.position.set(rand(-radius * 0.22, radius * 0.22), height * 0.84, rand(-radius * 0.20, radius * 0.20));
+  crown.position.set(rand(-radius * 0.22, radius * 0.22), Math.min(height * .84, y), rand(-radius * 0.20, radius * 0.20));
   crown.rotation.z = rand(-0.14, 0.14);
   g.add(crown);
+  g.userData.summit = crown.position.clone();
+  g.userData.summit.y += height * .066;
+  g.userData.staticStrata = true;
   return g;
 }
 /**
@@ -727,6 +768,11 @@ function erodedEscarpment(radius, height, base, top, opts = {}) {
   const material = opts.material ?? cliffMat;
   const side = opts.side ?? 1;
   const layers = opts.layers ?? 4;
+  const wall = makeCliffRock(radius * 1.08, height, base, top, 10, material);
+  wall.position.set(side * radius * .16, height * .405, 0);
+  wall.rotation.y = 0;
+  wall.scale.z = .74;
+  g.add(wall);
   for (let i = 0; i < layers; i++) {
     const t = i / Math.max(1, layers - 1);
     const shelf = makeCliffRock(
@@ -738,7 +784,7 @@ function erodedEscarpment(radius, height, base, top, opts = {}) {
       material,
     );
     shelf.position.set(side * radius * (0.10 + t * 0.10) + rand(-radius * 0.12, radius * 0.12), height * (0.10 + t * 0.72), rand(-radius * 0.30, radius * 0.30));
-    shelf.scale.set(1.55 - t * 0.22, 0.62, 0.68 + t * 0.10);
+    shelf.scale.set(1.23 - t * 0.19, 0.88, 0.68 + t * 0.10);
     shelf.rotation.set(rand(-0.08, 0.08), rand(-0.22, 0.22), side * rand(-0.13, 0.13));
     g.add(shelf);
   }
@@ -749,6 +795,7 @@ function erodedEscarpment(radius, height, base, top, opts = {}) {
     g.add(talus);
   }
   g.userData.noCollide = true;
+  g.userData.staticStrata = true;
   return g;
 }
 /** Deliberately suspended rift-islet: broad vegetated crown, fractured belly and light debris. */
@@ -790,6 +837,7 @@ function riftIslet(radius, height, base, top, accent = 0x8feeff, material = clif
     fragment.position.set(Math.cos(a) * radius * rand(1.08, 1.32), -height * rand(0.08, 0.32), Math.sin(a) * radius * rand(0.72, 1.08));
     g.add(fragment);
   }
+  g.userData.staticStrata = true;
   return g;
 }
 
@@ -856,9 +904,10 @@ function seaStack(radius, height, base, top) {
   for (let i = 0; i < 5; i++) {
     const a = rand(TAU);
     const block = makeRock(radius * rand(0.18, 0.32), height * rand(0.10, 0.18), base, top, 5);
-    block.position.set(Math.cos(a) * radius * rand(0.62, 1.15), height * rand(0.20, 0.46), Math.sin(a) * radius * rand(0.62, 1.15));
+    block.position.set(Math.cos(a) * radius * rand(0.62, 1.15), height * rand(0.08, 0.16), Math.sin(a) * radius * rand(0.62, 1.15));
     g.add(block);
   }
+  g.userData.staticStrata = true;
   return g;
 }
 
@@ -883,9 +932,8 @@ function mossLedge(radius, color) {
 }
 
 /**
- * Sculpted interlocking stone-chain natural arch: heavy weathered buttress piers,
- * asymmetric chained boulder crown & hanging underside stalactite stone teeth.
- * Callers register exact solid per-stone colliders via `_addNaturalArchColliders()`.
+ * Continuous wind-cut span with projecting pier shelves.
+ * The crown and its collision chain are swept along the same centreline.
  */
 function naturalStoneArch(width, height, base, top, material = cliffMat) {
   const g = new THREE.Group();
@@ -907,35 +955,17 @@ function naturalStoneArch(width, height, base, top, material = cliffMat) {
     shelf.position.set(side * (spanR + legR * 0.45), legH * 0.48, 0);
     shelf.scale.set(1.25, 0.65, 0.85); g.add(shelf);
   }
-  // Interlocking stone-chain boulder segments along the arch curve (replaces smooth torus!)
-  const segs = 9;
-  const stonePoints = [];
-  for (let i = 0; i <= segs; i++) {
-    const t = i / segs;
-    const a = Math.PI * t;
-    const bx = Math.cos(a) * spanR;
-    const by = crownY + Math.sin(a) * spanR * 0.96;
-    const bz = Math.sin(a * 2.2) * (width * 0.03);
-    const boulder = makeCliffRock(tube * rand(0.86, 1.14), tube * rand(1.75, 2.35), base, top, 8, material);
-    boulder.position.set(bx, by, bz);
-    boulder.rotation.set(rand(-0.14, 0.14), a + Math.PI / 2, rand(-0.22, 0.22));
-    g.add(boulder);
-    stonePoints.push({ x: bx, y: by, z: bz, rh: tube * 1.04, hy: tube * 1.12 });
-    if (i >= 2 && i <= segs - 2 && i % 2 === 0) {
-      const tooth = new THREE.Mesh(new THREE.ConeGeometry(tube * rand(0.28, 0.44), tube * rand(0.95, 1.55), 6), material);
-      tooth.rotation.x = Math.PI;
-      tooth.position.set(bx, by - tube * 1.05, bz);
-      g.add(tooth);
-    }
-  }
+  const { mesh, stonePoints } = stoneSpan(spanR, spanR * .96, crownY, width * .03, tube, base, top, material);
+  g.add(mesh);
   for (let i = 0; i < 4; i++) {
     const fragment = makeCliffRock(width * rand(0.06, 0.12), height * rand(0.06, 0.13), base, top, 6, material);
     const side = i % 2 ? 1 : -1;
-    fragment.position.set(side * width * rand(0.22, 0.58), rand(1, height * 0.18), rand(-width * 0.28, width * 0.28));
+    fragment.position.set(side * width * rand(0.22, 0.58), rand(0, height * 0.03), rand(-width * 0.28, width * 0.28));
     fragment.rotation.z = side * rand(-0.24, 0.24); g.add(fragment);
   }
   g.userData.noCollide = true; // per-stone rim + pier colliders registered cleanly via _addNaturalArchColliders()
   g.userData.archSpec = { spanR, legH, legR, stonePoints };
+  g.userData.staticStrata = true;
   return g;
 }
 
@@ -1047,6 +1077,7 @@ function weatheredRuinPillar(radius, height, base, top, material = cliffMat) {
     const shard = makeCliffRock(radius * rand(0.13, 0.23), height * rand(0.07, 0.14), base, top, 6, material);
     const a = rand(TAU); shard.position.set(Math.cos(a) * radius * rand(0.84, 1.22), rand(1, height * 0.13), Math.sin(a) * radius * rand(0.84, 1.15)); g.add(shard);
   }
+  g.userData.staticStrata = true;
   return g;
 }
 
@@ -1117,11 +1148,30 @@ function meteorImpactSite(radius, base, top, accent, material = cliffMat) {
   beacon.position.set(0, radius * 1.18, 0); beacon.scale.set(radius * 1.0, radius * 1.5, 1); g.add(beacon);
   g.userData.impactGlow = seamMat;
   g.userData.impactBeacon = beacon;
+  g.userData.staticStrata = true;
   return g;
 }
 
 /* ---------------- high-res painterly waterfall cascade texture (cached) -- */
 let _waterfallTex = null;
+// Give the falling water a rounded lip and a flared, corrugated splash
+// rather than leaving a straight edge when viewed from the side.
+function cascade(width, height) {
+  const geo = new THREE.PlaneGeometry(width, height, 12, 14);
+  const { position, uv } = geo.attributes;
+  for (let i = 0; i < position.count; i++) {
+    const x = uv.getX(i) * 2 - 1, down = 1 - uv.getY(i);
+    const lip = Math.exp(-down * 14);
+    const spray = down ** 6;
+    const fold = Math.sin(x * 11 + down * 3) * .034 + Math.cos(x * 5 - down) * .04;
+    position.setX(i, x * width * (.43 + .12 * lip + .2 * spray));
+    position.setZ(i, width * (fold - .24 * lip + .19 * spray - x * x * .097));
+    uv.setY(i, 1 - Math.sqrt(down));
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
 function waterfallTexture() {
   if (_waterfallTex) return _waterfallTex;
   const W = 256, H = 512;
@@ -1620,6 +1670,8 @@ export class Terrain {
     }
     this._zonePhenomena(chunk, z);
     this._autoCollideChunk(chunk);
+    // Matrices and collision bounds have been computed for the individual rocks.
+    chunk.traverse(o => { if (o.userData.staticStrata) packRocks(o); });
   }
 
   /** place obstacles across the width while always keeping a wide, clear central flight corridor */
@@ -2193,7 +2245,7 @@ export class Terrain {
       const tex = waterfallTexture();
       const mat = new THREE.MeshToonMaterial({ map: tex, gradientMap: toonGradient(), transparent: true, opacity: 0.86, depthWrite: false, side: THREE.DoubleSide, emissive: 0x2c86c8, emissiveIntensity: 0.22 });
       mat.chunk = chunk; this.waterfallMats.push(mat);
-      const fall = new THREE.Mesh(new THREE.PlaneGeometry(fallW, fallH), mat);
+      const fall = new THREE.Mesh(cascade(fallW, fallH), mat);
       const fallX = side * rand(352, 424), fallZ = -rand(52, CHUNK_LEN - 48);
       fall.position.set(fallX, fallH * 0.48, fallZ);
       fall.rotation.y = side > 0 ? -Math.PI * 0.46 : Math.PI * 0.46;
@@ -2232,22 +2284,26 @@ export class Terrain {
         chunk.add(cliffFoam);
         if (Math.random() < 0.85) {
           const moss = mossLedge(w * rand(0.84, 1.2), z.rock.moss);
-          moss.position.set(x + rand(-6, 6), h * 0.3 + h * 0.5 - rand(2, 8), -zz);
+          moss.position.copy(rock.userData.summit).add(rock.position);
+          moss.position.y -= 1.2;
           chunk.add(moss);
           for (let t = 0; t < 3; t++) {
             const tree = conifer(rand(1.6, 2.7), 0x6b4a2e, z.rock.moss);
-            tree.position.set(x + rand(-w, w) * 0.7, h * 0.3 + h * 0.5 - 4, -zz + rand(-w, w));
+            tree.position.copy(moss.position);
+            tree.position.x += rand(-w, w) * .23;
+            tree.position.z += rand(-w, w) * .19;
+            tree.position.y -= 1.5;
             chunk.add(tree);
           }
         }
         // Cascading waterfall + animated plunge spray & multi-layered foaming splash collar
         if (Math.random() < 0.65) {
-          const fw = rand(14, 28), fh = h * rand(0.74, 0.96);
+          const fw = rand(14, 28), fh = rock.userData.summit.y * rand(.78, .92);
           const tex = waterfallTexture();
           const mat = new THREE.MeshToonMaterial({ map: tex, gradientMap: toonGradient(), transparent: true, opacity: 0.95, depthWrite: false, side: THREE.DoubleSide, emissive: 0x3b9ee6, emissiveIntensity: 0.28 });
           mat.chunk = chunk;
           this.waterfallMats.push(mat);
-          const fall = new THREE.Mesh(new THREE.PlaneGeometry(fw, fh), mat);
+          const fall = new THREE.Mesh(cascade(fw, fh), mat);
           fall.position.set(x - side * (w * 0.72), fh / 2 + 1, -zz);
           fall.rotation.y = side > 0 ? -Math.PI / 2 * 0.92 : Math.PI / 2 * 0.92;
           fall.userData.noCollide = true;
@@ -2584,10 +2640,7 @@ export class Terrain {
   }
 
   /**
-   * Towering stone-chain natural arch spanning HIGH over the flight corridor
-   * (opening clearance > 110 units high & > 240 units wide).
-   * Every chained stone block & both massive piers have SOLID colliders so shots,
-   * player, and wingmates collide accurately with the stone rim while flying cleanly through the open span!
+   * High vault above the flight route. Only the rim and piers are solid.
    */
   _scenicOverheadArch(chunk, z, zpos) {
     const route = flightRoute(z.id, chunk.userData.virtualZ + zpos);
@@ -2598,38 +2651,11 @@ export class Terrain {
     root.userData.noCollide = true; // tight per-stone & per-pier colliders registered explicitly below
     const material = this.cliffMaterial ?? stableCliffMaterial(z.id);
 
-    const segments = 12;
-    for (let i = 0; i <= segments; i++) {
-      const t = i / segments;
-      const a = Math.PI * t;
-      const ax = cx + Math.cos(a) * R, ay = 8 + Math.sin(a) * R * 0.88, az = zpos + Math.sin(a * 2) * 5;
-      const rock = makeCliffRock(
-        tube * rand(0.88, 1.18),
-        tube * rand(1.9, 2.6),
-        z.rock.base, z.rock.top, 8, material
-      );
-      rock.position.set(ax, ay, az);
-      rock.rotation.set(rand(-0.14, 0.14), a + Math.PI / 2, rand(-0.22, 0.22));
-      root.add(rock);
-      // Solid per-stone collider along the arch rim (central corridor stays 100% open & fly-throughable!)
-      this._addCollider(chunk, ax, ay, az, tube * 1.06, tube * 1.15, 18, false);
-      // Interlocking secondary wedge stone between consecutive primary blocks for crisp natural stonework
-      if (i < segments) {
-        const aMid = Math.PI * ((i + 0.5) / segments);
-        const mx = cx + Math.cos(aMid) * (R + tube * 0.22);
-        const my = 8 + Math.sin(aMid) * (R + tube * 0.22) * 0.88;
-        const wedge = makeCliffRock(tube * 0.62, tube * 1.15, z.rock.base, z.rock.top, 7, material);
-        wedge.position.set(mx, my, zpos + Math.sin(aMid * 2) * 5 + rand(-3, 3));
-        wedge.rotation.set(rand(-0.2, 0.2), aMid + Math.PI / 2, rand(-0.3, 0.3));
-        root.add(wedge);
-      }
-      // Hanging underside stalactite stone teeth & upper crown ledges give rich silhouette under the arch
-      if (i >= 2 && i <= segments - 2 && i % 2 === 0) {
-        const tooth = new THREE.Mesh(new THREE.ConeGeometry(tube * rand(0.28, 0.46), tube * rand(1.1, 1.8), 6), material);
-        tooth.rotation.x = Math.PI;
-        tooth.position.set(ax, ay - tube * 1.15, az + rand(-4, 4));
-        root.add(tooth);
-      }
+    const { mesh, stonePoints } = stoneSpan(R, R * .88, 0, 5, tube, z.rock.base, z.rock.top, material);
+    mesh.position.set(cx, 8, zpos);
+    root.add(mesh);
+    for (const s of stonePoints) {
+      this._addCollider(chunk, cx + s.x, 8 + s.y, zpos + s.z, s.rh, s.hy, 18, false);
     }
     for (const side of [-1, 1]) {
       const foot = buttressedCliff(tube * 1.65, R * 0.48, z.rock.base, z.rock.top, { layers: 3, material });
@@ -2653,7 +2679,7 @@ export class Terrain {
         const tex = waterfallTexture();
         const wfMat = new THREE.MeshToonMaterial({ map: tex, gradientMap: toonGradient(), transparent: true, opacity: 0.86, emissive: 0x5cc4f5, emissiveIntensity: 0.22, depthWrite: false, side: THREE.DoubleSide });
         wfMat.chunk = chunk; this.waterfallMats.push(wfMat);
-        const fall = new THREE.Mesh(new THREE.PlaneGeometry(14, fh), wfMat);
+        const fall = new THREE.Mesh(cascade(14, fh), wfMat);
         fall.position.set(cx + side * (R * 0.84), fh * 0.5 + 1, zpos + 4);
         fall.rotation.y = side > 0 ? -Math.PI * 0.42 : Math.PI * 0.42;
         root.add(fall);
@@ -3314,7 +3340,7 @@ export class Terrain {
 
   _groundStrip(chunk, width, amp, cShade, cLit, cMid = null, mat = rockMat) {
     const segX = 96, segZ = 32;
-    const geo = new THREE.PlaneGeometry(width, CHUNK_LEN + 6, segX, segZ);
+    const geo = new THREE.PlaneGeometry(width, CHUNK_LEN, segX, segZ);
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position;
     const colors = new Float32Array(pos.count * 3);
@@ -3323,8 +3349,13 @@ export class Terrain {
     if (hasMid) _tc3.set(cMid);
     const vz = chunk.userData.virtualZ;
     const dune = this.zone?.id === 'dune';
+    // Anchor both maps on a metric grid so the dune ridges and basalt seams
+    // retain their aspect ratio across the 300-unit recycling boundary.
+    const tile = (dune ? 52 : 38) * (mat.map?.repeat.x ?? 1);
     for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i), zz = pos.getZ(i) + vz;
+      const x = pos.getX(i), zz = pos.getZ(i) + vz - CHUNK_LEN / 2;
+      const wind = 5.8 * Math.sin(zz * .024 + x * .033) + 2.5 * Math.sin(x * .081 - zz * .013);
+      geo.attributes.uv.setXY(i, (x + wind) / tile, (-zz + wind * .7) / tile);
       let h = (noise(x * 0.014, zz * 0.012) * 0.7 + noise2(x * 0.033, zz * 0.028) * 0.3);
       const flatten = clamp((Math.abs(x) - 265) / 120, 0, 1); // keep the wide corridor low
       if (dune) {
@@ -3344,7 +3375,7 @@ export class Terrain {
         _tcOut.copy(_tc1).lerp(_tc2, k);
       }
       if (dune) {
-        const windBand = 0.92 + (Math.sin(zz * 0.07 + x * 0.018) * 0.5 + 0.5) * 0.08;
+        const windBand = .95 + .125 * Math.sin(zz * .07 + x * .018 + wind * .26);
         const route = flightRoute('dune', zz);
         const corridor = clamp(1 - Math.abs(x - route.center) / (route.halfWidth * 1.7), 0, 1);
         _tcOut.multiplyScalar(windBand).lerp(_tc1, corridor * 0.12);
@@ -3368,7 +3399,7 @@ export class Terrain {
     if (animateAmbient) this._ambientAccumulator = 0;
     for (const chunk of this.chunks) {
       chunk.position.z += scrollSpeed * dt;
-      if (chunk.position.z > CHUNK_LEN * 0.9) {
+      if (chunk.position.z > RECYCLE_Z) {
         chunk.position.z -= TOTAL_LEN;
         chunk.userData.virtualZ = this._nextVirtual;
         this._nextVirtual -= CHUNK_LEN;
@@ -3376,7 +3407,7 @@ export class Terrain {
       }
       // Keep one chunk of overlap around the fog edge to prevent visible pop-in.
       // Hidden chunks continue to scroll/recycle but skip rendering and ambient transforms.
-      chunk.visible = chunk.position.z > -this._drawDistance - CHUNK_LEN && chunk.position.z < CHUNK_LEN * 0.72;
+      chunk.visible = chunk.position.z > -this._drawDistance - CHUNK_LEN;
       // Floating islands are purely ambient. Scrolling and collider positions
       // remain full-rate; only decorative transform work is sampled.
       if (animateAmbient && chunk.visible) for (const o of chunk.children) {

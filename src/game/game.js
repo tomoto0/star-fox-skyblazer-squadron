@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 import { Input } from '../core/input.js';
@@ -54,6 +56,11 @@ export class Game {
     this.bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.32, 0.55, 0.86);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
+    // The offscreen scene bypasses the default framebuffer's MSAA. Resolve
+    // thin silhouettes in display space, leaving the HTML HUD unaffected.
+    this.fxaa = new ShaderPass(FXAAShader);
+    this.fxaa.setSize = (w, h) => this.fxaa.uniforms.resolution.value.set(1 / w, 1 / h);
+    this.composer.addPass(this.fxaa);
     // Bloom is intentionally softer than the main scene. Its internal targets
     // can run below native resolution with no loss of HUD or geometry sharpness.
     this._bloomScale = 0.72;
@@ -192,7 +199,8 @@ export class Game {
     if (!this._dynamicLightEnabled && this.fxLight) this.fxLight.intensity = 0;
     this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, q.pixelCap));
     this.renderer.setSize(innerWidth, innerHeight);
-    this.composer.setSize(innerWidth, innerHeight);
+    this.composer.setPixelRatio(this.renderer.getPixelRatio());
+    this.fxaa.enabled = q.id === 'high';
     this.bloom.enabled = q.post;
     this._resizeBloom();
     this.terrain?.setAmbientRate(q.ambientHz);

@@ -1,3 +1,6 @@
+import { buildThrusterPlume } from '../refit/plume.js';
+import { fitting } from '../refit/fittings.js';
+import { reactorField } from '../refit/field.js';
 import { vane } from '../refit/nozzle.js';
 import { shield } from '../refit/armor.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -32,6 +35,14 @@ function loadBossModel(key, path, size, opts = {}) {
           tint: opts.tint,
           tintStrength: opts.tintStrength ?? 0.28,
         });
+        if (key === 'harbinger' && m?.emissive) {
+          m.emissiveIntensity *= .48;
+          if (m.name === 'Aero_Glass_Mat') {
+            m.color.setHex(0x3a7287);
+            m.emissiveIntensity = .16;
+            m.roughness = .26;
+          }
+        }
         if (m) m.userData.shared = true;
       }
     });
@@ -49,7 +60,7 @@ function loadBossModel(key, path, size, opts = {}) {
 loadBossModel('ray', 'ships/bob', 68, { tint: 0x3878a8, tintStrength: 0.34 });             // TEMPEST RAY — sleek wide manta cruiser (3.5 MB)
 loadBossModel('dread', 'ships/imperial', 78, { tint: 0x424d6e, tintStrength: 0.26 });      // DREAD SOVEREIGN — imperial dreadnought (4.3 MB)
 loadBossModel('matriarch', 'ships/insurgent', 94, { tint: 0x3b2c58, tintStrength: 0.34 }); // OBSIDIAN MATRIARCH — assault carrier (3.1 MB)
-loadBossModel('harbinger', 'external/aero_station_ring', 118, { ext: 'glb', emissiveFloor: 0.32 }); // RIFT HARBINGER — orbital citadel ring
+loadBossModel('harbinger', 'external/aero_station_ring', 118, { ext: 'glb', emissiveFloor: .18, tint: 0x394866 }); // RIFT HARBINGER — orbital citadel ring
 
 let _sharedScorchTex = null;
 
@@ -248,36 +259,15 @@ function sweptWing(span, chordRoot, chordTip, sweepZ, thick, mat, opts = {}) {
   return new THREE.Mesh(geo, mat);
 }
 
-/** Volumetric 3D additive plasma thruster plume trailing along +Z (toward chase camera). */
-function buildBossPlume(color, radius, length) {
-  const g = new THREE.Group();
-  const outerGeo = new THREE.ConeGeometry(radius, length, 10, 1, true);
-  outerGeo.translate(0, -length * 0.5, 0);
-  outerGeo.rotateX(-Math.PI / 2);
-  const outer = new THREE.Mesh(outerGeo, new THREE.MeshBasicMaterial({
-    color, transparent: true, opacity: 0.64, side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
-  }));
-  const innerGeo = new THREE.ConeGeometry(radius * 0.48, length * 0.68, 8, 1, true);
-  innerGeo.translate(0, -length * 0.34, 0);
-  innerGeo.rotateX(-Math.PI / 2);
-  const inner = new THREE.Mesh(innerGeo, new THREE.MeshBasicMaterial({
-    color: 0xf6fdff, transparent: true, opacity: 0.90, side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
-  }));
-  g.add(outer, inner);
-  return g;
-}
-
 /** Multi-layer Star Fox thruster nacelle: tapered cowling + 6 vectoring petals + spinning turbine + plume. */
 function buildEngineNacelle(boss, armorMat, darkMat, litMat, accent, radius = 2.4, length = 16) {
   const g = new THREE.Group();
-  const cowl = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.95, radius * 1.24, radius * 2.2, 10), armorMat);
+  const cowl = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.95, radius * 1.24, radius * 2.2, 24), armorMat);
   cowl.rotation.x = Math.PI / 2;
   cowl.position.z = -radius * 0.9;
   g.add(cowl);
 
-  const collar = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.96, radius * 0.14, 6, 14), darkMat);
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.96, radius * 0.14, 8, 32), darkMat);
   collar.position.z = radius * 0.18;
   g.add(collar);
 
@@ -289,21 +279,21 @@ function buildEngineNacelle(boss, armorMat, darkMat, litMat, accent, radius = 2.
     g.add(petal);
   }
 
-  const turbine = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.68, radius * 0.11, 6, 12), litMat);
+  const turbine = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.68, radius * 0.11, 8, 32), litMat);
   turbine.position.z = radius * 0.24;
   g.add(turbine);
   boss.rotors.push({ mesh: turbine, axis: 'z', speed: 3.4 });
 
-  const coreDisc = new THREE.Mesh(new THREE.CircleGeometry(radius * 0.62, 10), litMat);
+  const coreDisc = new THREE.Mesh(new THREE.CircleGeometry(radius * 0.62, 32), litMat);
   coreDisc.position.z = radius * 0.28;
   g.add(coreDisc);
 
-  const plume = buildBossPlume(accent, radius * 0.94, length);
+  const plume = buildThrusterPlume(accent, radius * 0.85, length);
   plume.position.z = radius * 0.30;
   g.add(plume);
   boss.plumes.push({ mesh: plume, phase: rand(0, TAU) });
 
-  const glow = glowSprite(accent, radius * 2.4, 0.92);
+  const glow = glowSprite(accent, radius * 2.1, 0.65);
   glow.position.z = radius * 0.9;
   g.add(glow);
   return g;
@@ -381,7 +371,7 @@ function scaleBoss(boss, s) {
 
 /* ============================================================================
  * Articulated Weakpoint Reactor Assembly (oriented toward +Z player camera!)
- * - Armored octagonal socket + hazard flange + 4 animated clamp jaws
+ * - Armored socket + segmented stator + 4 animated clamp jaws
  * - Energy barrier dome while shielded (!active)
  * - Persistent charred wreckage crater after destruction
  * ============================================================================ */
@@ -391,30 +381,27 @@ class Weakpoint {
     this.color = color;
 
     const bezelMat = toonMat(0x283448, { map: bossArmorTex, flat: true });
-    const flangeMat = toonMat(0x4b566a, { map: bossHazardTex, flat: true });
+    // scaleBoss adjusts the world hit radius. Hardware stays in local space.
+    this.mountRadius = radius;
 
-    // Armored octagonal mounting socket seated slightly behind (-Z) so the glowing core projects cleanly toward +Z!
+    // Armored mounting socket seated slightly behind (-Z) so the glowing core projects cleanly toward +Z!
     this.housing = new THREE.Group();
     const bezel = new THREE.Mesh(
-      new THREE.CylinderGeometry(radius * 0.92, radius * 1.14, Math.max(0.7, radius * 0.36), 8),
+      new THREE.CylinderGeometry(radius * 0.92, radius * 1.14, Math.max(0.7, radius * 0.36), 24),
       bezelMat
     );
     bezel.rotation.x = Math.PI / 2;
     bezel.position.z = -radius * 0.24;
     this.housing.add(bezel);
 
-    const flange = new THREE.Mesh(
-      new THREE.TorusGeometry(radius * 0.96, Math.max(0.14, radius * 0.09), 6, 8),
-      flangeMat
-    );
-    flange.position.z = -radius * 0.06;
-    this.housing.add(flange);
+    this.housing.add(fitting('Stator', radius));
     this.rotor = impeller(this.housing, radius * 0.98, radius * 0.08, color);
 
     this.claws = [];
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * TAU + Math.PI * 0.25;
-      const claw = taperHull(radius * 0.32, radius * 0.58, radius * 0.22, radius * 0.42, radius * 0.62, bezelMat);
+      const claw = fitting('Latch', radius);
+      claw.rotation.order = 'ZYX';
       claw.position.set(Math.cos(a) * radius * 0.88, Math.sin(a) * radius * 0.88, radius * 0.08);
       claw.rotation.z = a;
       this.housing.add(claw);
@@ -424,7 +411,7 @@ class Weakpoint {
 
     // Charred scorched inner crater facing +Z shown after destruction
     this.crater = new THREE.Mesh(
-      new THREE.CircleGeometry(radius * 0.72, 8),
+      new THREE.CircleGeometry(radius * 0.72, 32),
       toonMat(0x141218, { emissive: 0xff4518, emissiveIntensity: 0.25, flat: true })
     );
     this.crater.position.z = radius * 0.06;
@@ -432,28 +419,22 @@ class Weakpoint {
     this.obj.add(this.crater);
 
     this.core = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(radius * 0.58, 1),
+      new THREE.IcosahedronGeometry(radius * 0.58, 2),
       toonMat(0x552233, { emissive: color, emissiveIntensity: 2.0, flat: true })
     );
     this.glow = glowSprite(color, radius * 2.8);
     this.cageA = new THREE.Mesh(
-      new THREE.TorusGeometry(radius * 0.82, Math.max(0.13, radius * 0.07), 6, 16),
+      new THREE.TorusGeometry(radius * 0.82, Math.max(0.13, radius * 0.058), 8, 40),
       toonMat(0x172033, { emissive: color, emissiveIntensity: 0.92, flat: true })
     );
     this.cageA.rotation.x = Math.PI * 0.5;
     this.cageB = new THREE.Mesh(
-      new THREE.TorusGeometry(radius * 0.66, Math.max(0.10, radius * 0.052), 6, 14),
+      new THREE.TorusGeometry(radius * 0.66, Math.max(0.10, radius * 0.048), 8, 36),
       toonMat(0x202a3c, { emissive: color, emissiveIntensity: 0.65, flat: true })
     );
     this.cageB.rotation.y = Math.PI * 0.5;
 
-    this.shieldDome = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(radius * 1.0, 1),
-      new THREE.MeshBasicMaterial({
-        color: 0x62e8ff, transparent: true, opacity: 0.28, wireframe: true,
-        blending: THREE.AdditiveBlending, depthWrite: false,
-      })
-    );
+    this.shieldDome = reactorField(radius);
     this.shieldDome.visible = false;
 
     this.obj.add(this.core, this.glow, this.cageA, this.cageB, this.shieldDome);
@@ -494,11 +475,14 @@ class Weakpoint {
 
     this.shieldDome.visible = !this.active;
     if (!this.active) {
-      this.shieldDome.rotation.y += dt * 1.4;
-      this.shieldDome.rotation.x -= dt * 0.9;
+      this.shieldDome.rotation.y += dt * .47;
+      this.shieldDome.material.uniforms.time.value = t;
     }
-    const jawDist = this.radius * (this.active ? 0.96 : 0.78);
+    const kick = Math.max(0, this.flashT / .09);
+    const jawDist = this.mountRadius * ((this.active ? .94 : .73) + .08 * kick);
     for (const c of this.claws) {
+      c.mesh.rotation.y = damp(c.mesh.rotation.y, (this.active ? -.14 : .32) - .45 * kick, 14, dt);
+      c.mesh.position.z = this.mountRadius * (.08 - .14 * kick);
       c.mesh.position.x = damp(c.mesh.position.x, Math.cos(c.angle) * jawDist, 6, dt);
       c.mesh.position.y = damp(c.mesh.position.y, Math.sin(c.angle) * jawDist, 6, dt);
     }
@@ -514,8 +498,8 @@ class Weakpoint {
       this.cageB.material.emissiveIntensity = 0.16 + live * (0.42 + Math.sin(t * 3.4 + 1) * 0.16);
     }
     this.core.rotation.y += dt * (this.active ? 2.2 : 0.6);
-    this.glow.material.opacity = this.active ? 0.92 : 0.20;
-    this.glow.scale.setScalar(this.radius * 2.75 * pulse);
+    this.glow.material.opacity = this.active ? 0.72 : 0.14;
+    this.glow.scale.setScalar(this.mountRadius * 2.45 * pulse);
     this.cageA.rotation.z += dt * (this.active ? 3.0 : 0.7);
     this.cageB.rotation.x += dt * (this.active ? -2.2 : -0.5);
     this.cageA.scale.setScalar(pulse);
@@ -811,9 +795,19 @@ class BossBase {
     this._bodyDone = true;
     const m = BOSS_MODELS[this._modelKey].clone(true);
     const o = this._modelOpts || {};
+    // The station is authored flat in XZ. Rotate its centring offset with
+    // the ring so that the aperture is concentric with the XY armillary.
+    if (o.rotX) {
+      m.rotation.x = o.rotX;
+      m.position.applyQuaternion(m.quaternion);
+    }
     m.rotation.y = o.rotY || 0;
+    if (o.scale) {
+      m.scale.multiplyScalar(o.scale);
+      m.position.multiplyScalar(o.scale);
+    }
+    m.position.z += o.z || 0;
     m.position.y += o.y || 0;
-    if (o.scale) m.scale.multiplyScalar(o.scale);
     m.traverse((c) => c.layers && c.layers.enable(1));
     for (const c of this.group.children) if (c.isMesh) c.visible = false;
     this.group.add(m);
@@ -1079,7 +1073,7 @@ export class TempestRay extends BossBase {
     const darkMat = toonMat(0x16293d, { map: bossArmorTex, flat: true });
     const hazardMat = toonMat(0x3a546d, { map: bossHazardTex, flat: true });
     const litMat = toonMat(0x123248, { emissive: 0x59e6f6, emissiveIntensity: 1.45, flat: true });
-    const bridgeMat = toonMat(0x1f3a54, { map: bossWindowTex, emissive: 0x59e6f6, emissiveIntensity: 0.55, flat: true });
+    const bridgeMat = toonMat(0x1f3a54, { map: bossWindowTex, emissiveMap: bossWindowTex, emissive: 0x59e6f6, emissiveIntensity: 0.55, flat: true });
     this.phaseGlows.push({ mat: litMat, base: 1.45 });
 
     // Temporary fallback fuselage (hidden automatically once `ships/bob.gltf` loads)
@@ -1254,7 +1248,7 @@ export class CascadeWarden extends BossBase {
     const steelMat = toonMat(0x465162, { map: bossArmorTex, flat: true });
     const darkMat = toonMat(0x28303d, { flat: true });
     const hazardMat = toonMat(0x525866, { map: bossHazardTex, flat: true });
-    const bridgeMat = toonMat(0x2c384a, { map: bossWindowTex, emissive: 0xffb858, emissiveIntensity: 0.46, flat: true });
+    const bridgeMat = toonMat(0x2c384a, { map: bossWindowTex, emissiveMap: bossWindowTex, emissive: 0xffe4b1, emissiveIntensity: .94, flat: true });
     const hydroLit = toonMat(0x143044, { emissive: 0x59e6f6, emissiveIntensity: 1.50, flat: true });
     const warnLit = toonMat(0x3a2414, { emissive: 0xffa040, emissiveIntensity: 1.42, flat: true });
     this.phaseGlows.push({ mat: hydroLit, base: 1.50 }, { mat: warnLit, base: 1.42 });
@@ -1274,16 +1268,16 @@ export class CascadeWarden extends BossBase {
     // Twin monumental stepped bastion towers at x = ±34
     for (const s of [-1, 1]) {
       const tx = s * 34;
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(11.5, 15.2, 24, 8), stoneMat);
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(11.5, 15.2, 24, 16), stoneMat);
       base.position.set(tx, 12, 0);
       fort.add(base);
-      const mid = new THREE.Mesh(new THREE.CylinderGeometry(9.6, 11.4, 28, 8), steelMat);
+      const mid = new THREE.Mesh(new THREE.CylinderGeometry(9.6, 11.4, 28, 16), steelMat);
       mid.position.set(tx, 36, 0);
       fort.add(mid);
-      const gallery = new THREE.Mesh(new THREE.BoxGeometry(14.5, 14, 14.5), bridgeMat);
+      const gallery = new THREE.Mesh(new RoundedBoxGeometry(14.5, 14, 14.5, 2, .86), bridgeMat);
       gallery.position.set(tx, 43, 2.2);
       fort.add(gallery);
-      const crown = new THREE.Mesh(new THREE.CylinderGeometry(12.2, 9.8, 9, 8), hazardMat);
+      const crown = new THREE.Mesh(new THREE.CylinderGeometry(12.2, 9.8, 9, 16), hazardMat);
       crown.position.set(tx, 54.5, 0);
       fort.add(crown);
 
@@ -1322,7 +1316,7 @@ export class CascadeWarden extends BossBase {
     const bridgeSpan = taperHull(82, 12.5, 74, 10.5, 16, steelMat, { topPinch: 0.88 });
     bridgeSpan.position.set(0, 56, 0);
     fort.add(bridgeSpan);
-    const bridgeCitadel = new THREE.Mesh(new THREE.BoxGeometry(38, 7.8, 13.5), bridgeMat);
+    const bridgeCitadel = new THREE.Mesh(new RoundedBoxGeometry(38, 7.8, 13.5, 2, .84), bridgeMat);
     bridgeCitadel.position.set(0, 57, 3.2);
     fort.add(bridgeCitadel);
     for (const s of [-1, 1]) {
@@ -1368,20 +1362,26 @@ export class CascadeWarden extends BossBase {
     fort.add(vaultArch);
 
     // Counter-rotating hydro-plasma containment rings visible on +Z when doors slide open!
-    const coreRingA = new THREE.Mesh(new THREE.TorusGeometry(9.6, 0.65, 8, 24), hydroLit);
+    const coreRingA = new THREE.Mesh(new THREE.TorusGeometry(9.6, 0.48, 10, 56), hydroLit);
     coreRingA.position.set(0, 19, 5.8);
     fort.add(coreRingA);
-    const coreRingB = new THREE.Mesh(new THREE.TorusGeometry(7.0, 0.42, 6, 18), hydroLit);
+    const coreRingB = new THREE.Mesh(new THREE.TorusGeometry(7.0, 0.36, 8, 48), hydroLit);
     coreRingB.position.set(0, 19, 6.4);
     fort.add(coreRingB);
     this.rotors.push({ mesh: coreRingA, axis: 'z', speed: 1.3 }, { mesh: coreRingB, axis: 'z', speed: -2.1 });
 
     // Split left/right hazard blast-gate doors on the +Z front face (z = +9.2)
-    const doorGeo = new THREE.BoxGeometry(11.8, 25.5, 3.4);
+    const doorGeo = new RoundedBoxGeometry(11.8, 25.5, 3.4, 2, .48);
     this.doorL = new THREE.Mesh(doorGeo, hazardMat);
     this.doorL.position.set(-5.9, 19, 9.2);
     this.doorR = new THREE.Mesh(doorGeo, hazardMat);
     this.doorR.position.set(5.9, 19, 9.2);
+    for (const door of [this.doorL, this.doorR]) {
+      const plate = fitting('Shutter', 1);
+      plate.scale.set(11.6, 9.7, 7.2);
+      plate.position.z = 1.66;
+      door.add(plate);
+    }
     fort.add(this.doorL, this.doorR);
     this._doorSlide = 0;
 
@@ -1429,6 +1429,8 @@ export class CascadeWarden extends BossBase {
     }
 
     this._doorSlide = damp(this._doorSlide, this.doorOpen ? 10.8 : 0, 5.5, dt);
+    // The locks lift off the seal before the doors travel along the rails.
+    this.doorL.position.z = this.doorR.position.z = 9.2 + Math.min(1, this._doorSlide / 2.8) * .84;
     this.doorL.position.x = -5.9 - this._doorSlide;
     this.doorR.position.x = 5.9 + this._doorSlide;
 
@@ -1527,7 +1529,7 @@ export class EmberSerpent extends BossBase {
           hornBase.position.set(s * 4.4, 4.8, -2.2);
           hornBase.rotation.set(-0.45, s * 0.35, s * -0.45);
           seg.add(hornBase);
-          const hornTip = new THREE.Mesh(new THREE.ConeGeometry(1.15, 7.8, 5), hornMat);
+          const hornTip = new THREE.Mesh(new THREE.ConeGeometry(1.15, 7.8, 10), hornMat);
           hornTip.position.set(s * 6.8, 7.2, -6.6);
           hornTip.rotation.set(-0.95, 0, s * -0.52);
           seg.add(hornTip);
@@ -1565,7 +1567,7 @@ export class EmberSerpent extends BossBase {
         jawPlate.position.set(0, -1.0, 4.6);
         this.lowerJaw.add(jawPlate);
         for (const s of [-1, 1]) {
-          const fang = new THREE.Mesh(new THREE.ConeGeometry(0.65, 2.8, 4), coreGlowMat);
+          const fang = new THREE.Mesh(new THREE.ConeGeometry(0.65, 2.8, 8), coreGlowMat);
           fang.position.set(s * 1.9, 0.8, 7.8);
           fang.rotation.x = 0.2;
           this.lowerJaw.add(fang);
@@ -1576,7 +1578,7 @@ export class EmberSerpent extends BossBase {
         const throatCore = glowSprite(0xffc040, 9.6);
         throatCore.position.set(0, -0.4, 7.2);
         seg.add(throatCore);
-        const mawRing = new THREE.Mesh(new THREE.TorusGeometry(4.4, 0.42, 8, 18), coreGlowMat);
+        const mawRing = new THREE.Mesh(new THREE.TorusGeometry(4.4, 0.36, 8, 40), coreGlowMat);
         mawRing.position.set(0, -0.2, 6.4);
         seg.add(mawRing);
         this.rotors.push({ mesh: mawRing, axis: 'z', speed: 2.5 });
@@ -1589,7 +1591,7 @@ export class EmberSerpent extends BossBase {
         shell.position.y = r * 0.14;
         seg.add(shell);
 
-        const collar = new THREE.Mesh(new THREE.TorusGeometry(r * 0.96, 0.34, 6, 12), magmaMat);
+        const collar = new THREE.Mesh(new THREE.TorusGeometry(r * .90, .26, 8, 28), magmaMat);
         collar.position.z = r * 0.62;
         seg.add(collar);
 
@@ -1598,13 +1600,10 @@ export class EmberSerpent extends BossBase {
         dorsalBlade.position.set(0, r * 1.05, -r * 0.15);
         seg.add(dorsalBlade);
 
-        for (const s of [-1, 1]) {
-          const rib = taperHull(r * 0.35, 0.22, r * 0.75, 0.38, r * 1.1, darkScaleMat);
-          rib.position.set(s * r * 1.18, 0, -r * 0.1);
-          rib.rotation.z = s * -0.42;
-          rib.rotation.y = s * 0.35;
-          seg.add(rib);
-        }
+        const scales = fitting('Scutes', r);
+        seg.add(scales);
+        seg.userData.scutes = scales;
+        seg.userData.radius = r;
 
         if (i % 2 === 0) {
           const flame = glowSprite(0xff7a3a, r * 1.1, 0.85);
@@ -1758,16 +1757,22 @@ export class EmberSerpent extends BossBase {
       const want = i === 1 ? 8.2 : 6.6;
       if (_v1.lengthSq() < 0.0001) _v1.set(0, 0, -1);
       cur.copy(prev).addScaledVector(_v1.normalize(), want);
-      this.segs[i].lookAt(prev);
+      const seg = this.segs[i];
+      seg.lookAt(prev);
+      const flare = dr.mode === 'lunge' ? .105 : .035;
+      seg.userData.scutes.rotation.z = Math.sin(t * 4.4 - i * .61) * flare;
+      seg.userData.scutes.scale.x = seg.userData.radius * (1 + flare * (.5 + .5 * Math.sin(t * 6 - i * .95)));
     }
 
     this.jointIdx.forEach((si, k) => {
       const w = this.joints[k];
-      if (w.alive) w.obj.position.copy(this.segs[si].position).add(_v1.set(0, 3.0, 0));
+      // Burnt sockets remain attached as the body coils away.
+      w.obj.position.copy(this.segs[si].position).add(_v1.set(0, 3.0, 0));
     });
     // Seat the golden mouth weakpoint right inside the dragon's open +Z roaring jaws!
     head.getWorldDirection(_v1);
     this.headWeak.obj.position.copy(head.position).addScaledVector(_v1, 6.2);
+    this.headWeak.obj.quaternion.copy(head.quaternion);
 
     const jointsLeft = this.joints.filter((j) => j.alive).length;
     if (jointsLeft === 0 && !this.headWeak.active) {
@@ -1842,7 +1847,7 @@ export class DreadSovereign extends BossBase {
     const hullMat = toonMat(0x3f4862, { map: bossArmorTex, flat: true });
     const darkMat = toonMat(0x20273a, { map: bossArmorTex, flat: true });
     const hazardMat = toonMat(0x475066, { map: bossHazardTex, flat: true });
-    const bridgeMat = toonMat(0x222c42, { map: bossWindowTex, emissive: 0x8f5cff, emissiveIntensity: 0.48, flat: true });
+    const bridgeMat = toonMat(0x222c42, { map: bossWindowTex, emissiveMap: bossWindowTex, emissive: 0x8f5cff, emissiveIntensity: 0.48, flat: true });
     const litMat = toonMat(0x1e1838, { emissive: 0x9b68ff, emissiveIntensity: 1.50, flat: true });
     const gunLit = toonMat(0x3a2012, { emissive: 0xffa040, emissiveIntensity: 1.40, flat: true });
     this.phaseGlows.push({ mat: litMat, base: 1.50 }, { mat: gunLit, base: 1.40 });
@@ -2070,7 +2075,7 @@ export class ObsidianMatriarch extends BossBase {
     const hullMat = toonMat(0x2f2546, { map: bossArmorTex, flat: true });
     const darkMat = toonMat(0x17142b, { map: bossArmorTex, flat: true });
     const hazardMat = toonMat(0x3a2e52, { map: bossHazardTex, flat: true });
-    const bridgeMat = toonMat(0x221b3c, { map: bossWindowTex, emissive: 0xa878ff, emissiveIntensity: 0.56, flat: true });
+    const bridgeMat = toonMat(0x221b3c, { map: bossWindowTex, emissiveMap: bossWindowTex, emissive: 0xa878ff, emissiveIntensity: 0.56, flat: true });
     const violetLit = toonMat(0x261644, { emissive: 0xb27dff, emissiveIntensity: 1.52, flat: true });
     const coralLit = toonMat(0x3e1a1e, { emissive: 0xff7c5c, emissiveIntensity: 1.42, flat: true });
     this.phaseGlows.push({ mat: violetLit, base: 1.52 }, { mat: coralLit, base: 1.42 });
@@ -2258,7 +2263,7 @@ export class RiftHarbinger extends BossBase {
     const goldLit = toonMat(0x3a2a12, { emissive: 0xffd26b, emissiveIntensity: 1.65, flat: true });
     this.phaseGlows.push({ mat: cyanLit, base: 1.55 }, { mat: goldLit, base: 1.65 });
 
-    const fallbackRing = new THREE.Mesh(new THREE.TorusGeometry(46, 5.2, 8, 32), armorMat);
+    const fallbackRing = new THREE.Mesh(new THREE.TorusGeometry(40, 5, 12, 72), armorMat);
     fallbackRing.position.y = 10;
     this.group.add(fallbackRing);
 
@@ -2266,20 +2271,27 @@ export class RiftHarbinger extends BossBase {
     this.group.add(rig);
     this.hardware = rig;
 
+    // Rotating armoured bearing inside the fixed stabilisers of the station.
+    const race = fitting('Stator', 39.6);
+    race.scale.z = 25;
+    race.position.set(0, 10, .6);
+    rig.add(race);
+    this.rotors.push({ mesh: race, axis: 'z', speed: -.115 });
+
     // Triple nested 3D armillary gyroscope containment rings around central singularity at (0, 10, 0)
-    const gimbalOuter = new THREE.Mesh(new THREE.TorusGeometry(29.5, 1.05, 8, 32), cyanLit);
+    const gimbalOuter = new THREE.Mesh(new THREE.TorusGeometry(29.5, .78, 10, 80), cyanLit);
     gimbalOuter.position.set(0, 10, 2);
     rig.add(gimbalOuter);
-    const gimbalMid = new THREE.Mesh(new THREE.TorusGeometry(21.5, 0.72, 6, 28), goldLit);
+    const gimbalMid = new THREE.Mesh(new THREE.TorusGeometry(21.5, .56, 8, 64), goldLit);
     gimbalMid.position.set(0, 10, 2);
     gimbalMid.rotation.x = 0.65;
     rig.add(gimbalMid);
-    const gimbalInner = new THREE.Mesh(new THREE.TorusGeometry(14.5, 0.52, 6, 24), cyanLit);
+    const gimbalInner = new THREE.Mesh(new THREE.TorusGeometry(14.5, .43, 8, 56), cyanLit);
     gimbalInner.position.set(0, 10, 2);
     gimbalInner.rotation.y = 0.75;
     rig.add(gimbalInner);
 
-    const coreSphere = new THREE.Mesh(new THREE.IcosahedronGeometry(9.2, 1), darkMat);
+    const coreSphere = new THREE.Mesh(new THREE.IcosahedronGeometry(9.2, 3), darkMat);
     coreSphere.position.set(0, 10, 0);
     rig.add(coreSphere);
 
@@ -2290,7 +2302,7 @@ export class RiftHarbinger extends BossBase {
       { mesh: coreSphere, axis: 'y', speed: -0.9 },
     );
 
-    // 4 Massive Structural Radial Bridge Spokes anchoring outer ring (r=57) → pylon hubs (r=31) → core
+    // 4 Massive Structural Radial Bridge Spokes anchoring outer ring (r=45) → pylon hubs (r=31) → core
     this.pylons = [];
     this.pylonBeams = [];
     for (let i = 0; i < 4; i++) {
@@ -2298,12 +2310,12 @@ export class RiftHarbinger extends BossBase {
       const ca = Math.cos(a), sa = Math.sin(a);
       const px = ca * 31, py = 10 + sa * 27;
 
-      const spoke = new THREE.Mesh(new THREE.BoxGeometry(36, 4.4, 7.2), armorMat);
-      spoke.position.set(ca * 38, 10 + sa * 35, -1.0);
+      const spoke = new THREE.Mesh(new RoundedBoxGeometry(28, 4.4, 7.2, 2, .65), armorMat);
+      spoke.position.set(ca * 34, 10 + sa * 31, -1.0);
       spoke.rotation.z = a;
       rig.add(spoke);
 
-      const bastion = new THREE.Mesh(new THREE.CylinderGeometry(4.8, 6.6, 12, 8), hazardMat);
+      const bastion = new THREE.Mesh(new THREE.CylinderGeometry(4.8, 6.6, 12, 20), hazardMat);
       bastion.rotation.x = Math.PI / 2;
       bastion.position.set(px, py, 0.5);
       rig.add(bastion);
@@ -2333,21 +2345,23 @@ export class RiftHarbinger extends BossBase {
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * TAU;
       const vane = taperHull(2.8, 11.5, 4.6, 14.5, 7.8, i % 2 === 0 ? armorMat : darkMat, { topPinch: 0.45 });
-      vane.position.set(Math.cos(a) * 57, 10 + Math.sin(a) * 57, 0);
+      vane.position.set(Math.cos(a) * 44, 10 + Math.sin(a) * 44, 1.4);
       vane.rotation.z = a - Math.PI / 2;
       rig.add(vane);
       const tipLight = glowSprite(i % 2 === 0 ? 0x62e2ff : 0xffd26b, 3.4);
-      tipLight.position.set(Math.cos(a) * 63.5, 10 + Math.sin(a) * 63.5, 1.5);
+      tipLight.position.set(Math.cos(a) * 50.5, 10 + Math.sin(a) * 50.5, 1.5);
       rig.add(tipLight);
     }
 
     this.core = this.addWeak(new THREE.Vector3(0, 10, 9.8), 7.0, 2340, 0xffd26b);
     this.core.active = false;
     this.bodyRadius = 42;
-    this.group.position.set(0, 36, -440);
+    // Clear the sand with the lower stabiliser while keeping all four
+    // pylons inside the pilot's reachable altitude band at normal hover.
+    this.group.position.set(0, 69, -440);
     this.fireCd = 1.4; this.ringCd = 3.8; this.spawnCd = 6.2; this.phase = 1;
     scaleBoss(this, 1.52);
-    this._modelKey = 'harbinger'; this._modelOpts = { y: 10 };
+    this._modelKey = 'harbinger'; this._modelOpts = { rotX: Math.PI / 2, y: 10, z: -10, scale: .8 };
   }
 
   update(ctx) {
@@ -2355,7 +2369,7 @@ export class RiftHarbinger extends BossBase {
     const { dt, player, proj, game } = ctx;
     const p = this.group.position;
     this._maneuver(dt, player, {
-      xRange: 96, yBase: 36, yRange: 20, zNear: -82, zFar: -360, speed: this.phase === 3 ? 1.54 : 1.12, bank: false,
+      xRange: 96, yBase: 69, yRange: 6, zNear: -125, zFar: -360, speed: this.phase === 3 ? 1.54 : 1.12, bank: false,
       exitModes: ['left', 'right', 'top'], game,
       onReenter: () => {
         this.core.worldPos(_v2);

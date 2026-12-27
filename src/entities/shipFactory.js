@@ -1,3 +1,5 @@
+import { buildThrusterPlume } from '../refit/plume.js';
+import { fitting } from '../refit/fittings.js';
 import { vane } from '../refit/nozzle.js';
 import { shield } from '../refit/armor.js';
 import { hardware } from '../refit/hardware.js';
@@ -423,32 +425,6 @@ function glowSprite(color, size, opacity = 0.95) {
   m.scale.setScalar(size);
   m.userData.glowSize = size;
   return m;
-}
-
-/** Layered 3D additive plasma jet cone (outer coloured sheath + white-hot inner flame). */
-function buildThrusterPlume(color, radius, length, name = 'thrusterPlume') {
-  const g = new THREE.Group();
-  g.name = name;
-  const outerGeo = new THREE.ConeGeometry(radius, length, 8, 1, true);
-  outerGeo.translate(0, length * 0.5, 0);
-  outerGeo.rotateX(Math.PI / 2);
-  const outerMat = new THREE.MeshBasicMaterial({
-    color, transparent: true, opacity: 0.62, side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
-  });
-  const outer = new THREE.Mesh(outerGeo, outerMat);
-
-  const innerGeo = new THREE.ConeGeometry(radius * 0.52, length * 0.68, 7, 1, true);
-  innerGeo.translate(0, length * 0.34, 0);
-  innerGeo.rotateX(Math.PI / 2);
-  const innerMat = new THREE.MeshBasicMaterial({
-    color: 0xf4fcff, transparent: true, opacity: 0.88, side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
-  });
-  const inner = new THREE.Mesh(innerGeo, innerMat);
-  g.add(outer, inner);
-  g.userData.outerMat = outerMat;
-  return g;
 }
 
 /**
@@ -996,15 +972,16 @@ export function buildArwing(opts = {}) {
   const enginePetals = [];
   const enginePlumes = [];
 
-  const mainOuter = cyl(0.78, 0.92, 1.22, 12, STEEL, { map: shipArmorTex, flat: true });
+  const mainOuter = cyl(0.78, 0.92, 1.22, 32, STEEL, { map: shipArmorTex, flat: true });
   mainOuter.rotation.x = Math.PI / 2;
   mainOuter.position.set(0, 0.04, 3.86);
   hull.add(mainOuter);
-  const mainRim = new THREE.Mesh(new THREE.TorusGeometry(0.80, 0.11, 6, 16), toonMat(DARKNAVY, { flat: true }));
+  const mainRim = variant === 'hero' ? fitting('Stator', .86)
+    : new THREE.Mesh(new THREE.TorusGeometry(.8, .11, 8, 24), toonMat(DARKNAVY, { flat: true }));
   mainRim.position.set(0, 0.04, 4.44);
   hull.add(mainRim);
   // Spinning inner plasma turbine ring visible right down the main jet nozzle!
-  const turbineRing = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.075, 5, 12), toonMat(0x16384c, { emissive: ENG, emissiveIntensity: 2.2, flat: true }));
+  const turbineRing = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.075, 8, 32), toonMat(0x16384c, { emissive: ENG, emissiveIntensity: 2.2, flat: true }));
   turbineRing.position.set(0, 0.04, 4.46);
   hull.add(turbineRing);
   impeller(turbineRing, 0.74, 0.085, ENG);
@@ -1035,7 +1012,7 @@ export function buildArwing(opts = {}) {
   hull.add(mainPlume);
   enginePlumes.push(mainPlume);
 
-  const mainGlow = glowSprite(ENG, 2.25, 0.42);
+  const mainGlow = glowSprite(ENG, 1.93, 0.32);
   mainGlow.position.set(0, 0.04, 4.78);
   glowGroup.add(mainGlow);
   engineGlows.push(mainGlow);
@@ -1048,7 +1025,7 @@ export function buildArwing(opts = {}) {
     const trim = box(0.80, 0.22, 1.15, WING, { flat: true });
     trim.position.set(s * 1.26, 0.35, 3.22);
     hull.add(trim);
-    const port = cyl(0.28, 0.32, 0.18, 8, 0x0c1a2c, { emissive: ENG, emissiveIntensity: 2.15 });
+    const port = cyl(0.28, 0.32, 0.18, 20, 0x0c1a2c, { emissive: ENG, emissiveIntensity: 2.15 });
     port.rotation.x = Math.PI / 2;
     port.position.set(s * 1.26, -0.02, 4.06);
     hull.add(port);
@@ -1058,7 +1035,7 @@ export function buildArwing(opts = {}) {
     hull.add(subPlume);
     enginePlumes.push(subPlume);
 
-    const subGlow = glowSprite(ENG, 1.18, 0.38);
+    const subGlow = glowSprite(ENG, 1.02, 0.32);
     subGlow.position.set(s * 1.26, -0.02, 4.38);
     glowGroup.add(subGlow);
     engineGlows.push(subGlow);
@@ -1169,15 +1146,12 @@ export function buildArwing(opts = {}) {
     }
 
     // Upturned angular winglet tip (Ace KIT gets stacked upper+ventral golden feather winglets!)
-    const tipZ = sweep * 0.88;
-    const tip = taperBox(0.28, variant === 'ace' ? 2.25 : 1.62, 0.24, variant === 'ace' ? 1.9 : 1.38, 1.15, WING, { topPinch: 0.65 });
-    tip.position.set(span - 0.1, 0.56, tipZ);
-    tip.rotation.z = variant === 'ace' ? -0.32 : -0.50;
+    const tipZ = sweep * .97;
+    const tip = fitting('Winglet', 1, WING);
+    tip.position.set(span - .09, 0, tipZ);
+    if (variant === 'ace') tip.scale.y = 1.34;
     wg.add(tip);
-    const tipEdge = box(0.20, 0.68, 1.12, BODY, { flat: true });
-    tipEdge.position.set(span - 0.26, 0.02, tipZ);
-    tipEdge.rotation.z = -0.50;
-    wg.add(tipEdge);
+    wg.userData.fin = tip;
     if (variant === 'ace') {
       const lowerTip = taperBox(0.22, 1.35, 0.18, 1.10, 0.96, DARKWING, { topPinch: 0.65 });
       lowerTip.position.set(span - 0.16, -0.56, tipZ + 0.15);
@@ -1185,8 +1159,8 @@ export function buildArwing(opts = {}) {
       wg.add(lowerTip);
     }
     const nav = glowSprite(sign > 0 ? 0x42ff82 : 0xff4d66, 1.0, 0.88);
-    nav.position.set(span + 0.16, 1.24, tipZ);
-    wg.add(nav);
+    nav.position.set(.58, 1.31, .44);
+    tip.add(nav);
 
     wg.position.set(sign * 0.98, -0.10, 0.85);
     wg.rotation.z = sign * (variant === 'ace' ? 0.18 : 0.08);
@@ -1250,10 +1224,14 @@ export function buildArwing(opts = {}) {
   }
 
   /* ---- Trail & weapon anchors ---- */
-  const tipX = variant === 'ace' ? 6.5 : 6.1;
-  const tipZ = variant === 'hunter' || isRival ? -0.6 : 2.95;
-  const tipL = new THREE.Object3D(); tipL.position.set(tipX, 0.45, tipZ); g.add(tipL);
-  const tipR = new THREE.Object3D(); tipR.position.set(-tipX, 0.45, tipZ); g.add(tipR);
+  // Contrails follow the physical tip, including wing flex and fin cant.
+  function trailAnchor(wing) {
+    const anchor = new THREE.Object3D();
+    anchor.position.set(.56, 1.26, .59);
+    wing.userData.fin.add(anchor);
+    return anchor;
+  }
+  const tipL = trailAnchor(wingL), tipR = trailAnchor(wingR);
   const noseAnchor = new THREE.Object3D(); noseAnchor.position.set(0, -0.02, -7.85); g.add(noseAnchor);
 
   g.userData = {

@@ -1,3 +1,4 @@
+import { ripple, shell, waveMaterial } from '../refit/shockwave.js';
 import * as THREE from 'three';
 import { rand, dotTexture, TAU } from './util.js';
 
@@ -58,14 +59,9 @@ export class Particles {
     scene.add(this.points);
 
     // shockwave rings
-    this.rings = [];
-    this.ringGeo = new THREE.RingGeometry(0.86, 1, 40);
     this.ringPool = [];
     for (let i = 0; i < 14; i++) {
-      const m = new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({
-        color: 0xffffff, transparent: true, opacity: 0, side: THREE.DoubleSide,
-        blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
-      }));
+      const m = new THREE.Mesh(ripple, waveMaterial());
       m.visible = false;
       scene.add(m);
       this.ringPool.push(m);
@@ -378,9 +374,14 @@ export class Particles {
     if (!m) return;
     m.visible = true;
     m.position.set(x, y, z);
-    m.material.color.set(opts.color ?? 0xffffff);
-    m.material.opacity = opts.opacity ?? 0.9;
-    m.userData = { t: 0, dur: opts.dur ?? 0.5, from: opts.from ?? 1, to: opts.to ?? (opts.radius ?? 16), horizontal: !!opts.horizontal, op: opts.opacity ?? 0.85 };
+    const uniforms = m.material.uniforms;
+    m.geometry = opts.shell ? shell : ripple;
+    uniforms.globe.value = !!opts.shell;
+    uniforms.tint.value.set(opts.color ?? 0xffffff);
+    uniforms.age.value = 0;
+    uniforms.power.value = opts.opacity ?? .85;
+    Object.assign(m.userData, { t: 0, dur: opts.dur ?? .5, from: opts.from ?? 1,
+      to: opts.to ?? opts.radius ?? 16, op: uniforms.power.value });
     m.rotation.set(opts.horizontal ? -Math.PI / 2 : 0, 0, 0);
     m.scale.setScalar(m.userData.from);
   }
@@ -432,9 +433,8 @@ export class Particles {
 
   /** big multi-layer bomb detonation: flash + fireball + smoke + debris + shockwaves */
   bombBlast(x, y, z, s = 1) {
-    // ---- stage 0: blinding flash + dense core fireball cluster ----
-    this.flash(x, y, z, 3.8 * s, 0xffffff);
-    this.flash(x, y, z, 2.5 * s, 0xffe6b0);
+    // A short ignition, then a curved pressure front and rolling embers.
+    this.flash(x, y, z, 2.6 * s, 0xfff3d6);
     for (let i = 0; i < Math.round(4 + s * 4); i++) {
       const a = rand(TAU), r = rand(0, 13) * s;
       this.fireball(x + Math.cos(a) * r, y + rand(-3, 10) * s, z + Math.sin(a) * r, 1.8 * s);
@@ -450,12 +450,12 @@ export class Particles {
     this.emit(x, y, z, { count: Math.round(42 * s), speed: 28 * s, color: 0x4a2c22, color2: 0x241612, life: 2.2, size: 17 * s, drag: 1.05, gravity: 8, spread: 4.5 });
     // fast debris sparks
     this.emit(x, y, z, { count: Math.round(42 * s), speed: 120 * s, color: 0xffe6a0, color2: 0xff8040, life: 0.78, size: 2.6 * s, drag: 1.1, gravity: -34 });
-    // ---- blast waves: blinding nova cross-star + triple expanding rings ----
+    // ---- blast waves: nova, spherical front and equatorial wave ----
     this._spawnSprite(true, this.tex.spark[3], x, y, z, {
       color: 0xffffff, life: 0.44, s0: 14 * s, s1: 76 * s, o0: 1, spin: 2.5, ease: 0.36,
     });
     this.ring(x, y, z, { color: 0xfff4e6, radius: 138 * s, dur: 0.42, from: 5, opacity: 0.46 });
-    this.ring(x, y, z, { color: 0x9ceeff, radius: 110 * s, dur: 0.58, from: 4, opacity: 0.34 });
+    this.ring(x, y, z, { color: 0x86eaff, radius: 86 * s, dur: .68, from: 4, shell: true, opacity: .71 });
     this.ring(x, y, z, { color: 0xffdfba, radius: 178 * s, dur: 0.85, from: 6, horizontal: true, opacity: 0.30 });
     // ---- staged rolling detonations + billowing column ----
     const roll = (dly, rad, size) => this._after(dly, () => {
@@ -522,7 +522,8 @@ export class Particles {
       if (k >= 1) { m.visible = false; continue; }
       const e = 1 - Math.pow(1 - k, 3);
       m.scale.setScalar(u.from + (u.to - u.from) * e);
-      m.material.opacity = (1 - k) * u.op;
+      m.material.uniforms.age.value = k;
+      m.material.uniforms.power.value = (1 - k) * u.op;
     }
 
     // staged/delayed emissions
