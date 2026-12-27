@@ -99,22 +99,22 @@ const MUSIC_FILES = {
   ending: './assets/audio/music/ending_majestic.mp3',
 };
 
-// Kenney Sci-fi Sounds 1.0 (CC0) — layered quietly with the existing responsive synthesis.
+// ElevenLabs flight recordings and Kenney Sci-fi Sounds 1.0 (CC0) — layered quietly with the existing responsive synthesis.
 const SFX_FILES = {
   laser: './assets/audio/sfx/laserRetro_001.ogg',
   chargedLaser: './assets/audio/sfx/laserLarge_003.ogg',
   explosion: './assets/audio/sfx/explosionCrunch_003.ogg',
-  explosionBig: './assets/audio/sfx/lowFrequency_explosion_000.ogg',
+  explosionBig: './assets/audio/flight/blast.ogg',
   impact: './assets/audio/sfx/impactMetal_002.ogg',
   shield: './assets/audio/sfx/forceField_002.ogg',
   missileMk1: './assets/audio/sfx/missile_launch_mk1.ogg',
   missileMk2: './assets/audio/sfx/missile_launch_mk2.ogg',
   missileMk3: './assets/audio/sfx/missile_launch_mk3.ogg',
-  commsWatchMyBack: './assets/audio/voice/wingmate_watch_my_back.ogg',
-  commsCoverMe: './assets/audio/voice/wingmate_cover_me.ogg',
-  commsTargetEngaged: './assets/audio/voice/target_engaged.ogg',
-  commsTargetDestroyed: './assets/audio/voice/target_destroyed.ogg',
-  commsMissionCompleted: './assets/audio/voice/mission_completed.ogg',
+  commsWatchMyBack: './assets/audio/flight/watch.ogg',
+  commsCoverMe: './assets/audio/flight/cover.ogg',
+  commsTargetEngaged: './assets/audio/flight/engage.ogg',
+  commsTargetDestroyed: './assets/audio/flight/splash.ogg',
+  commsMissionCompleted: './assets/audio/flight/mission.ogg',
   commsObjectiveAchieved: './assets/audio/voice/objective_achieved.ogg',
 };
 
@@ -150,7 +150,8 @@ export class AudioEngine {
     this.musicShockFilter.type = 'lowpass';
     this.musicShockFilter.frequency.value = 22000;
     this.musicShockFilter.Q.value = 0.9;
-    this.musicBus.connect(this.musicShockFilter).connect(this.master);
+    this.radioDuck = c.createGain();
+    this.musicBus.connect(this.musicShockFilter).connect(this.radioDuck).connect(this.master);
     // Warm asymmetric waveshaper for gritty hull-impact crunch & electrical shield overload
     this.hitDrive = c.createWaveShaper();
     const curve = new Float32Array(256);
@@ -294,21 +295,29 @@ export class AudioEngine {
   }
 
   /**
-   * Short CC0 command-radio samples are intentionally throttled.  The onscreen
+   * Short command-radio samples are intentionally throttled.  The onscreen
    * dialogue remains the authoritative narrative; voice only reinforces a
    * major, readable combat event and never queues over itself.
    */
   comms(name, gain = 0.28) {
     if (!this.ctx || !this.enabled) return;
     const now = this.ctx.currentTime;
-    if (now - (this._lastComms ?? -99) < 1.25) return;
-    this._lastComms = now;
+    if (now < (this._radioFreeAt ?? 0)) return;
     const key = {
       watchMyBack: 'commsWatchMyBack', coverMe: 'commsCoverMe',
       targetEngaged: 'commsTargetEngaged', targetDestroyed: 'commsTargetDestroyed',
       missionCompleted: 'commsMissionCompleted', objectiveAchieved: 'commsObjectiveAchieved',
     }[name];
-    if (key) this._playSample(key, gain, 0.98 + Math.random() * 0.04);
+    const buffer = this.sfxBuffers.get(key);
+    if (!buffer) return;
+    this._radioFreeAt = now + Math.max(1.25, buffer.duration + 0.18);
+    const level = this.radioDuck.gain;
+    level.cancelScheduledValues(now);
+    level.setValueAtTime(level.value, now);
+    level.linearRampToValueAtTime(0.52, now + 0.045);
+    level.setValueAtTime(0.52, now + Math.max(0.05, buffer.duration));
+    level.linearRampToValueAtTime(1, now + buffer.duration + 0.16);
+    this._playSample(key, gain, 1);
   }
 
   _startExternalMusic(name) {

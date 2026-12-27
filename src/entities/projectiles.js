@@ -77,7 +77,7 @@ export class Projectiles {
       g.add(core, nose, sheath, halo, rail, rail2);
       g.visible = false;
       scene.add(g);
-      this.lasers.push({ mesh: g, core, nose, sheath, halo, rail, rail2, level: 1, style: null, active: false, vel: new THREE.Vector3(), life: 0, dmg: 1 });
+      this.lasers.push({ previous: new THREE.Vector3(), mesh: g, core, nose, sheath, halo, rail, rail2, level: 1, style: null, active: false, vel: new THREE.Vector3(), life: 0, dmg: 1 });
     }
 
     /* wingmate (ally) lasers — team-coloured supporting energy lances */
@@ -175,7 +175,7 @@ export class Projectiles {
       g.add(core, shell, collar, spike, ring, ring2, fins, halo, trail);
       g.visible = false;
       scene.add(g);
-      this.ebullets.push({ mesh: g, core, shell, collar, spike, ring, ring2, fins, exhaust, halo, trail, active: false, vel: new THREE.Vector3(), life: 0, age: 0, trailCd: 0, deflected: false, radius: 0.9, homing: false, shootable: false, spin: false, shape: 'orb', btype: 'orb', targetWingmate: null, splitT: 0, helixR: 0, helixFreq: 0, helixPhase: 0, gravity: 0, curveX: 0 });
+      this.ebullets.push({ previous: new THREE.Vector3(), mesh: g, core, shell, collar, spike, ring, ring2, fins, exhaust, halo, trail, active: false, vel: new THREE.Vector3(), life: 0, age: 0, trailCd: 0, deflected: false, radius: 0.9, homing: false, shootable: false, spin: false, shape: 'orb', btype: 'orb', targetWingmate: null, splitT: 0, helixR: 0, helixFreq: 0, helixPhase: 0, gravity: 0, curveX: 0 });
     }
   }
 
@@ -197,6 +197,7 @@ export class Projectiles {
     if (!b) return null;
     b.active = true; b.mesh.visible = true;
     b.mesh.position.copy(from);
+    b.previous.copy(from);
     b.vel.copy(toward).sub(from).normalize().multiplyScalar(LASER_SPEED);
     b.mesh.lookAt(_v1.copy(from).add(b.vel));
     // Tuned engagement range (~365 units) keeps combat excitingly close-up!
@@ -287,6 +288,7 @@ export class Projectiles {
     b.btype = key; b.shape = shape; b.targetWingmate = targetWingmate;
     b.age = 0;
     b.mesh.position.copy(from);
+    b.previous.copy(from);
     const spd = speedOverride ?? (legacyColor !== null ? dir.length() : T.speed);
     b.vel.copy(dir).normalize().multiplyScalar(spd);
 
@@ -365,6 +367,7 @@ export class Projectiles {
   update(dt, scroll, player, particles = null) {
     for (const b of this.lasers) {
       if (!b.active) continue;
+      b.previous.copy(b.mesh.position);
       b.mesh.position.addScaledVector(b.vel, dt);
       if (b.rail.visible) {
         b.rail.rotation.z += dt * (b.level >= 3 ? 20 : 12);
@@ -393,7 +396,7 @@ export class Projectiles {
       if (!c.active) continue;
       if (c.target && c.target.alive) {
         _v1.copy(c.target.pos()).sub(c.mesh.position).normalize().multiplyScalar(350);
-        c.vel.lerp(_v1, Math.min(1, dt * 8));
+        c.vel.lerp(_v1, 1 - Math.pow(1 - 8 / 60, 60 * dt));
       }
       c.mesh.position.addScaledVector(c.vel, dt);
       c.gyroA.rotation.z += dt * 11;
@@ -424,6 +427,7 @@ export class Projectiles {
     for (const b of this.ebullets) {
       if (!b.active) continue;
       const prevAge = b.age;
+      b.previous.copy(b.mesh.position);
       b.age += dt;
       // Homing bullets follow their assigned wingmate when one was selected;
       // all other shots retain the player as their target.

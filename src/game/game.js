@@ -1,3 +1,4 @@
+import { sweptContact } from '../core/util.js';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -357,8 +358,9 @@ export class Game {
   async _offerRankEntry(outcome) {
     if (this._rankEntryOffered) return false;
     const expectedState = outcome === 'complete' ? 'victory' : 'gameover';
+    const runStats = this.stats;
     await this.leaderboard.ready;
-    if (this.state !== expectedState) return false;
+    if (this.stats !== runStats || this._rankEntryOffered || this.state !== expectedState) return false;
     const run = this._makeRankRun(outcome);
     if (!this.leaderboard.qualifies(run.score)) return false;
 
@@ -597,7 +599,15 @@ export class Game {
     }
   }
 
+  _cancelEncounter() {
+    this._pendingClear = null;
+    if (this.rival.active) this.rival.end();
+    clearInterval(this._encounterBurst);
+    this._encounterBurst = null;
+  }
+
   loadWave(n) {
+    this._cancelEncounter();
     this.wave = n;
     this.enemies.setDifficultyWave(n);
     const spec = WAVES[n];
@@ -612,6 +622,7 @@ export class Game {
     this.enemies.clear();
     this.pickups.clear();
     this.proj.clearEnemyBullets();
+    this._resetWeapons();
     this._breakCombo();
     this._applyZone(spec.zone, n === 1 ? 0 : 3, n);
     this.hud.banner(`WAVE ${n}`, spec.zone.name);
@@ -620,6 +631,21 @@ export class Game {
     if (n > 1) audio.comms('objectiveAchieved', 0.18);
     audio.playTrack(spec.zone.music);
     this.state = 'playing';
+  }
+
+  _resetWeapons() {
+    for (const pool of [this.proj.lasers, this.proj.alasers, this.proj.charges, this.proj.bombs]) {
+      for (const shot of pool) {
+        shot.active = shot.mesh.visible = false;
+        if ('target' in shot) shot.target = null;
+      }
+    }
+    if (this.player.charging) audio.chargeEnd(false);
+    this.player.charging = false;
+    this.player.charge = 0;
+    this._chargeLock = null;
+    this._chargeLocks.length = 0;
+
   }
 
   /** Build a 100%-WebGL-safe procedural sky-gradient PMREM reflection map per zone.
@@ -822,9 +848,13 @@ export class Game {
     this.player.x = 0; this.player.y = 12;
     this.player.vx = 0; this.player.vy = 0;
     audio.ui();
+    const duel = this.rival.active || this._pendingClear?.kind === 'rival';
+    const tier = this.rival.tier;
     this.loadWave(this.wave);
+    if (duel) this.startRivalDuel(this._rivalReturnWave, tier);
   }
   _quitToTitle() {
+    this._cancelEncounter();
     this.paused = false;
     if (this._waveClearTimer) { clearTimeout(this._waveClearTimer); this._waveClearTimer = null; this._waveClearFinish = null; }
     $('wave-results')?.classList.add('hidden');
@@ -1100,13 +1130,13 @@ export class Game {
   _detonateBomb(b, manual = false) {
     if (!b.active) return;
     b.active = false; b.mesh.visible = false;
-    const bp = _v3.copy(b.mesh.position);
+    const bp = b.mesh.position.clone();
     audio.bomb();
-    this.hud.flash(manual ? 0.9 : 0.6, manual ? 170 : 110);
+    this.hud.flash(manual ? 0.48 : 0.32, manual ? 115 : 85);
     this._flashLight(bp, manual ? 0x9cf0ff : 0xffd076, manual ? 165 : 115, manual ? 340 : 250, 5.5);
     this.particles.bombBlast(bp.x, bp.y, bp.z, manual ? 1.4 : 1.0);
     this.debris.burst(bp.x, bp.y, bp.z, { count: manual ? 11 : 8, scale: manual ? 1.7 : 1.35, speed: 1.5 });
-    this.shake = manual ? 2.4 : 1.9;
+    this.shake = manual ? 1.55 : 1.2;
     this.timeScale = manual ? 0.5 : 0.7;              // brief slow-mo punch
     // explosion radius ~3x the old bomb (46 -> ~140), scaled by Nova Warhead upgrades!
     const radMul = this.build?.bombRadMul ?? 1;
@@ -1125,9 +1155,9 @@ export class Game {
     this.wingmates.reportKill();
   }
 
-  /** Wave-escalating enemy & boss ordnance damage (W1 = 1.0x -> W16 = 2.5x, tiered by weapon class). */
+  /** Wave-escalating enemy & boss ordnance damage (W1 = 1.0x -> W16 = 2.2x, tiered by weapon class). */
   _enemyDamage(btype = 'orb', radius = 0.9) {
-    const waveMul = 1 + (clamp(this.wave ?? 1, 1, 16) - 1) * 0.10;
+    const waveMul = 1 + (clamp(this.wave ?? 1, 1, 16) - 1) * 0.08;
     const bossMul = this.boss?.alive ? 1.15 : 1.0;
     let base = 7;
     if (btype === 'superwave' || btype === 'rail') base = 15;
@@ -1176,7 +1206,8 @@ export class Game {
       $('go-score').textContent = String(this.score);
       $('go-wave').textContent = 'WAVE ' + this.wave;
       $('gameover-screen').classList.remove('hidden');
-      setTimeout(() => { if (this.state === 'gameover') this._offerRankEntry('failed'); }, 650);
+      const failedRun = this.stats;
+      setTimeout(() => { if (this.stats === failedRun && this.state === 'gameover') this._offerRankEntry('failed'); }, 650);
       return;
     }
     this.hp = this.maxHp ?? 100;
@@ -1270,6 +1301,16 @@ export class Game {
     return best;
   }
 
+  _recordShot() {
+    this.stats.shots++;
+    this.waveStats.shots++;
+  }
+
+  _recordHit() {
+    this.stats.hits++;
+    this.waveStats.hits++;
+  }
+
   _fireLasers() {
     const p = this.player;
     const muzzle = new THREE.Vector3(); p.muzzle(muzzle);
@@ -1285,11 +1326,12 @@ export class Game {
     const style = this.overdriveT > 0 ? 'overdrive' : this.build?.crimsonLasers ? 'crimson' : null;
     for (const s of offsets) {
       const origin = s === 0 ? muzzle : _v3.copy(muzzle).setX(muzzle.x + s);
-      this.proj.fireLaser(origin, aim, dmg, lvl, style);
+      if (!this.proj.fireLaser(origin, aim, dmg, lvl, style)) continue;
+      this._recordShot();
       this.particles.laserMuzzle(origin.x, origin.y + 0.1, origin.z - 1, Math.min(lvl, 3));
     }
     p.recoilT = 0.08;
-    this.waveStats.shots += offsets.length;
+
     audio.laser(Math.min(lvl, 3));
   }
 
@@ -1365,6 +1407,11 @@ export class Game {
     const p = this.player;
     p.muzzle(_v1);
     const locks = this._chargeLocks;
+    const tint = this.build?.crimsonLasers ? 0xff597a : this.overdriveT > 0 ? 0xffcf55 : 0x53dfff;
+    this.particles.ring(_v1.x, _v1.y, _v1.z - 4, {
+      from: 0.4, radius: 3 + Math.min(locks.length, 5), color: tint, dur: 0.24, opacity: 0.46
+    });
+    p.muzzle(_v1);
     const cOpts = {
       dmgMul: (this.build?.chargeDmgMul ?? 1) * (this.overdriveT > 0 ? 1.25 : 1),
       radMul: this.build?.chargeRadMul ?? 1,
@@ -1387,12 +1434,10 @@ export class Game {
         const fanStep = n <= 3 ? 72 : Math.max(36, 160 / Math.max(1, n - 1));
         const fanX = n === 1 ? 0 : (i - (n - 1) * 0.5) * fanStep;
         const fanY = n >= 3 ? Math.sin((i / (n - 1)) * Math.PI) * 34 : 0;
-        this.proj.fireCharge(_v1, target, fanX, fanY, cOpts);
-        this.waveStats.shots++;
+        if (this.proj.fireCharge(_v1, target, fanX, fanY, cOpts)) this._recordShot();
       }
     } else {
-      this.proj.fireCharge(_v1, null, 0, 0, cOpts);
-      this.waveStats.shots++;
+      if (this.proj.fireCharge(_v1, null, 0, 0, cOpts)) this._recordShot();
     }
     audio.chargeEnd(true);
   }
@@ -1404,18 +1449,20 @@ export class Game {
     for (const b of this.proj.lasers) {
       if (!b.active) continue;
       const bp = b.mesh.position;
-      let best = null, bestD = 48;
-      for (const c of targets) {
-        const d = bp.distanceTo(c.pos());
-        if (d < bestD) { bestD = d; best = c; }
-      }
-      if (!best) continue;
-      _v1.copy(best.pos()).sub(bp);
       const speed = b.vel.length();
-      _v2.copy(b.vel).normalize();
-      _v1.normalize();
-      if (_v2.dot(_v1) > 0.76) {
-        b.vel.lerp(_v1.multiplyScalar(speed), Math.min(1, dt * 12));
+      let best = null, bestD = 48;
+      for (const candidate of targets) {
+        const pos = candidate.pos();
+        const d = _v2.copy(pos).sub(bp).length();
+        // Ignore a closer ship behind the bolt instead of masking the forward target.
+        if (d < bestD && _v2.dot(b.vel) > 0.76 * speed * d) {
+          bestD = d;
+          best = candidate;
+        }
+      }
+      if (best) {
+        _v1.copy(best.pos()).sub(bp).setLength(speed);
+        b.vel.lerp(_v1, 1 - Math.pow(0.8, 60 * dt));
         b.vel.setLength(speed);
       }
     }
@@ -1430,7 +1477,7 @@ export class Game {
   /* ================= collisions ================= */
   _collisions(dt) {
     const P = this.player;
-    const playerPos = _v3.set(P.x, P.y, PLAYER_Z);
+    const playerPos = (this._collisionCenter ??= new THREE.Vector3()).set(P.x, P.y, PLAYER_Z);
 
     /* player lasers vs enemies / boss */
     for (const b of this.proj.lasers) {
@@ -1439,8 +1486,8 @@ export class Game {
       let consumed = false;
       for (const e of this.enemies.list) {
         if (e.dying) continue;
-        if (bp.distanceTo(e.mesh.position) < e.radius + 2.6) {
-          this.waveStats.hits++;
+        if (sweptContact(b.previous, bp, e.mesh.position, e.radius + 2.6, bp)) {
+          this._recordHit();
           const heavyBonus = (e.tier === 'heavy' || e.maxHp >= 14) ? (this.build?.heavyDmgMul ?? 1) : 1;
           const dealt = b.dmg * heavyBonus;
           const critical = (e.hp - dealt) <= Math.max(1, e.maxHp * 0.35);
@@ -1455,9 +1502,9 @@ export class Game {
         }
       }
       if (!consumed && this.boss?.alive) {
-        const hit = this.boss.hitTest(bp, 1.8);
+        const hit = this.boss.hitLaser(b.previous, bp, 1.8);
         if (hit) {
-          this.waveStats.hits++;
+          this._recordHit();
           this.hud.hitConfirm(hit.kind === 'weak');
           audio.bossHit(hit.kind === 'weak');
           this.particles.laserImpact(bp.x, bp.y, bp.z, Math.min(b.level, 3), hit.kind === 'weak');
@@ -1481,7 +1528,7 @@ export class Game {
           if (!eb.active || eb.deflected || (!eb.homing && !eb.shootable)) continue;
           if (bp.distanceTo(eb.mesh.position) < 4.6) {
             eb.active = false; eb.mesh.visible = false; eb.targetWingmate = null; eb.splitT = 0;
-            this.waveStats.hits++;
+            this._recordHit();
             this.addScore(15);
             this.hud.hitConfirm(false);
             this.hud.killPop(this._toScreen(eb.mesh.position), 15, 'INTERCEPT!', 'intercept-pop');
@@ -1539,6 +1586,7 @@ export class Game {
         if (cp.distanceTo(e.mesh.position) < e.radius + 2.5) { boom = true; break; }
       }
       if (!boom && this.boss?.alive && this.boss.hitTest(cp, 3)) boom = true;
+      if (boom) this._recordHit();
       if (!boom) {
         this.forEachWorldObstacle((cx, cy, cz, rh, hy, _dmg, _mesh, isStructure) => {
           if (!boom && Math.abs(cp.y - cy) < hy + 2 && Math.hypot(cp.x - cx, cp.z - cz) < rh + 2) {
@@ -1617,7 +1665,12 @@ export class Game {
         continue;
       }
 
-      const d = b.mesh.position.distanceTo(playerPos);
+      // Closest approach in player-relative space, including curved round offsets.
+      const a = b.previous, end = b.mesh.position;
+      const x = a.x - this._startX, y = a.y - this._startY, z = a.z - PLAYER_Z;
+      const dx = end.x - P.x - x, dy = end.y - P.y - y, dz = end.z - a.z;
+      const t = clamp(-(x*dx + y*dy + z*dz) / (dx*dx + dy*dy + dz*dz || 1), 0, 1);
+      const d = Math.hypot(x + dx*t, y + dy*t, z + dz*t);
       if (P.rolling && d < 9.5 * (this.build?.reflectRadMul ?? 1)) {
         b.deflected = true;
         b.targetWingmate = null;
@@ -1775,6 +1828,7 @@ export class Game {
   /* ================= all-range rival duel (2-tier escalating) ================= */
   startRivalDuel(afterWave, tier = 1) {
     this.input.setTouchEnabled(true);
+    this._resetWeapons();
     this._rivalReturnWave = afterWave;   // wave to load once the duel & upgrade end
     this.enemies.clear();
     this.pickups.clear();
@@ -1794,10 +1848,7 @@ export class Game {
     } else {
       this.hud.callout('RIVAL DOWN! +2500', '★', '#ffd36b');
     }
-    setTimeout(() => {
-      if (this.state !== 'playing') return;
-      this._openUpgradeSelect(this._rivalReturnWave, { includeTrophy: true, source: 'rival', tier });
-    }, 1250);
+    this._openUpgradeSelect(this._rivalReturnWave, { includeTrophy: true, source: 'rival', tier });
   }
 
   _areaDamage(center, radius, dmg, fromPlayer) {
@@ -1878,7 +1929,7 @@ export class Game {
     // death fireworks
     const pos = b.pos().clone();
     let i = 0;
-    const burst = setInterval(() => {
+    const burst = this._encounterBurst = setInterval(() => {
       this.explodeAt(_v1.set(pos.x + rand(-22, 22), pos.y + rand(-10, 14), pos.z + rand(-14, 14)), true);
       if (++i > 7) clearInterval(burst);
     }, 160);
@@ -1889,7 +1940,7 @@ export class Game {
       this._beginFinale(pos);
     } else {
       this.hud.say('BOWIE', 'Target down! Moving on.', 3);
-      setTimeout(() => this._waveClear(1500), 1600);
+      this._pendingClear = { kind: "boss", remaining: 1.6 };
     }
   }
 
@@ -2070,23 +2121,25 @@ export class Game {
   /** Final-boss aftermath: allow the player to witness the collapse before the debrief. */
   _beginFinale(pos) {
     this.state = 'finale';
+    const runStats = this.stats;
+    const current = () => this.stats === runStats && this.state === 'finale';
     this.timeScale = 0.42;
     this.wingmates.setVisible(true);
     this.hud.flash(1, 260);
     this.hud.say('BOWIE', 'Rift core collapsing! Everybody, break clear!', 2.8);
     let n = 0;
     const finaleBurst = setInterval(() => {
-      if (this.state !== 'finale') { clearInterval(finaleBurst); return; }
+      if (!current()) { clearInterval(finaleBurst); return; }
       this.explodeAt(_v1.set(pos.x + rand(-38, 38), pos.y + rand(-22, 28), pos.z + rand(-24, 24)), true, { count: 10, scale: 1.7, color: n % 2 ? 0x62d8ff : 0xffcf70, speed: 1.55 });
       this.hud.flash(0.75, 115);
       if (++n >= 12) clearInterval(finaleBurst);
     }, 190);
-    setTimeout(() => { if (this.state === 'finale') this.hud.say('VEGA', 'Clear sky ahead! Squadron is in formation. I have Bowie on my wing.', 2.8); }, 720);
-    setTimeout(() => { if (this.state === 'finale') this.hud.say('NOVA', 'The rift is folding in on itself. I am recording a residual echo for command.', 3.1); }, 1420);
-    setTimeout(() => { if (this.state === 'finale') this.hud.say('KIT', 'Signal is gone. We did it! I knew that last pylon would crack.', 2.8); }, 2180);
-    setTimeout(() => { if (this.state === 'finale') this.hud.say('THORNE', 'Not bad, Bowie. Keep the formation tight — victory laps are still flying.', 3.0); }, 2940);
-    setTimeout(() => { if (this.state === 'finale') this.hud.banner('RIFT CITADEL CLOSED', 'FORM UP FOR HOME'); }, 3460);
-    setTimeout(() => { if (this.state === 'finale') this._victory(); }, 4700);
+    setTimeout(() => { if (current()) this.hud.say('VEGA', 'Clear sky ahead! Squadron is in formation. I have Bowie on my wing.', 2.8); }, 720);
+    setTimeout(() => { if (current()) this.hud.say('NOVA', 'The rift is folding in on itself. I am recording a residual echo for command.', 3.1); }, 1420);
+    setTimeout(() => { if (current()) this.hud.say('KIT', 'Signal is gone. We did it! I knew that last pylon would crack.', 2.8); }, 2180);
+    setTimeout(() => { if (current()) this.hud.say('THORNE', 'Not bad, Bowie. Keep the formation tight — victory laps are still flying.', 3.0); }, 2940);
+    setTimeout(() => { if (current()) this.hud.banner('RIFT CITADEL CLOSED', 'FORM UP FOR HOME'); }, 3460);
+    setTimeout(() => { if (current()) this._victory(); }, 4700);
   }
 
   _victory() {
@@ -2118,7 +2171,8 @@ export class Game {
     $('victory-screen').classList.add('hidden');
     $('ending-screen').classList.remove('hidden');
     // Let the staged final debrief play before presenting any qualifying score.
-    setTimeout(() => { if (this.state === 'victory') this._offerRankEntry('complete'); }, 4450);
+    const completedRun = this.stats;
+    setTimeout(() => { if (this.stats === completedRun && this.state === 'victory') this._offerRankEntry('complete'); }, 4450);
   }
 
   /* ================= helpers ================= */
@@ -2128,11 +2182,34 @@ export class Game {
     return { x: (_v2.x * 0.5 + 0.5) * innerWidth, y: (-_v2.y * 0.5 + 0.5) * innerHeight };
   }
 
+  _navigateCards() {
+    const key = this.state;
+    const menu = key === 'branch' || key === 'mode' || key === 'upgrade';
+    if (this._padMenu !== key || !this.input.gamepad.connected) {
+      this._padCard?.classList.remove('pad-selected');
+      this._padCard = null;
+      this._padMenu = key;
+      this._padIndex = 0;
+    }
+    if (!menu || !this.input.gamepad.connected || this.paused) return;
+    const step = Number(this.input.justPressed('PadNext')) - Number(this.input.justPressed('PadPrevious'));
+    if (!step && this._padCard?.isConnected && !this.input.justPressed('GamepadConfirm')) return;
+    const cards = document.querySelectorAll('#' + key + '-screen .' + key + '-card');
+    if (!cards.length) return;
+    this._padIndex = (this._padIndex + step + cards.length) % cards.length;
+    this._padCard?.classList.remove('pad-selected');
+    this._padCard = cards[this._padIndex];
+    this._padCard.classList.add('pad-selected');
+    this._padCard.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (this.input.justPressed('GamepadConfirm')) this._padCard.click();
+  }
+
   /* ================= main update ================= */
   update(rawDt) {
     if (!Number.isFinite(rawDt) || rawDt < 0) rawDt = 1 / 60;
     this._frameNum++;
     this.input.pollGamepad();
+    this._navigateCards();
     if (this.input.justPressed('GamepadPause') && (this.state === 'playing' || this.paused || this.state === 'options')) {
       this._togglePause();
     }
@@ -2171,6 +2248,13 @@ export class Game {
       return;
     }
 
+    // Keep the defeated encounter isolated from its already-completed wave.
+    const pending = this._pendingClear;
+    if (pending && this.state === 'playing' && (pending.remaining -= rawDt) <= 0) {
+      this._pendingClear = null;
+      if (pending.kind === 'rival') this._rivalDefeated(pending.tier);
+      else this._waveClear(1500);
+    }
     const playing = this.state === 'playing' || this.state === 'waveclear' || this.state === 'finale';
     audio.updateEngine(
       this.player.speedFactor,
@@ -2205,7 +2289,9 @@ export class Game {
     }
 
     if (playing) {
-      if (this.state === 'playing') {
+      this._startX = this.player.x;
+      this._startY = this.player.y;
+      if (this.state === 'playing' && !this._pendingClear) {
         this.player.update(dt, this.input, this);
         this._updateWeapons(dt);
       }
@@ -2219,7 +2305,7 @@ export class Game {
         this.hud.setBossHp(this.boss.hp / this.boss.maxHp);
       }
       if (this.rival.active) this.rival.update(dt, this.player, this.proj, this);
-      if (this.state === 'playing') {
+      if (this.state === 'playing' && !this._pendingClear) {
         if (this.overdriveT > 0) this.overdriveT = Math.max(0, this.overdriveT - dt);
         this._collisions(dt);
         if (!this.rival.active) this._updateWaveScript(dt);   // duel pauses the wave script

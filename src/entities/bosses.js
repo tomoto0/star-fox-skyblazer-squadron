@@ -1,3 +1,8 @@
+import { vane } from '../refit/nozzle.js';
+import { shield } from '../refit/armor.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { sweptContact } from '../core/util.js';
+import { impeller } from './rotor.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { toonMat, dotTexture, rand, clamp, damp, TAU, _v1, _v2 } from '../core/util.js';
@@ -205,7 +210,7 @@ const bossWindowTex = makeBossWindowTexture();
 
 /** Chamfered aerospace tapered prism: front (-Z) narrows/shifts into back (+Z). */
 function taperHull(wf, hf, wb, hb, len, mat, opts = {}) {
-  const geo = new THREE.BoxGeometry(1, 1, len, 1, 1, 1);
+  const geo = new RoundedBoxGeometry(1, 1, len, 1, .075);
   const pos = geo.attributes.position;
   const topPinch = opts.topPinch ?? 0.78;
   const botPinch = opts.botPinch ?? 0.90;
@@ -215,12 +220,12 @@ function taperHull(wf, hf, wb, hb, len, mat, opts = {}) {
   const xShiftBack = opts.xShiftBack ?? 0;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-    const isFront = z < 0;
-    const w = isFront ? wf : wb;
-    const h = isFront ? hf : hb;
-    const pinch = y > 0 ? topPinch : botPinch;
-    pos.setX(i, x * w * pinch + (isFront ? xShiftFront : xShiftBack));
-    pos.setY(i, y * h + (isFront ? yShiftFront : yShiftBack));
+    const t = z / len + .5;
+    const w = THREE.MathUtils.lerp(wf, wb, t);
+    const h = THREE.MathUtils.lerp(hf, hb, t);
+    const pinch = THREE.MathUtils.lerp(botPinch, topPinch, y + .5);
+    pos.setX(i, x * w * pinch + THREE.MathUtils.lerp(xShiftFront, xShiftBack, t));
+    pos.setY(i, y * h + THREE.MathUtils.lerp(yShiftFront, yShiftBack, t));
   }
   geo.computeVertexNormals();
   return new THREE.Mesh(geo, mat);
@@ -228,7 +233,7 @@ function taperHull(wf, hf, wb, hb, len, mat, opts = {}) {
 
 /** Swept aerodynamic wing blade extending along +X (mirror via scale.x = -1). */
 function sweptWing(span, chordRoot, chordTip, sweepZ, thick, mat, opts = {}) {
-  const geo = new THREE.BoxGeometry(span, thick, 1, 1, 1, 1);
+  const geo = new RoundedBoxGeometry(span, thick, 1, 1, Math.min(.11, thick * .21));
   geo.translate(span * 0.5, 0, 0);
   const pos = geo.attributes.position;
   const dropY = opts.dropY ?? 0;
@@ -278,7 +283,7 @@ function buildEngineNacelle(boss, armorMat, darkMat, litMat, accent, radius = 2.
 
   for (let p = 0; p < 6; p++) {
     const a = (p / 6) * TAU;
-    const petal = new THREE.Mesh(new THREE.BoxGeometry(radius * 0.34, radius * 0.68, radius * 0.92), darkMat);
+    const petal = vane(darkMat, radius * .34, radius * .68, radius * .92);
     petal.position.set(Math.cos(a) * radius * 0.98, Math.sin(a) * radius * 0.98, radius * 0.34);
     petal.rotation.z = a;
     g.add(petal);
@@ -404,6 +409,7 @@ class Weakpoint {
     );
     flange.position.z = -radius * 0.06;
     this.housing.add(flange);
+    this.rotor = impeller(this.housing, radius * 0.98, radius * 0.08, color);
 
     this.claws = [];
     for (let i = 0; i < 4; i++) {
@@ -482,6 +488,8 @@ class Weakpoint {
       return;
     }
     const live = this.active ? 1 : 0.30;
+    this.rotor.rotation.z += dt * (this.active ? 1.3 + 2.5 * (1 - this.hp / this.maxHp) : -0.4);
+    this.rotor.material.emissiveIntensity = this.active ? 0.28 + 0.16 * Math.sin(t * 6) : 0.035;
     const pulse = 1 + Math.sin(t * 5.2 + this.radius) * 0.08 * live;
 
     this.shieldDome.visible = !this.active;
@@ -561,6 +569,9 @@ class BossBase {
 
   addWeak(pos, radius, hp, color) {
     const w = new Weakpoint(this.group, pos, radius, hp, color);
+    const sectors = { 'TEMPEST RAY': 6, 'CASCADE WARDEN': 8, 'EMBER SERPENT': 10,
+      'DREAD SOVEREIGN': 12, 'OBSIDIAN MATRIARCH': 14, 'RIFT HARBINGER': 16 };
+    w.housing.add(shield(sectors[this.name] ?? 8, radius));
     this.weakpoints.push(w);
     return w;
   }
@@ -700,6 +711,43 @@ class BossBase {
       this._phaseBurst(game, 0x8ef2ff, 1.25);
       game?.hud?.alert?.(label, 1.6);
     }
+  }
+
+  _overloadShield(nodes, game) {
+    // A damaged hull can no longer power the perimeter shield. Direct hits
+    // on its generators still expose the reactor earlier and score bonuses.
+    if (this.phase !== 1 || this.hp > this.maxHp * 0.61) return;
+    for (const node of nodes) {
+      if (!node.alive) continue;
+      node.hit(node.hp);
+      game.explodeAt(node.worldPos(new THREE.Vector3()), false);
+    }
+  }
+
+  hitLaser(start, end, radius) {
+    const center = this._contactCenter ??= new THREE.Vector3();
+    for (const w of this.weakpoints) {
+      if (!w.alive || !w.active) continue;
+      w.worldPos(center);
+      if (sweptContact(start, end, center, w.radius + radius, end)) {
+        return { kind: 'weak', wp: w };
+      }
+    }
+    const hull = this.hitTest(end, radius);
+    // The coarse hull sphere can sit in front of its own reactor. Only when
+    // entering that sphere, let an aligned shot reach a visible front socket.
+    if (hull?.kind === 'body' && end.z > this.group.position.z && start.z > end.z) {
+      const ray = this._contactRay ??= new THREE.Vector3();
+      ray.copy(end).sub(start).setLength(this.bodyRadius + radius).add(end);
+      for (const w of this.weakpoints) {
+        if (!w.alive || !w.active) continue;
+        w.worldPos(center);
+        if (center.z >= this.group.position.z && sweptContact(end, ray, center, w.radius + radius, end)) {
+          return { kind: 'weak', wp: w };
+        }
+      }
+    }
+    return hull;
   }
 
   hitTest(point, r) {
@@ -1922,6 +1970,7 @@ export class DreadSovereign extends BossBase {
       },
     });
 
+    this._overloadShield(this.turrets, game);
     const turretsLeft = this.turrets.filter((t) => t.alive).length;
     if (turretsLeft === 0 && this.phase === 1) {
       this.phase = 2;
@@ -2329,8 +2378,9 @@ export class RiftHarbinger extends BossBase {
       }
     }
 
+    this._overloadShield(this.pylons, game);
     const live = this.pylons.filter((w) => w.alive);
-    if (live.length === 0 && this.phase === 1) { this.phase = 2; this.core.active = true; this._phaseBurst(game, 0x62d8ff, 1.35); game.bossPhase('RIFT CORE EXPOSED!'); }
+    if (live.length === 0 && this.phase === 1) { this.phase = 2; this.core.active = true; this.armorMult = 0.24; this._phaseBurst(game, 0x62d8ff, 1.35); game.bossPhase('RIFT CORE EXPOSED!'); }
     if (this.phase === 2 && this.hp < this.maxHp * 0.34) { this.phase = 3; this._phaseBurst(game, 0xffd26b, 1.55); game.bossPhase('SINGULARITY APOCALYPSE!'); }
     if (this.phase === 3) {
       this._updateShieldPulse(dt, this.core, game, 2.5, 10.5, '⚠ DIMENSIONAL SHIELD BARRIER!');

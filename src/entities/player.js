@@ -281,15 +281,16 @@ export class Player {
     const sens = clamp(input.settings?.sensitivity ?? 1.0, 0.55, 1.6);
 
     /* ---- steering: intent-aware key/stick ramp + filtered pointer target ---- */
-    const ax = input.moveX;
-    const ay = input.moveY * invertSign;
+    const rawX = input.moveX, rawY = input.moveY * invertSign;
+    const magnitude = Math.max(1, Math.hypot(rawX, rawY));
+    const ax = rawX / magnitude, ay = rawY / magnitude;
     const KEY_SPEED_X = 166 * (0.86 + sens * 0.14);
     const KEY_SPEED_Y = 124 * (0.86 + sens * 0.14);
     const POINTER_SPEED_X = 148 * (0.8 + sens * 0.2);
     const POINTER_SPEED_Y = 114 * (0.8 + sens * 0.2);
-    const KEY_AXIS_RESPONSE = 9.2 * (0.85 + sens * 0.15);
+    const KEY_AXIS_RESPONSE = 12.5 * (0.85 + sens * 0.15);
     const KEY_VELOCITY_RESPONSE = 8.4;
-    const TURN_VELOCITY_RESPONSE = 11.6;
+    const TURN_VELOCITY_RESPONSE = 15.5;
     const POINTER_TARGET_RESPONSE = 7.2 * sens;
     const POINTER_VELOCITY_RESPONSE = 7.0 * (0.85 + sens * 0.15);
     const POINTER_REVERSE_RESPONSE = 10.4;
@@ -402,19 +403,26 @@ export class Player {
     }
 
     /* ---- dynamic engine glow, vectoring petals, spinning turbine & 3D plasma plumes ---- */
-    const glow = m.userData.engineGlow;
+
     const bk = clamp((this.speedFactor - 1) / 0.85, 0, 1);
     const brakeK = clamp((1 - this.speedFactor) / 0.5, 0, 1);
     const flicker = 0.92 + Math.sin(this.time * 42) * 0.08;
     const gs = flicker * (0.85 + (this.speedFactor - 0.5) * 0.72);
-    glow.scale.setScalar(gs);
+
     const glows = m.userData.engineGlows;
-    if (glows) for (const g of glows) g.material.color.setRGB(0.35 + 0.65 * bk, 0.86 + 0.14 * bk, 1.0);
+    for (const g of glows) {
+      g.scale.setScalar(g.userData.glowSize * Math.min(gs, 1.4));
+      g.material.color.setRGB(0.18 + 0.55 * bk, 0.68 + 0.24 * bk, 1);
+    }
     const petals = m.userData.enginePetals;
     if (petals) for (let i = 0; i < petals.length; i++) {
       const p = petals[i];
       p.rotation.z = Math.sin(this.time * 5.2 + i * Math.PI) * (0.05 + bk * 0.16);
-      p.scale.setScalar(0.95 + bk * 0.18 - brakeK * 0.10);
+      // Each flap pivots at its forward bearing, keeping the mounting radius fixed.
+      for (const hinge of p.children) {
+        hinge.rotation.order = 'ZYX';
+        hinge.rotation.y = .17 * bk - .105 * brakeK;
+      }
     }
     if (m.userData.turbineRing) {
       m.userData.turbineRing.rotation.z += dt * (4.5 + bk * 11.0 - brakeK * 2.0);
@@ -452,6 +460,8 @@ export class Player {
       const podCol = over ? 0xffe466 : crimson ? 0xff5a80 : this.laserLevel >= 4 ? 0xffc844 : this.laserLevel >= 3 ? 0x59d4ff : this.laserLevel === 2 ? 0x54ffbe : 0x54ff9e;
       const recoilKick = this.recoilT > 0 ? 1.8 : 0;
       for (const wp of m.userData.weaponPods) {
+        wp.slide.position.z = 0.19 * Math.sin(Math.PI * this.recoilT / 0.08);
+        wp.gunCoil.scale.setScalar(1 + 0.25 * this.charge);
         wp.coilMat.emissive.setHex(podCol);
         wp.coilMat.emissiveIntensity = 0.85 + this.laserLevel * 0.45 + (over ? 1.1 : 0) + recoilKick;
         wp.muzzle.material.color.setHex(podCol);

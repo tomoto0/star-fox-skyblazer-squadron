@@ -417,6 +417,11 @@ function makeWaterMaterial(opts) {
         float slope = (uMode > 1.5 && uMode < 2.5) ? 0.18 : 0.46;
         vec3 N = normalize(vWorldNormal + vec3((hC - hX) * slope, 0.0, (hC - hZ) * slope));
 
+        // Fade small features before subpixel sampling produces scintillation.
+        float detail = 1.0 - smoothstep(85.0, 380.0, distance(cameraPosition, vWorldPos));
+        vec2 drift = vec2(wp.x + sin(wp.y*.17 + t), wp.y - t * (uMode < .5 ? 1.6 : 3.4));
+        vec2 ripples = sin(mat2(.72, .37, .46, -1.25) * drift);
+        if (uMode < 1.5) N = normalize(N + vec3(ripples.x,0.,ripples.y)*.085*detail);
         float hNorm = clamp(hC * 0.5 + 0.5, 0.0, 1.0);
         float longWave = sin(wp.y * uScale - t + sin(wp.x * uScale * 0.62) * 1.7) * 0.5 + 0.5;
         float crossWave = sin(wp.x * uScale * 1.42 + t * 0.72 - wp.y * uScale * 0.32) * 0.5 + 0.5;
@@ -479,7 +484,14 @@ function makeWaterMaterial(opts) {
         float specBroad = pow(max(dot(R, L), 0.0), 20.0);
         float specSparkle = pow(max(dot(R, L), 0.0), 96.0);
 
-        col = mix(col, uFoamColor, foam * 0.64);
+        if (uMode < 1.5) {
+          float froth = smoothstep(.42,.91,ripples.x*ripples.y);
+          foam *= 1.0 + detail * (froth - .22) * .74;
+        } else if (uMode < 2.5) {
+          float seam = abs(sin(wp.x*.34 + sin(wp.y*.28) + t*.19) + .65*sin(wp.y*.6));
+          col += detail * (1.0-smoothstep(.015,.095,seam)) * uGlow * uFoamColor * .48;
+        }
+        col = mix(col, uFoamColor, clamp(foam * 0.64,0.,1.));
         col += uSpecular * (fresnel * 0.38 + specBroad * (0.20 + crest * 0.18) + specSparkle * 0.68);
         if (uMode < 1.5) {
           col += uFoamColor * uGlow * (0.12 + crest * 0.28);
@@ -598,8 +610,8 @@ function vertexColoredRock(radius, height, baseColor, topColor, sides = 7) {
   // A broader radial/vertical mesh carries erosion, bedding planes and asymmetric
   // buttresses. This replaces the earlier sparse cylinder silhouette while staying
   // far below the cost of a scanned cliff for the many recycled world chunks.
-  const radial = clamp(Math.round(sides + (height > 54 ? 4 : 2)), 8, 13);
-  const vertical = clamp(Math.round(height / 15), 4, 12);
+  const radial = clamp(Math.round(sides + (height > 54 ? 8 : 3)), 10, 18);
+  const vertical = clamp(Math.round(height / 10), 5, 17);
   const geo = new THREE.CylinderGeometry(radius * rand(0.46, 0.72), radius, height, radial, vertical, false);
   const pos = geo.attributes.position;
   _tc1.set(baseColor); _tc2.set(topColor);
@@ -613,15 +625,15 @@ function vertexColoredRock(radius, height, baseColor, topColor, sides = 7) {
     const x0 = pos.getX(i), z0 = pos.getZ(i);
     const theta = Math.atan2(z0, x0);
     const broad = noise(Math.cos(theta) * 1.9 + phase, yn * 3.7 + phase) * 0.24;
-    const chip = noise2(Math.sin(theta * 1.6) + phase * 0.5, yn * 7.4) * 0.14;
+    const chip = noise2(Math.sin(theta * 2.0) + phase * 0.5, yn * 7.4) * 0.14;
     // Thin ledges and a single larger weathered shelf break the cylinder profile.
-    const strataWave = Math.sin(yn * Math.PI * bedding + theta * 0.55 + phase);
+    const strataWave = Math.sin(yn * Math.PI * bedding + Math.sin(theta) * .8 + phase);
     const shelf = Math.max(0, 1 - Math.abs(yn - overhangBand) * 9) * 0.13;
     const erosion = 1 + broad + chip + strataWave * 0.045 + shelf;
     pos.setX(i, x0 * erosion);
-    pos.setZ(i, z0 * erosion * (0.90 + noise(theta * 0.8 + phase, yn) * 0.08));
-    pos.setY(i, y + noise2(theta * 1.2 + phase, yn * 4.6) * height * 0.045);
-    const strata = 0.5 + 0.5 * Math.sin(yn * Math.PI * bedding + noise(theta + phase, yn * 2) * 2.8);
+    pos.setZ(i, z0 * erosion * (0.90 + noise(Math.sin(theta) * .8 + phase, yn) * 0.08));
+    pos.setY(i, y + noise2(Math.cos(theta) * 1.2 + phase, yn * 4.6) * height * 0.045);
+    const strata = 0.5 + 0.5 * Math.sin(yn * Math.PI * bedding + noise(Math.sin(theta) + phase, yn * 2) * 2.8);
     // Geological multi-band vertex shading: wet/grounded base AO, recessed rock crevices,
     // alternating sedimentary strata contrast, overhang shelf highlights & sunlit summit crown!
     const baseAO = yn < 0.18 ? (0.66 + (yn / 0.18) * 0.34) : 1.0;
@@ -3301,7 +3313,7 @@ export class Terrain {
   }
 
   _groundStrip(chunk, width, amp, cShade, cLit, cMid = null, mat = rockMat) {
-    const segX = 64, segZ = 18;
+    const segX = 96, segZ = 32;
     const geo = new THREE.PlaneGeometry(width, CHUNK_LEN + 6, segX, segZ);
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position;
@@ -3319,6 +3331,7 @@ export class Terrain {
         // Broad, wind-aligned ripples are shallow at the route and strengthen on the flanks.
         // They improve parallax without becoming visual or physical obstacles.
         const ripple = Math.sin(zz * 0.075 + x * 0.024 + Math.sin(x * 0.012) * 1.5);
+        h += .037 * Math.sin(zz * .16 + x * .04 + ripple * 1.2) * flatten;
         h += ripple * 0.13 * (0.18 + flatten * 0.82);
       }
       h = h * amp * (0.2 + 0.8 * flatten);

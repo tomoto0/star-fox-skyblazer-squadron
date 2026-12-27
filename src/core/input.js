@@ -8,7 +8,6 @@ export class Input {
     this._mouseWakeDist = 0;
 
     this.pressedThisFrame = new Set();
-    this._justPressed = new Set();
     this._virtualKeys = new Map();
     this.onTouchAction = null;
 
@@ -48,15 +47,15 @@ export class Input {
     document.body.classList.toggle('touch-device', this.touch.capable);
 
     window.addEventListener('keydown', (e) => {
-      if (e.repeat) return;
+      if (e.repeat || e.target?.matches?.('input, textarea, [contenteditable=true]')) return;
       const k = e.code;
       this.keys.add(k);
-      this._justPressed.add(k);
+      this.pressedThisFrame.add(k);
 
       // Record a Cmd(Command)-modified arrow as a distinct roll chord even
       // though macOS may swallow the arrow keyup while Meta is held.
       if (e.metaKey && (k === 'ArrowLeft' || k === 'ArrowRight')) {
-        this._justPressed.add(k === 'ArrowLeft' ? 'RollLeft' : 'RollRight');
+        this.pressedThisFrame.add(k === 'ArrowLeft' ? 'RollLeft' : 'RollRight');
         this._lastTap.t = 0;
         e.preventDefault();
       } else if (k === 'KeyA' || k === 'ArrowLeft' || k === 'KeyD' || k === 'ArrowRight') {
@@ -64,7 +63,7 @@ export class Input {
         const dir = (k === 'KeyA' || k === 'ArrowLeft') ? -1 : 1;
         const now = performance.now();
         if (this._lastTap.dir === dir && (now - this._lastTap.t) <= 250) {
-          this._justPressed.add(dir < 0 ? 'RollLeft' : 'RollRight');
+          this.pressedThisFrame.add(dir < 0 ? 'RollLeft' : 'RollRight');
           this._lastTap.t = 0;
         } else {
           this._lastTap.dir = dir;
@@ -90,6 +89,8 @@ export class Input {
 
     window.addEventListener('blur', () => {
       this.keys.clear();
+      this.pressedThisFrame.clear();
+      this._lastTap.dir = 0;
       this.mouse.down = false;
       this.mouse.rightDown = false;
       this._clearTouchState();
@@ -97,6 +98,8 @@ export class Input {
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
         this.keys.clear();
+        this.pressedThisFrame.clear();
+        this._lastTap.dir = 0;
         this.mouse.down = false;
         this.mouse.rightDown = false;
         this._clearTouchState();
@@ -130,8 +133,8 @@ export class Input {
     });
 
     canvas.addEventListener('mousedown', (e) => {
-      if (e.button === 0) { this.mouse.down = true; this._justPressed.add('MouseLeft'); }
-      if (e.button === 2) { this.mouse.rightDown = true; this._justPressed.add('MouseRight'); }
+      if (e.button === 0) { this.mouse.down = true; this.pressedThisFrame.add('MouseLeft'); }
+      if (e.button === 2) { this.mouse.rightDown = true; this.pressedThisFrame.add('MouseRight'); }
     });
     window.addEventListener('mouseup', (e) => {
       if (e.button === 0) this.mouse.down = false;
@@ -159,6 +162,7 @@ export class Input {
       }
     }
     if (!pad) {
+      gpState.menuHeld = false;
       gpState.connected = false;
       gpState.moveX = 0;
       gpState.moveY = 0;
@@ -172,27 +176,22 @@ export class Input {
 
     gpState.connected = true;
     const deadzone = 0.16;
-    const shapeAxis = (v) => {
-      if (!Number.isFinite(v) || Math.abs(v) < deadzone) return 0;
-      return Math.sign(v) * ((Math.abs(v) - deadzone) / (1 - deadzone));
-    };
+    // Shape the radius once, preserving direction near either cardinal axis.
+    const x = Number.isFinite(pad.axes[0]) ? pad.axes[0] : 0;
+    const y = Number.isFinite(pad.axes[1]) ? -pad.axes[1] : 0;
+    const radius = Math.hypot(x, y);
+    const travel = Math.max(0, Math.min(1, (radius - deadzone) / (1 - deadzone)));
+    const gain = travel * (0.65 + 0.35 * travel) / (radius || 1);
 
     const btn = (i) => !!pad.buttons[i]?.pressed;
     const btnVal = (i) => pad.buttons[i]?.value ?? (btn(i) ? 1 : 0);
     const rising = (i) => btn(i) && !gpState.prevButtons[i];
 
-    let sx = shapeAxis(pad.axes[0] ?? 0);
-    let sy = -shapeAxis(pad.axes[1] ?? 0); // push stick up = +1
-    if (sx === 0) {
-      if (btn(14)) sx = -1;
-      else if (btn(15)) sx = 1;
-    }
-    if (sy === 0) {
-      if (btn(12)) sy = 1;
-      else if (btn(13)) sy = -1;
-    }
-    gpState.moveX = sx;
-    gpState.moveY = sy;
+    const dx = Number(btn(15)) - Number(btn(14));
+    const dy = Number(btn(12)) - Number(btn(13));
+    const norm = Math.hypot(dx, dy);
+    gpState.moveX = norm ? dx / norm : x * gain;
+    gpState.moveY = norm ? dy / norm : y * gain;
 
     gpState.firing = btn(0) || btnVal(7) > 0.35;
     gpState.chargeHeld = btn(2) || btnVal(6) > 0.35;
@@ -205,7 +204,15 @@ export class Input {
     if (rising(9)) this.pressedThisFrame.add('GamepadPause');  // Start: Pause
     if (rising(0)) this.pressedThisFrame.add('GamepadConfirm');
 
-    if (sx !== 0 || sy !== 0) this.deactivateMouse();
+    if (gpState.moveX || gpState.moveY) this.deactivateMouse();
+    // A diagonal should still produce one discrete menu move. Re-arm near neutral.
+    const axis = Math.abs(gpState.moveX) >= Math.abs(gpState.moveY)
+      ? gpState.moveX : -gpState.moveY;
+    if (Math.abs(axis) < 0.28) gpState.menuHeld = false;
+    if (Math.abs(axis) > 0.56 && !gpState.menuHeld) {
+      this.pressedThisFrame.add(axis < 0 ? 'PadPrevious' : 'PadNext');
+      gpState.menuHeld = true;
+    }
 
     gpState.prevButtons.length = pad.buttons.length;
     for (let i = 0; i < pad.buttons.length; i++) gpState.prevButtons[i] = btn(i);
@@ -315,7 +322,7 @@ export class Input {
   _pressVirtual(code, pointerId) {
     let pointers = this._virtualKeys.get(code);
     if (!pointers) this._virtualKeys.set(code, pointers = new Set());
-    if (!pointers.size) this._justPressed.add(code);
+    if (!pointers.size) this.pressedThisFrame.add(code);
     pointers.add(pointerId);
   }
 
@@ -343,8 +350,7 @@ export class Input {
 
   /** Call once per frame after the game update. */
   endFrame() {
-    this.pressedThisFrame = this._justPressed;
-    this._justPressed = new Set();
+    this.pressedThisFrame.clear();
   }
 
   down(...codes) {

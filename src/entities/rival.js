@@ -1,3 +1,4 @@
+import { sweptContact } from '../core/util.js';
 import * as THREE from 'three';
 import { buildArwing } from './shipFactory.js';
 import { audio } from '../core/audio.js';
@@ -318,7 +319,7 @@ export class RivalDuel {
 
     // Engine flicker + 3D plasma plumes
     const gg = this.mesh.userData.engineGlow;
-    if (gg) gg.scale.setScalar((this.tier >= 2 ? 1.15 : 0.95) + Math.sin(performance.now() * 0.03) * 0.16);
+    if (gg) for (const flare of gg.children) flare.scale.setScalar(flare.userData.glowSize * ((this.tier >= 2 ? 1.15 : 0.95) + Math.sin(performance.now() * 0.03) * 0.16));
     const plumes = this.mesh.userData.enginePlumes;
     if (plumes) {
       const len = (this.tier >= 2 ? 1.32 : 1.05) + Math.sin(performance.now() * 0.048) * 0.20;
@@ -362,7 +363,7 @@ export class RivalDuel {
     const armorPenBonus = game.build?.bossWeakMul ?? 1;
     for (const b of proj.lasers) {
       if (!b.active) continue;
-      if (b.mesh.position.distanceTo(this.pos) < R + 1.9) {
+      if (sweptContact(b.previous, b.mesh.position, this.pos, R + 1.9, b.mesh.position)) {
         b.active = false; b.mesh.visible = false;
         if (this.rolling) {
           // Thorne's reactive Barrel Roll! Tier-2 deflects player lasers right back at Bowie!
@@ -375,6 +376,7 @@ export class RivalDuel {
           }
           continue;
         }
+        game._recordHit();
         const dmg = b.dmg * (1 + (armorPenBonus - 1) * 0.65);
         this.burstDmg += dmg;
         this._hit(dmg, game);
@@ -391,6 +393,7 @@ export class RivalDuel {
       if (c.mesh.position.distanceTo(this.pos) < R + 3.8) {
         c.active = false; c.mesh.visible = false;
         game.explodeAt(this.pos, true);
+        game._recordHit();
         const wasRolling = this.rolling;
         if (wasRolling) {
           this.rollT = 0;
@@ -465,7 +468,7 @@ export class RivalDuel {
     audio.stopMusic();
     // Fireworks
     let i = 0;
-    const burst = setInterval(() => {
+    const burst = game._encounterBurst = setInterval(() => {
       game.explodeAt(_v1.set(this.pos.x + rand(-10, 10), this.pos.y + rand(-8, 8), this.pos.z + rand(-8, 8)), true);
       if (++i > 5) clearInterval(burst);
     }, 150);
@@ -475,10 +478,9 @@ export class RivalDuel {
     } else {
       game.hud.say('THORNE', "Gah! You win this round, Bowie… next time I'll bring my real machine!", 3.4);
     }
-    const defeatedTier = this.tier;
-    setTimeout(() => {
-      this.end();
-      if (game.state === 'playing') game._rivalDefeated(defeatedTier);
-    }, 1900);
+    this.end();
+    game.enemies.clear();
+    game.proj.clearEnemyBullets();
+    game._pendingClear = { kind: 'rival', tier: this.tier, remaining: 2.15 };
   }
 }

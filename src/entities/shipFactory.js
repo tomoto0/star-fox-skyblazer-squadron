@@ -1,3 +1,8 @@
+import { vane } from '../refit/nozzle.js';
+import { shield } from '../refit/armor.js';
+import { hardware } from '../refit/hardware.js';
+import airfoil from '../refit/wing.js';
+import { impeller } from './rotor.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { toonMat, dotTexture, loadDetailTexture, clamp, TAU } from '../core/util.js';
@@ -8,6 +13,17 @@ import { toonMat, dotTexture, loadDetailTexture, clamp, TAU } from '../core/util
  * -z; ground models rest their base at y=0), preserving authored textures and
  * vibrant materials so close-quarters combat looks sharp and detailed. ---- */
 export const SHIP_MODELS = {};
+
+import barrelData from './barrelMesh.js';
+function gunGeometry(positions) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  g.computeVertexNormals();
+  g.computeBoundingSphere();
+  return g;
+}
+const pilotGun = gunGeometry(barrelData.pilot);
+const fleetGun = gunGeometry(barrelData.fleet);
 
 const MODEL_DEFS = {
   // Grunts & interceptors — distinctive tactical faction finishes & crisp silhouettes
@@ -405,6 +421,7 @@ function glowSprite(color, size, opacity = 0.95) {
     blending: THREE.AdditiveBlending, depthWrite: false,
   }));
   m.scale.setScalar(size);
+  m.userData.glowSize = size;
   return m;
 }
 
@@ -413,8 +430,8 @@ function buildThrusterPlume(color, radius, length, name = 'thrusterPlume') {
   const g = new THREE.Group();
   g.name = name;
   const outerGeo = new THREE.ConeGeometry(radius, length, 8, 1, true);
-  outerGeo.translate(0, -length * 0.5, 0);
-  outerGeo.rotateX(-Math.PI / 2);
+  outerGeo.translate(0, length * 0.5, 0);
+  outerGeo.rotateX(Math.PI / 2);
   const outerMat = new THREE.MeshBasicMaterial({
     color, transparent: true, opacity: 0.62, side: THREE.DoubleSide,
     blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
@@ -422,8 +439,8 @@ function buildThrusterPlume(color, radius, length, name = 'thrusterPlume') {
   const outer = new THREE.Mesh(outerGeo, outerMat);
 
   const innerGeo = new THREE.ConeGeometry(radius * 0.52, length * 0.68, 7, 1, true);
-  innerGeo.translate(0, -length * 0.34, 0);
-  innerGeo.rotateX(-Math.PI / 2);
+  innerGeo.translate(0, length * 0.34, 0);
+  innerGeo.rotateX(Math.PI / 2);
   const innerMat = new THREE.MeshBasicMaterial({
     color: 0xf4fcff, transparent: true, opacity: 0.88, side: THREE.DoubleSide,
     blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
@@ -466,11 +483,9 @@ function addCombatFrame(wrap, type, def) {
   ring.name = 'combatSensorRing';
   ring.position.z = -s * 0.39;
   frame.add(ring);
-  for (const side of [-1, 1]) {
-    const fin = new THREE.Mesh(new THREE.BoxGeometry(s * 0.036 * scale, s * 0.10 * scale, s * 0.12 * scale), hazardMat);
-    fin.position.set(side * s * 0.168 * scale, 0, -s * 0.37);
-    frame.add(fin);
-  }
+  const optics = hardware('optics', s * .1 * scale, accent);
+  optics.position.z = -s * .37;
+  frame.add(optics);
 
   // Sculpted dorsal tactical stabilizer crest + luminous hostile IFF stripe + menacing predator canopy visor
   const dorsalVane = taperBox(s * 0.024 * scale, s * 0.13 * scale, s * 0.044 * scale, s * 0.19 * scale, s * 0.32 * scale, 0x2d3c56, { map: shipArmorTex });
@@ -535,11 +550,8 @@ function addCombatFrame(wrap, type, def) {
     pod.position.set(x * s, -s * 0.055 * scale, -s * 0.18);
     frame.add(pod);
 
-    const barrel = new THREE.Mesh(
-      new THREE.CylinderGeometry(s * 0.015 * scale, s * 0.022 * scale, s * 0.24 * scale, 6),
-      gunMat
-    );
-    barrel.rotation.x = Math.PI / 2;
+    const barrel = new THREE.Mesh(fleetGun, gunMat);
+    barrel.scale.set(0.019, 0.019, 0.24).multiplyScalar(s * scale);
     barrel.position.set(x * s, -s * 0.055 * scale, -s * 0.35);
     frame.add(barrel);
 
@@ -645,7 +657,7 @@ function addCombatFrame(wrap, type, def) {
     // 4-petal vectored thrust deflector flaps around every engine nozzle!
     for (let p = 0; p < 4; p++) {
       const pa = (p / 4) * TAU + Math.PI * 0.25;
-      const petal = new THREE.Mesh(new THREE.BoxGeometry(s * 0.020 * scale, s * 0.042 * scale, s * 0.056 * scale), gunMat);
+      const petal = vane(gunMat, s * .020 * scale, s * .042 * scale, s * .056 * scale);
       petal.position.set(x + Math.cos(pa) * s * 0.062 * scale, -s * 0.02 * scale + Math.sin(pa) * s * 0.062 * scale, s * 0.435);
       petal.rotation.z = pa;
       frame.add(petal);
@@ -658,6 +670,7 @@ function addCombatFrame(wrap, type, def) {
     collar.name = 'combatEngineCollar';
     collar.position.set(x, -s * 0.02 * scale, s * 0.43);
     frame.add(collar);
+    if (isHeavy) impeller(collar, s * 0.052 * scale, s * 0.003, accent).visible = false;
 
     const plume = buildThrusterPlume(accent, s * (isHeavy ? 0.076 : 0.070) * scale, s * (isHeavy ? 0.48 : 0.56) * scale, 'combatEnginePlume');
     plume.position.set(x, -s * 0.02 * scale, s * 0.44);
@@ -881,20 +894,20 @@ export function buildArwing(opts = {}) {
   noseMid.position.set(0, -0.02, -3.72);
   hull.add(noseMid);
   const noseTipLen = variant === 'hunter' ? 3.7 : 2.95;
-  const noseCone = cone(0.56, noseTipLen, 4, BODY, { map: hullTex, flat: true });
+  const noseCone = cone(0.48, noseTipLen, 8, BODY, { map: hullTex, flat: true });
   noseCone.rotation.x = -Math.PI / 2;
-  noseCone.rotation.z = Math.PI / 4;
+  noseCone.rotation.y = Math.PI / 4;
   noseCone.position.set(0, -0.05, -4.82 - noseTipLen * 0.46);
   hull.add(noseCone);
-  const noseCap = cone(0.23, 1.12, 4, WING, { flat: true });
+  const noseCap = cone(0.17, 1.12, 8, WING, { flat: true });
   noseCap.rotation.x = -Math.PI / 2;
-  noseCap.rotation.z = Math.PI / 4;
-  noseCap.position.set(0, -0.05, -4.82 - noseTipLen - 0.36);
+  noseCap.rotation.y = Math.PI / 4;
+  noseCap.position.set(0, -0.05, -4.82 - noseTipLen * .96 + .41);
   hull.add(noseCap);
   for (const s of [-1, 1]) {
     const nStripe = box(0.13, 0.13, 2.1, WING, { flat: true });
     nStripe.position.set(s * 0.54, 0.14, -3.62);
-    nStripe.rotation.y = s * -0.14;
+    nStripe.rotation.y = s * 0.14;
     hull.add(nStripe);
   }
   const chin = taperBox(0.34, 0.24, 0.58, 0.32, 1.45, DARKNAVY, { map: shipArmorTex });
@@ -920,7 +933,7 @@ export function buildArwing(opts = {}) {
   hull.add(hudConsole);
 
   const canopy = new THREE.Mesh(
-    new THREE.SphereGeometry(0.66, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    new THREE.SphereGeometry(0.66, 40, 20, 0, Math.PI * 2, 0, Math.PI * 0.56),
     toonMat(GLASS, { emissive: GLASS_EM, emissiveIntensity: 0.95, transparent: true, opacity: 0.72 })
   );
   canopy.scale.set(0.94, 0.96, 2.08);
@@ -928,8 +941,12 @@ export function buildArwing(opts = {}) {
   hull.add(canopy);
   // Twin structural canopy roll-bar ribs
   for (const rz of [-1.62, -0.78]) {
-    const rib = box(0.96, 0.08, 0.14, DARKNAVY, { flat: true });
-    rib.position.set(0, 1.15, rz);
+    const section = .66 * Math.sqrt(1 - ((rz + 1.22) / (.66 * 2.08)) ** 2);
+    const arch = Array.from({length: 25}, (_, i) => {
+      const a = Math.PI * i / 24;
+      return new THREE.Vector3(.94 * section * Math.cos(a), .68 + .96 * section * Math.sin(a), rz);
+    });
+    const rib = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(arch), 24, .035, 8), toonMat(DARKNAVY));
     hull.add(rib);
   }
   // Rear dorsal fairing cowl + recessed radiator louvers + glowing telemetry diodes
@@ -990,6 +1007,7 @@ export function buildArwing(opts = {}) {
   const turbineRing = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.075, 5, 12), toonMat(0x16384c, { emissive: ENG, emissiveIntensity: 2.2, flat: true }));
   turbineRing.position.set(0, 0.04, 4.46);
   hull.add(turbineRing);
+  impeller(turbineRing, 0.74, 0.085, ENG);
   const mainCore = cyl(0.62, 0.50, 0.22, 12, 0xeefcff, { emissive: ENG, emissiveIntensity: 2.45 });
   mainCore.rotation.x = Math.PI / 2;
   mainCore.position.set(0, 0.04, 4.42);
@@ -998,12 +1016,16 @@ export function buildArwing(opts = {}) {
   // 6 articulated mechanical thrust-vectoring petals around the main nozzle
   const mainPetalRig = new THREE.Group();
   mainPetalRig.position.set(0, 0.04, 4.44);
+  const vaneMat = toonMat(DARKWING, { flat: true });
   for (let p = 0; p < 6; p++) {
     const a = (p / 6) * TAU;
-    const petal = taperBox(0.18, 0.44, 0.14, 0.36, 0.68, DARKWING, { flat: true });
-    petal.position.set(Math.cos(a) * 0.78, Math.sin(a) * 0.78, 0.14);
-    petal.rotation.z = a;
-    mainPetalRig.add(petal);
+    const hinge = new THREE.Group();
+    hinge.position.set(Math.cos(a) * .78, Math.sin(a) * .78, -.2);
+    hinge.rotation.z = a;
+    const petal = vane(vaneMat, .18, .44, .68);
+    petal.position.z = .34;
+    hinge.add(petal);
+    mainPetalRig.add(hinge);
   }
   hull.add(mainPetalRig);
   enginePetals.push(mainPetalRig);
@@ -1013,7 +1035,7 @@ export function buildArwing(opts = {}) {
   hull.add(mainPlume);
   enginePlumes.push(mainPlume);
 
-  const mainGlow = glowSprite(ENG, 3.8, 0.96);
+  const mainGlow = glowSprite(ENG, 2.25, 0.42);
   mainGlow.position.set(0, 0.04, 4.78);
   glowGroup.add(mainGlow);
   engineGlows.push(mainGlow);
@@ -1036,12 +1058,18 @@ export function buildArwing(opts = {}) {
     hull.add(subPlume);
     enginePlumes.push(subPlume);
 
-    const subGlow = glowSprite(ENG, 2.0, 0.86);
+    const subGlow = glowSprite(ENG, 1.18, 0.38);
     subGlow.position.set(s * 1.26, -0.02, 4.38);
     glowGroup.add(subGlow);
     engineGlows.push(subGlow);
   }
   hull.add(glowGroup);
+  // Keep each flare on its nozzle while throttling. Reduce overlapping
+  // additive layers when looking straight down the exhaust axis.
+  for (const plume of enginePlumes) {
+    plume.children[0].material.opacity = 0.21;
+    plume.children[1].material.opacity = 0.34;
+  }
 
   /* ---- 5. Variant-Specific Articulated Main Wings, Live Ailerons & Upgradeable Weapon Pods ---- */
   const weaponPods = [];
@@ -1053,51 +1081,39 @@ export function buildArwing(opts = {}) {
     const sweep = variant === 'hunter' ? -1.75 : variant === 'rival' ? -1.90 : 2.38;
     const chord = variant === 'escort' ? 2.4 : 1.98;
 
-    // Primary sculpted titanium wing blade with 512px aerospace panel texture
-    const bladeGeo = new THREE.BoxGeometry(span, 0.21, chord);
-    bladeGeo.translate(span * 0.5, 0, 0);
-    const pos = bladeGeo.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i), k = x / span;
-      pos.setZ(i, pos.getZ(i) * (1 - k * 0.54) + k * sweep);
-      pos.setY(i, pos.getY(i) * (1 - k * 0.45));
+    const blade = airfoil({ THREE, params: { span, sweep, chord } });
+    blade.name = 'airfoil';
+    for (const part of blade.children) {
+      const mat = part.material;
+      if (mat.name === 'slot_livery') mat.color.setHex(WING);
+      if (mat.name === 'slot_graphite') mat.color.setHex(DARKNAVY);
+      if (mat.name === 'slot_titanium') {
+        mat.color.setHex(BODY);
+        mat.map = hullTex;
+        const p = part.geometry.attributes.position, uv = [];
+        for (let i = 0; i < p.count; i++) {
+          const u = p.getX(i) / span;
+          uv.push(u, .5 + (p.getZ(i) - sweep * u) / chord / (1 - .54 * u));
+        }
+        part.geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      }
     }
-    bladeGeo.computeVertexNormals();
-    const blade = new THREE.Mesh(bladeGeo, toonMat(BODY, { map: hullTex, flat: true }));
     wg.add(blade);
-
-    // Bold team-colour trailing/outer wing trim stripe
-    const trimGeo = new THREE.BoxGeometry(span * 0.94, 0.24, 0.54);
-    trimGeo.translate(span * 0.49, 0.01, chord * 0.34);
-    const tp = trimGeo.attributes.position;
-    for (let i = 0; i < tp.count; i++) {
-      const k = tp.getX(i) / span;
-      tp.setZ(i, tp.getZ(i) * (1 - k * 0.4) + k * sweep);
-    }
-    trimGeo.computeVertexNormals();
-    wg.add(new THREE.Mesh(trimGeo, toonMat(WING, { flat: true })));
-
-    // Dark leading edge armor rib
-    const leGeo = new THREE.BoxGeometry(span * 0.92, 0.17, 0.30);
-    leGeo.translate(span * 0.46, 0.0, -chord * 0.44);
-    const lp = leGeo.attributes.position;
-    for (let i = 0; i < lp.count; i++) {
-      const k = lp.getX(i) / span;
-      lp.setZ(i, lp.getZ(i) + k * sweep);
-    }
-    leGeo.computeVertexNormals();
-    wg.add(new THREE.Mesh(leGeo, toonMat(DARKNAVY, { flat: true })));
 
     // Live articulated trailing-edge aileron control surface!
     const flapPivot = new THREE.Group();
     const flapK = 0.56;
-    flapPivot.position.set(span * flapK, 0, chord * 0.46 + flapK * sweep);
+    flapPivot.position.set(span * flapK, 0, chord * .5 * (1 - .54 * flapK) + flapK * sweep);
     const flapMesh = box(span * 0.36, 0.11, 0.44, DARKNAVY, { flat: true });
     flapMesh.position.set(0, 0, 0.22);
     flapPivot.add(flapMesh);
     const flapEdge = box(span * 0.34, 0.13, 0.12, WING, { flat: true });
     flapEdge.position.set(0, 0, 0.40);
     flapPivot.add(flapEdge);
+    // Follow the tapered trailing edge, including forward swept variants.
+    for (const panel of flapPivot.children) {
+      panel.geometry.applyMatrix4(new THREE.Matrix4().makeShear(0, (sweep - .27 * chord) / span, 0, 0, 0, 0));
+    }
     wg.add(flapPivot);
     if (sign > 0) flapL = flapPivot; else flapR = flapPivot;
 
@@ -1110,8 +1126,10 @@ export function buildArwing(opts = {}) {
     podHousing.position.set(1.42, -0.26, -0.45);
     wg.add(podHousing);
     const gunLen = variant === 'hunter' ? 2.85 : 2.35;
-    const gunBarrel = cyl(0.11, 0.16, gunLen, 6, DARKNAVY, { flat: true });
-    gunBarrel.rotation.x = Math.PI / 2;
+    const gunBarrel = new THREE.Mesh(pilotGun, new THREE.MeshStandardMaterial({
+      color: 0x61748a, roughness: 0.35, metalness: 0.78
+    }));
+    gunBarrel.scale.set(0.148, 0.148, gunLen);
     gunBarrel.position.set(1.42, -0.26, -1.35 - gunLen * 0.24);
     wg.add(gunBarrel);
     const coilMat = toonMat(0x143028, { emissive: isRival ? 0xff4d6d : 0x54ff9e, emissiveIntensity: 1.25, flat: true });
@@ -1121,7 +1139,11 @@ export function buildArwing(opts = {}) {
     const muzzle = glowSprite(isRival ? 0xff4d6d : 0x72ffbe, 0.65, 0.78);
     muzzle.position.set(1.42, -0.26, -1.45 - gunLen * 0.72);
     wg.add(muzzle);
-    weaponPods.push({ coilMat, muzzle, gunCoil });
+    const slide = new THREE.Group();
+    slide.name = 'Accelerator slide';
+    slide.add(gunBarrel, gunCoil, muzzle);
+    wg.add(slide);
+    weaponPods.push({ coilMat, muzzle, gunCoil, slide });
 
     // Escort (NOVA) heavy armored twin-boom engine nacelles WITH live emerald plasma plumes!
     if (variant === 'escort') {
@@ -1443,17 +1465,17 @@ export function buildTurret(tint = 0x4a5568) {
 export function buildMine() {
   const g = new THREE.Group();
   const core = new THREE.Mesh(
-    new THREE.IcosahedronGeometry(3.2, 0),
+    new THREE.IcosahedronGeometry(3.2, 2),
     toonMat(0x4b2438, { map: shipArmorTex, normalMap: shipArmorNormal, normalScale: new THREE.Vector2(0.55, 0.55), flat: true, emissive: 0xff2244, emissiveIntensity: 0.78 })
   );
   g.add(core);
   const band = new THREE.Mesh(
-    new THREE.TorusGeometry(3.4, 0.36, 6, 14),
+    new THREE.TorusGeometry(3.4, 0.36, 10, 36),
     toonMat(0x3a242c, { map: shipHazardTex, flat: true, emissive: 0xff3b58, emissiveIntensity: 0.95 })
   );
   g.add(band);
   const bandB = new THREE.Mesh(
-    new THREE.TorusGeometry(3.35, 0.28, 6, 14),
+    new THREE.TorusGeometry(3.35, 0.28, 10, 36),
     toonMat(0x261522, { flat: true, emissive: 0xff7a38, emissiveIntensity: 0.85 })
   );
   bandB.rotation.x = Math.PI / 2;
@@ -1478,6 +1500,10 @@ export function buildMine() {
   g.userData.bandA = band;
   g.userData.bandB = bandB;
   g.userData.meshScale = 1.32;
+  const shieldBand = shield(8, 2.93);
+  shieldBand.rotation.x = -Math.PI / 2;
+  shieldBand.position.y = 0;
+  g.add(shieldBand);
   return g;
 }
 
@@ -1808,19 +1834,23 @@ export function buildBomber(tint = 0x424c66) {
 
 export function buildFlak() {
   const g = new THREE.Group();
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 5.6, 3.6, 8), toonMat(0x524838, { map: shipArmorTex, flat: true }));
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 5.6, 3.6, 16), toonMat(0x524838, { map: shipArmorTex, flat: true }));
   base.position.y = 1.8; g.add(base);
   const collar = new THREE.Mesh(new THREE.CylinderGeometry(3.5, 3.6, 0.95, 10), toonMat(0x322d24, { flat: true }));
   collar.position.y = 3.85; g.add(collar);
   const head = new THREE.Group(); head.position.y = 4.65; g.add(head);
   head.add(taperBox(3.8, 2.1, 4.4, 2.4, 4.4, 0x64543c, { map: shipArmorTex }));
   for (const sx of [1.15, -1.15]) for (const sz of [0.85, -0.85]) {
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.44, 4.8, 6), toonMat(0x1e1a12));
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.44, 4.8, 16), toonMat(0x1e1a12));
     barrel.position.set(sx, 1.9, sz); barrel.rotation.x = -0.5; head.add(barrel);
   }
   const glow = glowSprite(0xffb030, 3.2); glow.position.set(0, 3.8, -1.0); head.add(glow);
   g.userData.glow = glow; g.userData.head = head;
   g.userData.meshScale = 1.20;
+  const shieldBand = shield(12, 2.75);
+  shieldBand.rotation.x = -Math.PI / 2;
+  shieldBand.position.y = -0.52;
+  head.add(shieldBand);
   return g;
 }
 
@@ -1897,11 +1927,15 @@ export function buildHovertank() {
     const th = glowSprite(0x59c6ff, 2.6); th.position.set(sx * 2.9, 1.3, sz); g.add(th);
   }
   const turret = new THREE.Group(); turret.position.set(0, 4.85, 0); g.add(turret);
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(2.15, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), toonMat(0x52626e, { map: shipArmorTex, flat: true })); turret.add(dome);
-  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.50, 5.2, 7), toonMat(0x1a2026)); barrel.rotation.x = Math.PI / 2; barrel.position.z = -2.6; turret.add(barrel);
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(2.15, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), toonMat(0x52626e, { map: shipArmorTex, flat: true })); turret.add(dome);
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.50, 5.2, 16), toonMat(0x1a2026)); barrel.rotation.x = Math.PI / 2; barrel.position.z = -2.6; turret.add(barrel);
   const eye = glowSprite(0xff6a3e, 2.8); eye.position.set(0, 0.65, -1.0); turret.add(eye);
   g.userData.glow = eye; g.userData.turret = turret;
   g.userData.meshScale = 1.20;
+  const shieldBand = shield(10, 2.04);
+  shieldBand.rotation.x = -Math.PI / 2;
+  shieldBand.position.y = 0.2;
+  turret.add(shieldBand);
   return g;
 }
 

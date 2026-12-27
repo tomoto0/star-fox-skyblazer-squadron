@@ -339,6 +339,7 @@ export class Hud {
       row.fill.style.transform = `scaleX(${k})`;
       row.fill.style.background = w.state === 'down' ? '#5a6472'
         : k > 0.55 ? '#7dffa8' : k > 0.28 ? '#ffd45e' : '#ff5a6a';
+      row.el.classList.toggle('speaking', this._dlgActive?.who === w.name);
       row.el.classList.toggle('down', w.state === 'down');
       row.el.classList.toggle('danger', w.state === 'danger');
       row.el.classList.toggle('targeted', w.state === 'targeted');
@@ -470,6 +471,8 @@ export class Hud {
     if (!this._dlgActive && this._dlgQueue.length) {
       this._dlgActive = this._dlgQueue.shift();
       this._dlgChar = 0; this._dlgTimer = 0;
+      this.el.dlg.dataset.pilot = this._dlgActive.who;
+      this.el.dlgImg.alt = this._dlgActive.who;
       this.el.dlgImg.src = PORTRAITS[this._dlgActive.who] ?? PORTRAITS.REX;
       this.el.dlgName.textContent = this._dlgActive.who.charAt(0) + this._dlgActive.who.slice(1).toLowerCase();
       this.el.dlg.classList.toggle('command-comms', ['REX', 'THORNE', 'BOWIE'].includes(this._dlgActive.who));

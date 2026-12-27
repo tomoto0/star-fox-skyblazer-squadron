@@ -49,11 +49,32 @@ const TEAM = [
   },
 ];
 
-const PORTRAITS = {
-  VEGA: './assets/ui/portrait_vega.png',
-  NOVA: './assets/ui/portrait_nova.png',
-  KIT: './assets/ui/portrait_kit.png',
-};
+// Compact IFF pennant. The squad panel retains the full pilot portraits.
+function squadBadge(name, color) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 192; canvas.height = 96;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = 'rgba(6,15,38,0.84)';
+  ctx.beginPath();
+  ctx.roundRect(5, 4, 182, 63, 16);
+  ctx.fill();
+  ctx.strokeStyle = '#' + color.toString(16).padStart(6,'0');
+  ctx.lineWidth = 5;
+  ctx.stroke();
+  ctx.fillStyle = ctx.strokeStyle;
+  ctx.beginPath(); ctx.moveTo(68,71); ctx.lineTo(124,71); ctx.lineTo(96,94); ctx.fill();
+  ctx.fillStyle = 'white'; ctx.font = 'bold 46px sans-serif';
+  ctx.textAlign = 'center'; ctx.fillText(name,96,52);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+    map, transparent:true, depthTest:false, depthWrite:false, fog:false,
+    toneMapped:false, sizeAttenuation:false
+  }));
+  sprite.scale.set(0.095,0.0475,1);
+  sprite.renderOrder = 90;
+  return sprite;
+}
 
 const COMMS = {
   ambient: {
@@ -128,26 +149,9 @@ class Wingmate {
     this.mesh.scale.setScalar(0.96);
     scene.add(this.mesh);
 
-    // Sleek, compact IFF portrait badge so it identifies the pilot without dwarfing the 3D craft.
-    const portraitTexture = new THREE.TextureLoader().load(PORTRAITS[this.name]);
-    portraitTexture.colorSpace = THREE.SRGBColorSpace;
-    this.portraitRoundel = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: dotTexture(), color: this.color, transparent: true, opacity: 0.92,
-      depthTest: false, depthWrite: false, fog: false,
-    }));
-    this.portraitRoundel.scale.set(10.5, 10.5, 1);
-    this.portraitRoundel.position.set(0, 9.8, 0);
-    this.portraitRoundel.renderOrder = 90;
-    this.mesh.add(this.portraitRoundel);
-
-    this.portrait = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: portraitTexture, color: 0xffffff, transparent: true,
-      depthTest: false, depthWrite: false, fog: false,
-    }));
-    this.portrait.scale.set(8.2, 8.2, 1);
-    this.portrait.position.set(0, 9.8, 0.1);
-    this.portrait.renderOrder = 91;
-    this.mesh.add(this.portrait);
+    this.badge = squadBadge(this.name, this.color);
+    this.badge.position.set(0, 7.7, 0);
+    this.mesh.add(this.badge);
 
     this.marker = new THREE.Sprite(new THREE.SpriteMaterial({
       map: dotTexture(), color: 0xff3b52, transparent: true, opacity: 0,
@@ -424,7 +428,7 @@ class Wingmate {
 
     const ud = this.mesh.userData;
     const gg = ud.engineGlow;
-    if (gg) gg.scale.setScalar(0.88 + Math.sin(t * 8 + this.phase) * 0.1 + (this.state === 'engage' ? 0.14 : 0));
+    if (gg) for (const flare of gg.children) flare.scale.setScalar(flare.userData.glowSize * (0.88 + Math.sin(t * 8 + this.phase) * 0.1 + (this.state === 'engage' ? 0.14 : 0)));
     const plumes = ud.enginePlumes;
     if (plumes) {
       const pLen = 0.88 + Math.sin(t * 44 + this.phase) * 0.15 + (this.state === 'engage' ? 0.32 : 0);
@@ -438,7 +442,10 @@ class Wingmate {
       ud.flapR.rotation.x = damp(ud.flapR.rotation.x, -pIn * 0.42 + rIn * 0.46, 12, dt);
     }
     if (ud.weaponPods) {
+      this.gunKick = Math.max(0, (this.gunKick || 0) - dt * 11);
       for (const wp of ud.weaponPods) {
+        wp.slide.position.z = this.gunKick * 0.17;
+        wp.muzzle.scale.setScalar(0.48 + 0.65 * this.gunKick);
         wp.coilMat.emissive.setHex(this.color);
         wp.muzzle.material.color.setHex(this.color);
       }
@@ -456,7 +463,7 @@ class Wingmate {
         } else {
           this.fireCd = rand(d.fireGap[0], d.fireGap[1]) * (this.state === 'engage' ? 0.72 : 1);
           _v1.copy(tgt.mesh.position); _v1.z -= 4;
-          proj.fireAlly(this.mesh.position, _v1, this.color);
+          if (proj.fireAlly(this.mesh.position, _v1, this.color)) this.gunKick = 1;
           game?.particles?.muzzle?.(this.x, this.y, this.z - 4.2, 0.72, this.color);
           audio.allyLaser();
         }
@@ -495,7 +502,7 @@ class Wingmate {
     } else {
       this.marker.material.opacity = 0;
     }
-    this.portraitRoundel.material.opacity = this.damageFlash > 0 ? 1 : 0.90;
+    this.badge.material.opacity = this.damageFlash > 0 || this.danger > 0 ? 1 : 0.78;
   }
 
   _pickWaypoint(player, game) {
@@ -522,7 +529,7 @@ class Wingmate {
         t: k * 0.07,
         fn: () => {
           _v1.set(ax + rand(-3, 3), ay + rand(-3, 3), az);
-          proj.fireAlly(this.mesh.position, _v1, this.color);
+          if (proj.fireAlly(this.mesh.position, _v1, this.color)) this.gunKick = 1;
           game?.particles?.muzzle?.(this.x, this.y, this.z - 4.2, 0.68, this.color);
           audio.allyLaser();
         },
@@ -543,7 +550,7 @@ class Wingmate {
           t: k * 0.055,
           fn: () => {
             _v1.set(player.x + rand(-40, 40), player.y + rand(-10, 26), PLAYER_Z - 110);
-            proj.fireAlly(this.mesh.position, _v1, this.color);
+            if (proj.fireAlly(this.mesh.position, _v1, this.color)) this.gunKick = 1;
             game?.particles?.muzzle?.(this.x, this.y, this.z - 4.2, 0.72, this.color);
             audio.allyLaser();
           },
@@ -555,7 +562,7 @@ class Wingmate {
       audio.comms('targetEngaged', 0.18);
       for (let k = -3; k <= 3; k++) {
         _v1.set(this.mesh.position.x + k * 22, this.mesh.position.y + 6, this.mesh.position.z - 110);
-        proj.fireAlly(this.mesh.position, _v1, this.color);
+        if (proj.fireAlly(this.mesh.position, _v1, this.color)) this.gunKick = 1;
       }
       game?.particles?.muzzle?.(this.x, this.y, this.z - 4.2, 0.95, this.color);
       audio.allyLaser();

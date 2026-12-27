@@ -1,9 +1,10 @@
+import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:http';
 import { gzipSync, deflateSync } from 'node:zlib';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 
-const ROOT = new URL('.', import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL('.', import.meta.url));
 const PORT = Number(process.env.PORT || 8747);
 const PUBLIC_ORIGIN = (process.env.PUBLIC_ORIGIN || '').replace(/\/$/, '');
 const IMAGE_PATH = join(ROOT, 'assets', 'og', 'skyblazer_og.jpg');

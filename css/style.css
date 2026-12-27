@@ -1569,3 +1569,21 @@ body.touch-device #perf-badge { right: auto; left: 16px; bottom: auto; top: 106p
   #upgrade-badges { max-width: 190px; }
   .upg-badge { font-size: 8px; padding: 1px 5px; }
 }
+
+/* Match the radio callsign to the active pilot on the squad panel. */
+#dialogue[data-pilot="VEGA"] { --radio-id: #65dcff; }
+#dialogue[data-pilot="KIT"] { --radio-id: #ffac64; }
+#dialogue[data-pilot="NOVA"] { --radio-id: #87efab; }
+#dialogue[data-pilot] #dlg-portrait { border-color: var(--radio-id, #ffcd78); }
+#dialogue[data-pilot] #dlg-name { border-left: 4px solid var(--radio-id, #ffcd78); }
+.wing-row.speaking .wing-pic { outline: 2px solid var(--wing-accent, #7eeaff); outline-offset: 1px; }
+@media (prefers-reduced-motion: reduce) {
+  .wing-row.danger { animation: none; background: #462017; }
+}
+
+:is(.branch-card, .mode-card, .upgrade-card).pad-selected {
+  outline: 3px solid #fff0a5;
+  outline-offset: -5px;
+  box-shadow: 0 0 20px #ffbd4255;
+  border-color: #ffcc61;
+}

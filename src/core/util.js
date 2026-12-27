@@ -141,3 +141,15 @@ export function loadDetailTexture(url, opts = {}) {
 export const _v1 = new THREE.Vector3();
 export const _v2 = new THREE.Vector3();
 export const _v3 = new THREE.Vector3();
+
+// Return the closest point on a projectile's frame segment on contact.
+// No temporary allocations. Leave the output unchanged on a miss.
+export function sweptContact(a, b, center, radius, out) {
+  const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+  const x = center.x - a.x, y = center.y - a.y, z = center.z - a.z;
+  const t = clamp((x*dx + y*dy + z*dz) / (dx*dx + dy*dy + dz*dz || 1), 0, 1);
+  const ex = x - dx*t, ey = y - dy*t, ez = z - dz*t;
+  if (ex*ex + ey*ey + ez*ez > radius*radius) return false;
+  out.set(a.x + dx*t, a.y + dy*t, a.z + dz*t);
+  return true;
+}

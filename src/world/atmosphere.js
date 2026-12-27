@@ -1,3 +1,4 @@
+import { Currents } from './currents.js';
 import * as THREE from 'three';
 import { rand, TAU, clamp } from '../core/util.js';
 
@@ -17,6 +18,7 @@ const PROFILES = {
 export class Atmosphere {
   constructor(scene) {
     this.scene = scene;
+    this.currents = new Currents(scene);
     this.group = new THREE.Group();
     this.group.position.z = -70;
     scene.add(this.group);
@@ -110,6 +112,7 @@ export class Atmosphere {
   setStage(wave, zone = this.zone) {
     this.wave = wave;
     this.zone = zone ?? this.zone;
+    this.currents.reset(this.zone.id, wave);
     const p = PROFILES[this.zone.id] ?? PROFILES.dune;
     const hazeColor = new THREE.Color(p.haze);
     const moteColor = new THREE.Color(p.mote);
@@ -173,6 +176,7 @@ export class Atmosphere {
   setDetail({ hazeCount = 26, motesEnabled = true } = {}) {
     this._hazeLimit = clamp(hazeCount | 0, 0, this.haze.length);
     this._motesEnabled = !!motesEnabled;
+    this.currents.mesh.visible = this._motesEnabled;
     for (let i = 0; i < this.haze.length; i++) this.haze[i].visible = i < this._hazeLimit;
     if (this.motes) this.motes.visible = this._motesEnabled;
   }
@@ -204,6 +208,7 @@ export class Atmosphere {
     this._ambientAccumulator += dt;
     if (this._ambientAccumulator < this._ambientInterval) return;
     const ambientDt = this._ambientAccumulator;
+    this.currents.update(ambientDt, scroll, this.time);
     this._ambientAccumulator = 0;
     const p = PROFILES[this.zone?.id] ?? PROFILES.dune;
     for (const s of this.haze) {

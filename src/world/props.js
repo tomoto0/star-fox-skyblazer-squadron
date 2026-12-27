@@ -1,3 +1,4 @@
+import { hardware } from '../refit/hardware.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { rand, pick, clamp, TAU, loadDetailTexture } from '../core/util.js';
@@ -412,18 +413,9 @@ function buildFacilityServiceLayer(referenceSize, zoneId, name) {
     const relayRing = new THREE.Mesh(new THREE.TorusGeometry(s * 0.48, s * 0.055, 5, 14), signal);
     relayRing.rotation.x = Math.PI / 2; relayRing.position.set(0, s * 1.55, 0); g.add(relayRing);
   } else if (name.includes('hangar')) {
-    // Reinforced double-beam gantry crane frame with illuminated bay header & overhead hoist trolley
-    const gantry = new THREE.Mesh(new THREE.BoxGeometry(s * 1.80, s * 0.24, s * 0.26), steel);
-    gantry.position.set(0, s * 1.42, s * 0.72); g.add(gantry);
-    const hoist = new THREE.Mesh(new THREE.BoxGeometry(s * 0.34, s * 0.22, s * 0.32), paint);
-    hoist.position.set(-s * 0.28, s * 1.22, s * 0.72); g.add(hoist);
-    const bayLight = new THREE.Mesh(new THREE.BoxGeometry(s * 1.38, s * 0.08, s * 0.09), strobe);
-    bayLight.position.set(0, s * 1.28, s * 0.84); g.add(bayLight);
-    for (const side of [-1, 1]) {
-      const column = new THREE.Mesh(new THREE.BoxGeometry(s * 0.20, s * 1.42, s * 0.20), paint);
-      column.position.set(side * s * 0.80, s * 0.71, s * 0.72); g.add(column);
-      g.add(strutBetween(new THREE.Vector3(side * s * 0.80, s * 0.95, s * 0.72), new THREE.Vector3(side * s * 0.44, s * 1.42, s * 0.72), s * 0.048, steel, 5));
-    }
+    const crane = hardware('gantry', s * .2);
+    crane.position.z = s * .72;
+    g.add(crane);
   } else if (name.includes('rocket') || name.includes('generator') || name.includes('machine')) {
     // Dual armored exhaust stacks with glowing plasma cooling rings & heat-shield louvers
     for (const zOff of [-s * 0.24, s * 0.24]) {

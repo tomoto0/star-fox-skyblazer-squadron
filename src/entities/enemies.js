@@ -1,3 +1,4 @@
+import { refineEnemy } from '../refit/armor.js';
 import * as THREE from 'three';
 import { buildDrone, buildLancer, buildPod, buildTurret, buildMine, buildRay, buildGunship, buildSeeker, buildSniper, buildStrafer, buildBomber, buildFlak, buildAABattery, buildHovertank, buildLauncher, buildSaucer, buildCarrier, buildSiegeCarrier, buildBreacher, buildValkyrie, buildVanguard, buildKraken, buildSilo, buildWyrm, buildScorpion, SHIP_MODELS } from './shipFactory.js';
 import { rand, pick, clamp, damp, TAU, _v1, _v2, dotTexture } from '../core/util.js';
@@ -171,6 +172,7 @@ export class Enemies {
   spawn(type, opts = {}) {
     const st = STATS[type];
     const mesh = SHIP_MODELS[type] ? SHIP_MODELS[type].clone(true) : BUILDERS[type]();
+    mesh.userData.refined = refineEnemy(mesh);
     mesh.traverse((o) => o.layers.enable(1));
     this.scene.add(mesh);
 
@@ -2699,7 +2701,10 @@ export class Enemies {
       const len = (e.rollBurst > 0 || e.evadeT > 0 ? 1.48 : e.lingering ? 0.76 : 1.18) * (0.88 + Math.sin(t * 46 + e.phase) * 0.16);
       plume.scale.set(1, 1, len);
     }
-    for (const collar of v.engineCollars) collar.rotation.z += dt * (2.2 + e.speed * 0.8 + (flaring ? 2.6 : 0));
+    for (const collar of v.engineCollars) {
+      collar.rotation.z += dt * (2.2 + e.speed * 0.8 + (flaring ? 2.6 : 0));
+      if (collar.children[0]?.name === "Axial compressor") collar.children[0].visible = e.mesh.position.z > -100;
+    }
 
     const critical = clamp((damage - 0.35) / 0.65, 0, 1);
     const attackBand = e.mesh.position.z > -270 && e.mesh.position.z < -30;
