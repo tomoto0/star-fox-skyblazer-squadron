@@ -50,6 +50,7 @@ const ids=[3,6,9,12,14,16];
 assert.deepEqual(Object.keys(specials).map(Number),ids);
 let shots=0,triangles=0;
 for(const [i,wave] of ids.entries()){
+  if(wave>=14) assert(specials[wave].warm>=1.3);
   const zone=['sea','gorge','ember','dune','ember','dune'][i];
   const rock={base:0x18191a,top:0xafaeac};
   for(let section=2;section<18;section++){
@@ -90,6 +91,7 @@ for(const [i,wave] of ids.entries()){
       emitted.push({time:boss.time,type,speed});
     }}};
   const gun=new BossArsenal(boss,wave,null);
+  boss.spawnCd=0;boss.ringCd=0;
   group.traverse(o=>{
     if(!o.isMesh)return;
     const pos=o.geometry.attributes.position;
@@ -105,6 +107,10 @@ for(const [i,wave] of ids.entries()){
   assert.equal(emitted.length,0);
   assert(gun.paths.lines.count>0 && gun.paths.lines.count<=24);
   assert(boss.fireCd>=.46);
+  if(wave>=14){
+    assert(boss.fireCd>=1.3 && boss.spawnCd>=1.9);
+    assert(boss.ringCd>boss.fireCd);
+  }
   const lock=gun.lock.clone();
   game.player.x=85;
   tick(15);

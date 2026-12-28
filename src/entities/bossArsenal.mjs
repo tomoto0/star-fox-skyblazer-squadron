@@ -156,8 +156,10 @@ export class BossArsenal {
     if (this.plan) {
       // Keep a clear beat around a special. Normal weapons resume after
       // it, without banking up a second volley during the warning.
-      boss.fireCd=Math.max(.46,boss.fireCd);
-      if (boss.ringCd!=null) boss.ringCd=Math.max(.92,boss.ringCd);
+      const capital=this.wave>=14;
+      boss.fireCd=Math.max(capital ? 1.32:.46,boss.fireCd);
+      if (capital) boss.spawnCd=Math.max(1.9,boss.spawnCd);
+      if (boss.ringCd!=null) boss.ringCd=Math.max(capital ? 1.72:.92,boss.ringCd);
       const elapsed=-boss.specialCd;
       const previous=this.next;
       for(let i=this.next;i<this.plan.length;i++) {

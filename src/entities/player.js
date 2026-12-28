@@ -235,11 +235,12 @@ export class Player {
 
   get rolling() { return this.rollT > 0; }
 
-  tryRoll(dir) {
+  tryRoll(dir, confined=false) {
     if (this.rollT > 0) return false;
     this.rollT = this.rollDur;
     this.rollDir = dir;
-    this.vx += dir * 115;
+    // A roll in a tunnel should not fling the outside wing through the wall.
+    this.vx += dir * (confined ? 56 : 115);
     audio.roll();
     return true;
   }
@@ -358,8 +359,8 @@ export class Player {
     if (this.y < B.yMin) { this.y = B.yMin; this.vy = Math.max(this.vy, 0); }
 
     /* ---- barrel roll ---- */
-    if (input.justPressed('RollLeft', 'KeyQ')) this.tryRoll(-1);
-    if (input.justPressed('RollRight', 'KeyE')) this.tryRoll(1);
+    const roll=input.justPressed('RollLeft','KeyQ') ? -1 : input.justPressed('RollRight','KeyE') ? 1 : 0;
+    if (roll) this.tryRoll(roll,!!game?.terrain?.courseAt(PLAYER_Z,38));
     if (this.rollT > 0) {
       this.rollT -= dt;
       const k = 1 - Math.max(this.rollT, 0) / this.rollDur;

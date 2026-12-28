@@ -1,5 +1,5 @@
 import { intercepts, wallTime } from './ordnance.mjs';
-import { briefings, radio } from '../core/radio.mjs';
+import { briefings, radio, lessons, lessonHint } from '../core/radio.mjs';
 import { courseName } from '../world/course.mjs';
 import { killReward } from './balance.mjs';
 import { EndingMovie } from '../ui/endingMovie.js';
@@ -622,8 +622,13 @@ export class Game {
     this.hud.banner(`WAVE ${n}`, courseName(n).toUpperCase());
     this.hud.hideBoss();
     this.input.setTouchEnabled(true);
-    const call=briefings[n];
-    this.hud.say(call.who,call.text,call.duration+.20);
+    this.lessonIndex=0;
+    this.chatterAt=0;
+    if (lessons[n]) this._flightLesson();
+    else {
+      const call=briefings[n];
+      this.hud.say(call.who,call.text,call.duration+.20);
+    }
     if (n===FINAL_WAVE) for (const line of ['All clear!', 'Rift closed.', 'We did it!']) {
       audio.prepareSpeech(radio.get(line));
     }
@@ -1170,10 +1175,11 @@ export class Game {
     this.wingmates.reportKill();
   }
 
-  /** Wave-escalating enemy & boss ordnance damage (W1 = 1.0x -> W16 = 2.2x, tiered by weapon class). */
+  /** Late waves add crossfire and homing weapons. Taper single-hit scaling after Wave 6. */
   _enemyDamage(btype = 'orb', radius = 0.9) {
-    const waveMul = 1 + (clamp(this.wave ?? 1, 1, 16) - 1) * 0.08;
-    const bossMul = this.boss?.alive ? 1.15 : 1.0;
+    const progress=clamp(this.wave ?? 1,1,16)-1;
+    const waveMul=1+Math.min(progress,5)*.08+Math.max(0,progress-5)*.04;
+    const bossMul=this.boss?.alive ? 1.05 : 1;
     let base = 7;
     if (btype === 'superwave' || btype === 'rail') base = 15;
     else if (btype === 'heavy' || btype === 'flak' || btype === 'cluster' || btype === 'mortar' || btype === 'wave' || radius > 1.5) base = 12;
@@ -1203,7 +1209,7 @@ export class Game {
     if (src === 'bullet' && !this._rollHinted) {
       this._rollHinted = true;
       this.hud.callout(this.input.touch.enabled ? 'BARREL ROLL!' : 'ROLL • DOUBLE-TAP A/D OR Q/E', '↻', '#8bffb0');
-      this.hud.say('KIT', 'Bowie, barrel roll to deflect their fire!', 3.6);
+      if (!lessons[this.wave]) this.hud.say('KIT', 'Bowie, barrel roll to deflect their fire!', 3.6);
     }
     if (this.hp <= 0) this._loseLife();
   }
@@ -1806,8 +1812,10 @@ export class Game {
         const pan = clamp((e.mesh.position.x - P.x) / 10, -0.82, 0.82);
         this.explodeAt(e.mesh.position, e.tier === 'heavy');
         this.enemies.kill(e, false);
-        const glancing=separation>.72*reach;
-        const ramDmg = Math.round((glancing?8:12) * (1 + (clamp(this.wave ?? 1, 1, 16) - 1) * 0.075));
+        // A wingtip brush shouldn't scale into a direct missile hit.
+        const glancing=airframe && separation>.64*reach;
+        const step=clamp(this.wave ?? 1,1,16)-1;
+        const ramDmg=Math.round(glancing ? 6+step*.30 : 12+step*.76);
         this.damagePlayer(ramDmg, 'ram', { pan });
       }
     }
@@ -1926,9 +1934,28 @@ export class Game {
   }
 
   /* ================= wave flow ================= */
+  _flightLesson() {
+    const plan=lessons[this.wave];
+    const cue=plan?.[this.lessonIndex];
+    if (!cue || this.waveTimer<cue.at) return;
+    this.hud.say(cue.who,cue.text,cue.duration+.25,false,lessonHint(cue.lesson,this.input));
+    const next=plan[++this.lessonIndex];
+    if (next) audio.prepareSpeech(next);
+  }
+
+  allowChatter() {
+    const plan=lessons[this.wave];
+    if (!plan) return true;
+    const next=plan[this.lessonIndex];
+    if (this.waveTimer<this.chatterAt || (next && next.at-this.waveTimer<4.5)) return false;
+    this.chatterAt=this.waveTimer+12;
+    return true;
+  }
+
   _updateWaveScript(dt) {
     if (this.state !== 'playing') return;
     this.waveTimer += dt;
+    this._flightLesson();
     const spec = this.waveSpec;
     while (this.eventIdx < this.events.length && this.events[this.eventIdx].t <= this.waveTimer) {
       const e = this.events[this.eventIdx++];

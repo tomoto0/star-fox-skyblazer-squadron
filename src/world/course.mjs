@@ -11,15 +11,15 @@ const routes = [null,
   ['Cascade Vault', 'vault', [[8,45,35,25],[-18,25,27,20],[-15,20,25,19],[12,47,31,22]]],
   ['Needle Eye', 'arches', [[-31,23,29,21],[12,48,26,19]]],
   ['Lava Steps', 'steps', [[-6,22,43,20],[0,55,35,21],[16,29,34,19],[18,58,30,21]]],
-  ['Kiln Slalom', 'gates', [[-38,32,26,22],[25,51,22,19],[-28,30,24,20]]],
+  ['Kiln Slalom', 'gates', [[-35,32,28,23],[23,50,25,21],[-27,30,26,21]]],
   ['Fang Pass', 'canyon', [[22,46,29,21],[-12,41,23,18],[-23,21,24,19]]],
   ['Wind Cut', 'canyon', [[-16,42,32,23],[22,55,23,21],[0,30,22,19],[-32,22,24,20]]],
   ['Sun Locks', 'lifts', [[0,30,31,19],[-18,55,27,18],[14,28,27,18]]],
   ['Buried Vault', 'vault', [[25,53,32,24],[8,28,26,19],[-16,20,24,18]]],
-  ['Blast Doors', 'sliders', [[-30,48,25,20],[26,26,23,18],[-18,56,22,17]]],
-  ['Obsidian Cut', 'gates', [[-36,54,23,19],[21,26,22,17]]],
-  ['Rift Spiral', 'tube', [[-18,29,31,22],[-25,55,25,18],[8,64,23,18],[28,40,23,17],[4,22,28,19]]],
-  ['Crown Ascent', 'tube', [[18,22,31,22],[-14,42,26,20],[9,64,24,18]]],
+  ['Blast Doors', 'sliders', [[-30,48,28,22],[26,26,27,20],[-18,56,26,20]]],
+  ['Obsidian Cut', 'gates', [[-35,53,26,21],[23,26,24,20]]],
+  ['Rift Spiral', 'tube', [[-19,28,31,23],[-26,51,27,21],[5,65,26,20],[27,42,26,20],[6,23,29,21]]],
+  ['Crown Ascent', 'tube', [[19,24,32,22],[-15,40,27,21],[11,68,25,20]]],
 ];
 
 // Mid-span doglegs in local right/up axes. A sin² envelope meets the
@@ -30,7 +30,7 @@ const doglegs = [null,
   [[-7,5],[3,-6],[8,4]], [[6,-4],[-5,5],[4,-7]], [],
   [[-8,0],[9,-4],[-10,2]], [], [[7,5],[-6,3]],
   [[4,-6],[7,4],[-6,5]], [], [[-5,3],[6,-5]],
-  [], [], [[-4,3],[1,4],[4,-1],[1,-4]], [[-3,4],[5,-4]],
+  [], [], [[-4,2],[-1,4],[4,0],[3,-3]], [[-2,5],[3,-3]],
 ];
 
 const clamp = (a, lo, hi) => Math.max(lo, Math.min(hi, a));
@@ -62,7 +62,7 @@ export function makeCourse(wave, sequence = 0, approach = false) {
   const sections = [];
   const checks = [];
   function addSection(a, b, keyIndex) {
-    const n = Math.ceil((b-a)/4);
+    const n = Math.ceil((b-a)/(wave>=14 ? 2.75 : 4));
     const frames = [];
     for (let k=0;k<=n;k++) {
       const s = mix(a,b,k/n);
@@ -73,7 +73,7 @@ export function makeCourse(wave, sequence = 0, approach = false) {
       const arc=bend ? Math.sin(Math.PI*(u-j))**2 : 0;
       const x=mix(left.x,right.x,t)+(bend?.[0]??0)*invert*arc;
       const y=mix(left.y,right.y,t)+(bend?.[1]??0)*arc;
-      const w=Math.max(20,mix(left.w,right.w,t)-arc*(j%2 ? 1:3));
+      const w=Math.max(20,mix(left.w,right.w,t)-arc*(wave>=14 ? 1.25 : j%2 ? 1:3));
       const h=Math.max(16,mix(left.h,right.h,t)-arc*(j%2 ? 2:.5));
       const flare = !separate ? Math.max(0, 1-Math.min(s-a,b-s)/27) : 0;
       const ripple = Math.sin(.099*s+wave) + .44*Math.sin(.32*s+sequence);
@@ -108,11 +108,11 @@ export function animateCourse(course, time) {
     if (course.wave===6) p.dy=5*Math.sin(time*1.1+p.phase);
     if (course.wave===8) p.dy=6*Math.sin(time*1.28+p.phase);
     if (course.wave===14) {
-      p.dx=7*Math.cos(time*1.35+p.phase);
-      p.dy=6*Math.sin(time*1.35+p.phase);
+      p.dx=7*Math.cos(time*1.14+p.phase);
+      p.dy=6*Math.sin(time*1.14+p.phase);
     }
     if (course.kind==='lifts') p.dy = 9*Math.sin(1.45*time + p.phase);
-    if (course.kind==='sliders') p.dx = 12*Math.sin(1.6*time + p.phase);
+    if (course.kind==='sliders') p.dx = 11*Math.sin(1.37*time + p.phase);
     if (p.group) p.group.position.set(p.dx,p.dy,0);
   }
 }

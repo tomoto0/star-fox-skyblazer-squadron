@@ -1,12 +1,25 @@
 import {strict as assert} from 'node:assert';
 import {readdirSync, readFileSync} from 'node:fs';
-import {radio, COMMS, briefings} from '../../src/core/radio.mjs';
+import {radio, COMMS, briefings, lessons, lessonHint} from '../../src/core/radio.mjs';
 import {makeCourse, courseContact, flightLine, animateCourse} from '../../src/world/course.mjs';
 import {releaseInterceptor,attackOffset} from '../../src/world/intercepts.mjs';
 
 const assets=new URL('../../assets/audio/squad/',import.meta.url);
 const files=new Set(readdirSync(assets).filter(name=>name.endsWith('.mp3')));
-assert.equal(radio.size,99);
+assert.equal(radio.size,114);
+for(const w of [1,2]){
+  const plan=lessons[w];
+  assert.equal(plan[0].at,0);
+  assert.equal(new Set(plan.map(c=>c.who)).size,3);
+  assert(plan.some(c=>c.lesson==='charge'));
+  for(const [i,c] of plan.entries()){
+    assert.equal(radio.get(c.text),c);
+    if(i) assert(c.at>plan[i-1].at+plan[i-1].duration+.25);
+    for(const input of [{},{touch:{enabled:true}},{gamepad:{connected:true}}])
+      assert(lessonHint(c.lesson,input).length>0);
+  }
+}
+assert(lessons[1].some(c=>c.text.includes('magnetic') && c.text.includes('weak spots')));
 for (const [text, cue] of radio) {
   assert.equal(cue.text,text);
   assert.ok(cue.duration>.4 && cue.duration<5);
@@ -72,4 +85,4 @@ for (let wave=1;wave<=16;wave++) {
   }
 }
 assert.equal(tactics.size,16);
-console.log('Checked 99 radio clips, 16 briefings, '+spawns+' intercepts and '+samples+' flight positions.');
+console.log('Checked 114 radio clips, 15 control lessons, 16 briefings, '+spawns+' intercepts and '+samples+' flight positions.');

@@ -2168,7 +2168,7 @@ export class ObsidianMatriarch extends BossBase {
 
     this.fireCd -= dt;
     if (this.fireCd <= 0) {
-      this.fireCd = this.phase === 3 ? 0.68 : 1.18;
+      this.fireCd = this.phase === 3 ? .88 : 1.23;
       if (live.length) {
         for (const t of live.slice(0, this.phase === 3 ? 3 : 2)) {
           t.worldPos(_v2); _v1.set(player.x, player.y, PLAYER_Z).sub(_v2).normalize().multiplyScalar(80);
@@ -2186,7 +2186,7 @@ export class ObsidianMatriarch extends BossBase {
     }
     this.spawnCd -= dt;
     if (this.spawnCd <= 0 && this.phase >= 2 && game?.enemies) {
-      this.spawnCd = this.phase === 3 ? 7.8 : 9.6;
+      this.spawnCd = this.phase === 3 ? 9.1 : 10.4;
       game.enemies.formation('phantom', this.phase === 3 ? 3 : 2, 'sides', { y: 38, z: -295, noScale: true });
       if (this.phase === 3) {
         game.enemies.spawn('valkyrie', { x: rand(-78, 78), y: 164, z: -140, diveY: 24, side: Math.random() < 0.5 ? -1 : 1 });
@@ -2331,10 +2331,15 @@ export class RiftHarbinger extends BossBase {
       exitModes: ['left', 'right', 'top'], game,
       onReenter: () => {
         this.core.worldPos(_v2);
-        this._firePursuitSalvo(proj, game, _v2, player, 2, 0xc262ff);
-        if (this.phase===3) this._fireBossRailBarrage(proj, game, _v2, player, 2, 24);
-        else this._fireMissileFan(proj, game, _v2, player, 3, 'torpedo', 28, 0x62e2ff);
-        this._fireWaveCross(proj, game, _v2, player, 6, 'superwave', this.time, 0xffd26b);
+        // Pair a dodge with a counterattack. Leave the next move
+        // readable instead of releasing all three patterns on re-entry.
+        if (this.phase===3) {
+          this._fireBossRailBarrage(proj, game, _v2, player, 2, 24);
+          this._firePursuitSalvo(proj, game, _v2, player, 2, 0xc262ff);
+        } else {
+          this._fireMissileFan(proj, game, _v2, player, 3, 'torpedo', 28, 0x62e2ff);
+          this._fireWaveCross(proj, game, _v2, player, 6, 'superwave', this.time, 0xffd26b);
+        }
       },
     });
     // Vent heat gives the player a full second of warning before the vortex.
@@ -2367,7 +2372,8 @@ export class RiftHarbinger extends BossBase {
 
     this.fireCd -= dt;
     if (this.fireCd <= 0) {
-      this.fireCd = this.phase === 3 ? 0.60 : 1.12;
+      this.fireCd = this.phase === 3 ? .83 : 1.17;
+      this.ringCd=Math.max(.40,this.ringCd);
       if (live.length) {
         for (const w of live.slice(0, this.phase === 3 ? 3 : 2)) {
           w.worldPos(_v2); _v1.set(player.x, player.y, PLAYER_Z).sub(_v2).normalize().multiplyScalar(78);
@@ -2386,14 +2392,15 @@ export class RiftHarbinger extends BossBase {
     }
     this.ringCd -= dt;
     if (this.ringCd <= 0 && this.phase >= 2) {
-      this.ringCd = this.phase === 3 ? 1.95 : 3.3;
+      this.ringCd = this.phase === 3 ? 2.65 : 3.6;
+      this.fireCd=Math.max(.40,this.fireCd);
       this.core.worldPos(_v2);
       const n = this.phase === 3 ? 14 : 10;
       for (let k = 0; k < n; k++) { const a = (k / n) * TAU + this.time * 0.5; _v1.set(Math.cos(a) * 38, Math.sin(a) * 38, 42); proj.fireEnemy(_v2.clone(), _v1.clone(), 'plasma'); }
     }
     this.spawnCd -= dt;
     if (this.spawnCd <= 0 && this.phase >= 2 && game?.enemies) {
-      this.spawnCd = this.phase === 3 ? 7.2 : 9.2;
+      this.spawnCd = this.phase === 3 ? 8.8 : 10.3;
       game.enemies.formation(this.phase === 3 ? 'harrier' : 'phantom', this.phase === 3 ? 3 : 2, 'vee', { y: 36, z: -295, noScale: true });
       if (this.phase === 3) {
         const s = Math.random() < 0.5 ? -1 : 1;

@@ -117,3 +117,44 @@ for (const [who,id,duration,text] of lines) {
     (group[who]??=[]).push(text);
   }
 }
+
+// The recording is device-independent. Bind its short control label when
+// the transmission starts, so switching to a gamepad preserves the lesson.
+const controls = {
+  move:   ['WASD / ARROWS', 'DRAG STICK', 'LEFT STICK'],
+  fire:   ['HOLD SPACE', 'HOLD FIRE', 'HOLD A / RT'],
+  aim:    ['MAGNETIC LASERS', 'MAGNETIC LASERS', 'MAGNETIC LASERS'],
+  charge: ['HOLD C · RELEASE', 'HOLD LOCK · RELEASE', 'HOLD X / LT · RELEASE'],
+  roll:   ['Q / E · ROLL', 'TAP ROLL', 'LB / RB · ROLL'],
+  brake:  ['HOLD X · BRAKE', 'HOLD BRAKE', 'L3 / R3 · BRAKE'],
+  boost:  ['HOLD SHIFT', 'HOLD BOOST', 'HOLD Y'],
+  pickup: ['FLY INTO PICKUP', 'FLY INTO PICKUP', 'FLY INTO PICKUP'],
+  bomb:   ['B · B AGAIN', 'BOMB · TAP AGAIN', 'B · B AGAIN'],
+};
+
+export function lessonHint(action,input) {
+  return controls[action][input.gamepad?.connected ? 2 : input.touch?.enabled ? 1 : 0];
+}
+
+export const lessons = [null, [], []];
+for (const [wave,at,action,who,id,duration,text] of [
+  [1, 0, 'move', 'NOVA', 'nova-coach-steer', 3.402, "Bowie! Steer left! Follow the blue lights through the arches!"],
+  [1, 4.1, 'fire', 'KIT', 'kit-coach-fire', 2.831, "Hold down fire! Keep those lasers going!"],
+  [1, 7.6, 'move', 'KIT', 'kit-coach-gate', 3.204, "Line up with the arrow! Fly through the middle!"],
+  [1, 11.8, 'aim', 'VEGA', 'vega-coach-magnet', 4.859, "Our lasers are magnetic! Even if your aim's a little off, they'll hit enemy weak spots!"],
+  [1, 20, 'charge', 'NOVA', 'nova-coach-lock', 3.401, "Hold the lock button, sweep across the targets, then release!"],
+  [1, 28, 'roll', 'VEGA', 'vega-coach-roll', 3.07, "Roll into their fire! Send those shots right back!"],
+  [1, 39, 'pickup', 'KIT', 'kit-coach-pickup', 3.31, "Grab the laser upgrade! Give 'em more firepower!"],
+  [2, 0, 'brake', 'NOVA', 'nova-coach-brake', 3.392, "Tunnel ahead! Brake before the turn, then dive!"],
+  [2, 9.2, 'boost', 'VEGA', 'vega-coach-boost', 3.338, "Clear of the turn? Hit the boost and punch through!"],
+  [2, 13.5, 'charge', 'KIT', 'kit-coach-battery', 3.349, "See that turret? Hold to lock on, then let go!"],
+  [2, 22, 'fire', 'VEGA', 'vega-coach-missile', 3.437, "Missiles incoming! Shoot them down with your lasers!"],
+  [2, 30, 'bomb', 'NOVA', 'nova-coach-bomb', 3.495, "Launch a bomb! Hit the button again to blow it midair!"],
+  [2, 41, 'bomb', 'KIT', 'kit-coach-bombers', 3.227, "Wait till they bunch up, then drop a bomb!"],
+  [2, 48, 'move', 'VEGA', 'vega-coach-evade', 3.033, "Break sideways when you see the targeting lines!"],
+  [2, 61, 'fire', 'NOVA', 'nova-coach-vent', 3.772, "Watch for the boss to vent! Hit the glowing weak points!"],
+]) {
+  const cue={who,id,duration,text,lesson:action,at};
+  lessons[wave].push(cue);
+  radio.set(text,cue);
+}

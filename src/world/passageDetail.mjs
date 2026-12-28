@@ -217,6 +217,95 @@ export function geology(course,p,solid,lights,flow,rock) {
   }
 }
 
+// Adapt the rim to each aperture without adding decorative blockers.
+// The outside of each tile stops at the edge used by courseContact.
+// All relief is merged into the same two indexed buffers as the tunnel.
+const glass=new THREE.Color(0x482345), ash=new THREE.Color(0x211932);
+const amberCore=new THREE.Color(0xff813b), pearl=new THREE.Color(0xffe6b0);
+const indigo=new THREE.Color(0x473885), iris=new THREE.Color(0xc58aff);
+const azure=new THREE.Color(0x5cdeff);
+function across(loop,j,t) {
+  const a=loop[j],b=loop[(j+1)%8];
+  return [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]];
+}
+
+export function finalGallery(course,p,body,lights,contour) {
+  const gates=course.wave===14, spiral=course.wave===15;
+  const signal=gates ? amberCore : spiral ? iris : azure;
+  const base=gates ? ash : spiral ? indigo : joint;
+  const facing=gates ? glass : spiral ? alloy : gold;
+  // Faceted lava glass, swept turbine vanes, or brass crown segments.
+  // The sloping front of every tile gets an inlaid, illuminated spine.
+  for (const end of [0,p.n]) {
+    const f=p.frames[end],sign=end===0?1:-1;
+    const foot=contour(f,2,sign*1.7),tip=contour(f,7.86,sign*1.55);
+    for(let j=0;j<8;j++){
+      const count=j%2 ? 3 : j%4===0 ? 11 : 6;
+      for(let k=0;k<count;k++){
+        const rake=spiral?.24:.02;
+        const at=(u,v,d)=>{
+          const a=across(foot,j,(k+u*(1-rake))/count);
+          const b=across(tip,j,(k+rake+u*(1-rake))/count);
+          return [a[0]+(b[0]-a[0])*v,a[1]+(b[1]-a[1])*v,-f.s+sign*d];
+        };
+        const height=gates ? 2.9+1.35*Math.sin(17*k+j)**2 :
+          spiral ? 3.05 : 2.9+1.2*(k%2);
+        const root=[at(.04,0,1.65),at(.96,0,1.65),at(.96,1,1.35),at(.04,1,1.35)];
+        const peak=[at(.43,.08,height),at(.57,.08,height),at(.57,.92,height-.26),at(.43,.92,height-.26)];
+        for(let i=0;i<4;i++){
+          const h=(i+1)%4;
+          body.quad(root[i],root[h],peak[h],peak[i],i===1?facing:base,i===3?.68:1);
+        }
+        lights.quad(...peak,signal,(k+j)%3===0?1.48:.72);
+      }
+    }
+  }
+  // Two interleaved, shallow helical tracks wind around the bevels. The
+  // phase changes continuously along the route, including the return pass.
+  if (spiral) {
+    const edge=(loop,u)=>{
+      const v=((u%8)+8)%8;
+      return across(loop,Math.floor(v),v%1);
+    };
+    for(let i=1;i<=p.n;i++){
+      const a=contour(p.frames[i-1],-1.05), b=contour(p.frames[i],-1.05);
+      const rate=(course.sequence%2?-1:1)*11/p.n;
+      for(const start of [.5,4.5]){
+        const u=start+(i-1)*rate,v=start+i*rate;
+        const strip=(surface,r,col,shade)=>surface.quad(edge(a,u-r),edge(a,u+r),
+          edge(b,v+r),edge(b,v-r),col,shade,1);
+        strip(body,.071,indigo,.86);
+        if(i%6!==0) {
+          const c=contour(p.frames[i-1],-1.16),d=contour(p.frames[i],-1.16);
+          lights.quad(edge(c,u-.022),edge(c,u+.022),edge(d,v+.022),edge(d,v-.022),iris,1.38);
+        }
+      }
+    }
+  } else {
+    // Staggered crystal plates for the moving gate. Paired climbing
+    // chevrons carry the ascent direction along both inner walls.
+    for(let i=1;i<=p.n;i++){
+      const a=p.frames[i-1],b=p.frames[i];
+      for(const side of [-1,1]){
+        const at=(f,v,d)=>[f.x+side*(f.w-d),f.y+v*f.h,-f.s];
+        if (gates) {
+          for(const v of [-.29,.08]){
+            body.quad(at(a,v,1),at(b,v,1),at(b,v+.30,1.31),at(a,v+.30,1.31),i%2?glass:ash,.96,1);
+            const k=.05*Math.sin(i*2.48);
+            lights.quad(at(a,v+.14+k,1.41),at(b,v+.12-k,1.41),at(b,v+.16-k,1.41),at(a,v+.18+k,1.41),signal,1.6);
+          }
+        } else if (i%5===1 || i%5===2) {
+          const lo=i%5===1 ? a:b, hi=i%5===1 ? b:a;
+          for(const v of [-.29,-.06,.17]) {
+            body.quad(at(lo,v,1.13),at(hi,v+.14,1.13),at(hi,v+.24,1.13),at(lo,v+.10,1.13),gold,1,1);
+            lights.quad(at(lo,v+.03,1.19),at(hi,v+.17,1.19),at(hi,v+.21,1.19),at(lo,v+.07,1.19),v<0?signal:pearl,1.35);
+          }
+        }
+      }
+    }
+  }
+}
+
 export function flowMaterial(clock) {
   const mat=new THREE.MeshBasicMaterial({side:THREE.DoubleSide,vertexColors:true,
     transparent:true,opacity:.88,depthWrite:false,toneMapped:false});

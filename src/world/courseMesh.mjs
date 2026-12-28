@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { machineGallery, geology, flowMaterial } from './passageDetail.mjs';
+import { machineGallery, geology, flowMaterial, finalGallery } from './passageDetail.mjs';
 import { bevel } from './course.mjs';
 
 // Build each surface in a single buffer. Only the moving lock assemblies and
@@ -282,6 +282,7 @@ export function buildCourse(course,rock,stoneMaterial,armorTexture=null) {
     else vault(p,body,lights,rock);
     if (p.metal) machineGallery(course,p,body,lights);
     else geology(course,p,body,lights,flow,rock);
+    if (course.wave>=14) finalGallery(course,p,body,lights,contour);
     if (!p.open) plinth(p,body,lights,rock);
     body.attach(p.group,mat,'Passage');
     lights.attach(p.group,glow,'Runway lights');

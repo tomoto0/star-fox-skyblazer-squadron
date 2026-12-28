@@ -193,7 +193,7 @@ class Wingmate {
     if (game.state!=='playing') return '';
     // Never queue stale combat chatter over a rescue or a route hint.
     const urgent=['danger','rescued','retreat','rejoin'].includes(category);
-    if (!urgent && game.hud.radioBusy) return '';
+    if (!urgent && (game.hud.radioBusy || !game.allowChatter())) return '';
     const options = COMMS[category]?.[this.name] ?? [];
     if (!options.length) return '';
     const fresh = options.filter((line) => line !== this.lastComms);

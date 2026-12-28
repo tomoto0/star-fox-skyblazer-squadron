@@ -5,8 +5,8 @@ export const specials = {
    6: { name:'SLUICE LOCK',    cue:'SLIP BETWEEN',   color:0xffba49, warm:1.26, rest:5.3 },
    9: { name:'MAGMA BREATH',   cue:'CROSS THE ARC',  color:0xff572f, warm:1.18, rest:5.1 },
   12: { name:'BATTERY SWEEP',  cue:'CHANGE ALTITUDE',color:0xffab58, warm:1.14, rest:4.9 },
-  14: { name:'ECLIPSE BLOOM',  cue:'DODGE DIAGONALLY',color:0xeb78ff,warm:1.12, rest:4.8 },
-  16: { name:'RIFT COLLAPSE',  cue:'FIND THE GAP',   color:0x63eaff, warm:1.10, rest:4.6 },
+  14: { name:'ECLIPSE BLOOM',  cue:'DODGE DIAGONALLY',color:0xeb78ff,warm:1.38, rest:5.1 },
+  16: { name:'RIFT COLLAPSE',  cue:'FIND THE GAP',   color:0x63eaff, warm:1.34, rest:5.0 },
 };
 
 // A focused beam holds its own against armour even if no laser pickup

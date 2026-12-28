@@ -2297,6 +2297,16 @@ export class Enemies {
         });
       }
 
+      // Escort fighters break off their attack run rather than chasing
+      // the cockpit through a boss's firing lane or ridge fork. Commit to one bank.
+      if ((e.type==='harrier' || e.type==='phantom') &&
+          p.z>-108 && p.z<PLAYER_Z && !e.dying &&
+          (game.boss?.alive || this.terrain?.passChunkAt(p.z,36)?.userData.pass)) {
+        e.exitSide ??= p.x<player.x ? -1 : 1;
+        const bank=clamp((p.z+108)/55,0,1);
+        p.x=clamp(p.x+e.exitSide*bank*dt*84,-205,205);
+        p.y=Math.min(122,p.y+bank*dt*32);
+      }
       this._routeEnemy(e);
 
       // Apply physical hit recoil jolt (squash-pop + roll shudder + brief knockback!)
@@ -2330,7 +2340,7 @@ export class Enemies {
     const p=e.mesh.position;
     const f=this.terrain?.enemyLine(p.z,this._line);
     if (!f) return;
-    const pad=e.radius+2;
+    const pad=e.radius+1;
     // Ships too large to bank in the aperture and ground units stay
     // outside the outer wall. Never lift a tank onto the flight line.
     if (e.ground || e.tier==='heavy' || ['breacher','wyrm','scorpion','kraken'].includes(e.type)) {
@@ -2345,11 +2355,11 @@ export class Enemies {
       // Taking the centre of the next gate should not put the pilot on
       // a collision course with a whole formation. Bank to a consistent
       // shoulder on the last half-second of a pass. Mines hold their line.
-      if (p.z>-76 && e.type!=='mine') {
-        const k=clamp((p.z+76)/40,0,1);
+      if (p.z>-94 && e.type!=='mine') {
+        const k=clamp((p.z+94)/48,0,1);
         e.breakSide ??= e.run?.side ?? (Math.abs(x)>.25?Math.sign(x):e.routeSide);
-        x+=(e.breakSide*.94-x)*k;
-        y+=(-e.breakSide*.39-y)*k;
+        x+=(e.breakSide*.97-x)*k;
+        y+=(e.breakSide*.42-y)*k;
       }
       p.x+=(f.x+dx*x-p.x)*f.weight;
       p.y+=(f.y+dy*y-p.y)*f.weight;
@@ -2370,17 +2380,17 @@ export class Enemies {
     e.mesh.rotation.x=damp(e.mesh.rotation.x,clamp((p.y-y)*.006/Math.max(.001,dt),-.55,.55),7,dt);
     this._updateMarker(e,player,game);
     const target=e.allyTarget?.mesh.visible ? e.allyTarget.mesh : player.mesh;
-    if (p.z>target.position.z-46 || this.terrain.traceCourse(p,target.position,1)) {
-      e.fireCd=Math.max(.38,e.fireCd);
+    if (p.z>target.position.z-74 || this.terrain.traceCourse(p,target.position,1)) {
+      e.fireCd=Math.max(.54,e.fireCd);
       e.telegraphFired=false;
     } else {
       e.fireCd-=dt;
-      if (!e.telegraphFired && e.fireCd<.33) {
+      if (!e.telegraphFired && e.fireCd<.46) {
         e.telegraphFired=true;
         game.particles.weaponTelegraph(p.x,p.y,p.z+3,0xff9942,.95);
       }
       if (e.fireCd<=0) {
-        e.fireCd=1.35-this.difficultyWave*.036;
+        e.fireCd=1.49-this.difficultyWave*.031;
         e.telegraphFired=false;
         this._aimedShot(e,player,proj,this.difficultyWave<4?'orb':'bolt',.86);
       }
@@ -2706,10 +2716,13 @@ export class Enemies {
     const target = w ?? player;
     const targetZ = w ? w.z : PLAYER_Z;
     // Keep a minimum reaction distance on direct burst follow-ups too.
-    if (!w && p.z>PLAYER_Z-28 && p.z<PLAYER_Z+8) return;
+    if (!w && p.z>PLAYER_Z-48 && p.z<PLAYER_Z+8) return;
     const shotType = w && (type === 'orb' || type === 'bolt') && Math.random() < .70 ? 'homing' : type;
     const shot = BULLET[shotType] ?? BULLET.orb;
     const distance = Math.hypot(target.x - p.x, target.y - p.y, targetZ - p.z);
+    // A fast follow-up must leave time for steering or a roll, even
+    // when the shooter and player are closing on opposite headings.
+    if (!w && distance < (shot.speed+16)*.40) return;
     const lead = leadTime(distance, shot.speed, this.difficultyWave, leadMul);
     _v1.set(target.x + (target.vx ?? 0) * lead, target.y + (target.vy ?? 0) * lead,
       targetZ + (w?.vz ?? 0) * lead).sub(p);

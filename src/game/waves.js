@@ -16,7 +16,6 @@ export const WAVES = [null,
   {
     zone: ZONES.sea, length: 62, boss: null,
     events: [
-      ev(0.5, 'say', 'REX', 'Bowie, bandits over the Azure Sea. Clean them up!', 3.2),
       ev(4.8, 'form', 'drone', 5, 'vee', { y: 24, x: -24 }),                    // early crossfire follow-up
       ev(7.0, 'rings', 3, -12, 10, 12, 2),
       ev(10.0, 'form', 'drone', 5, 'sideSweep', { y: 24 }),                     // high-speed lateral cut-in!
@@ -26,7 +25,6 @@ export const WAVES = [null,
       ev(28.0, 'rings', 4, 16, 9, -9, 2.5),
       ev(32.0, 'form', 'drone', 6, 'sidePincer', { y: 22, x: 10 }),            // left/right lateral pincer!
       ev(39.0, 'pick', 'laser', 0, 15),                                        // Twin Laser payoff
-      ev(40.0, 'say', 'JUNO', 'Twin lasers online. Cut a path through them!', 3.0),
       ev(44.0, 'form', 'ray', 4, 'rearPincer', { y: 26 }),                     // twin-wing rear cross-overtake!
       ev(47.0, 'form', 'breacher', 1, 'popup', { noScale: true }),             // sudden hydro-leviathan breach!
       ev(50.0, 'form', 'mine', 4, 'line', { y: 15, noScale: true }),           // readable mine gate
@@ -37,7 +35,6 @@ export const WAVES = [null,
   {
     zone: ZONES.sea, length: 70, boss: null,
     events: [
-      ev(0.5, 'say', 'REX', 'Coastal AA batteries ahead. Keep moving!', 3.0),
       ev(8.0, 'form', 'turret', 3, 'sides', { y: 2, noScale: true }),          // target priority
       ev(12.0, 'form', 'aabattery', 1, 'line', { y: 0, x: -108, noScale: true }), // first fixed AA lock, clear side placement
       ev(14.0, 'form', 'pod', 1, 'line', { y: 24, noScale: true }),
@@ -261,8 +258,8 @@ export const WAVES = [null,
     zone: ZONES.ember, length: 16, boss: 'ObsidianMatriarch', bossAt: 15,
     events: [
       ev(0.5, 'say', 'THORNE', 'That carrier is running the whole resurgence. Gut its weapon rails!', 3.5),
-      ev(4.2, 'form', 'wyrm', 2, 'popup', { noScale: true }),                  // sudden twin magma wyrms before Obsidian Matriarch!
-      ev(6.0, 'form', 'harrier', 2, 'vee', { y: 40, noScale: true }),
+      ev(5.4, 'form', 'wyrm', 2, 'popup', { noScale: true }),                  // sudden twin magma wyrms before Obsidian Matriarch!
+      ev(8.3, 'form', 'harrier', 2, 'vee', { y: 40, noScale: true }),
       ev(9.0, 'rings', 3, 0, 15, 0, 4),
       ev(12.0, 'alert', '⚠ OBSIDIAN MATRIARCH INBOUND'),
     ],
@@ -280,14 +277,14 @@ export const WAVES = [null,
       ev(28.0, 'form', 'dreadwing', 1, 'line', { y: 78, x: -12, noScale: true }),
       ev(32.5, 'form', 'silo', 2, 'popup', { noScale: true }),                 // twin subterranean rift silos!
       ev(35.0, 'pick', 'laser', 0, 18),
-      ev(40.0, 'form', 'relaydrone', 5, 'helixSurround', { y: 36, noScale: true }),
-      ev(46.0, 'taskforce', 'pincer', { x: 0, y: 62 }),                             // high/low encirclement before the capital screen
+      ev(37.0, 'form', 'relaydrone', 4, 'helixSurround', { y: 36, noScale: true }),
+      ev(44.5, 'taskforce', 'pincer', { x: 0, y: 62 }),                             // high/low encirclement before the capital screen
       ev(48.0, 'form', 'frigate', 1, 'line', { y: 2, x: -92, noScale: true }),
       ev(52.0, 'form', 'wyrm', 2, 'popup', { noScale: true }),                 // twin corkscrew wyrms!
       ev(55.0, 'form', 'phantom', 4, 'skyDive', { y: 44, noScale: true }),
       ev(59.0, 'taskforce', 'siege', { x: 0, y: 80, escorts: 5, hpMul: 1.12 }),      // Rift command ship + staggered escort wave
-      ev(62.0, 'form', 'harrier', 5, 'sidePincer', { y: 40, noScale: true }),
-      ev(66.5, 'form', 'kraken', 2, 'popup', { noScale: true }),               // sudden rift-breach krakens!
+      ev(64.5, 'form', 'harrier', 4, 'sidePincer', { y: 40, noScale: true }),
+      ev(68.5, 'form', 'kraken', 2, 'popup', { noScale: true }),               // sudden rift-breach krakens!
       ev(69.0, 'pick', 'bomb', 8, 17),
       ev(73.0, 'form', 'dreadwing', 1, 'line', { y: 82, x: 22, noScale: true }),
       ev(79.0, 'form', 'fighter', 6, 'rear', { y: 32, noScale: true }),        // final wave rear blitz!
@@ -299,8 +296,8 @@ export const WAVES = [null,
     events: [
       ev(0.5, 'say', 'JUNO', 'The rift core is live! Take out the pylons, then hit the singularity!', 3.8),
       ev(4.0, 'form', 'scorpion', 2, 'popup', { noScale: true }),              // sudden sand-scorpions before Rift Harbinger!
-      ev(5.5, 'form', 'harrier', 3, 'vee', { y: 42, noScale: true }),
-      ev(7.2, 'form', 'wyrm', 2, 'popup', { noScale: true }),                  // sudden drill-wyrms before final boss!
+      ev(6.4, 'form', 'harrier', 3, 'vee', { y: 42, noScale: true }),
+      ev(8.8, 'form', 'wyrm', 2, 'popup', { noScale: true }),                  // sudden drill-wyrms before final boss!
       ev(9.0, 'rings', 4, 0, 16, 0, 4),
       ev(12.5, 'alert', '⚠ RIFT HARBINGER BREACHING'),
       ev(13.0, 'say', 'BOWIE', 'No more running. We close it here!', 3.2),

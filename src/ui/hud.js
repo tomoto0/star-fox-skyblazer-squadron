@@ -45,7 +45,7 @@ export class Hud {
       wingStatus: $('wing-status'),
       rivalMark: $('rival-marker'), rivalMarkSvg: $('rival-marker')?.querySelector('svg'),
       threatLayer: $('threat-indicators'),
-      dlg: $('dialogue'), dlgImg: $('dlg-img'), dlgName: $('dlg-name'), dlgText: $('dlg-text'),
+      dlg: $('dialogue'), dlgImg: $('dlg-img'), dlgName: $('dlg-name'), dlgControl: $('dlg-control'), dlgText: $('dlg-text'),
       retNear: $('reticle-near'), retFar: $('reticle-far'), lockLayer: $('lock-markers'),
       killPopups: $('kill-popups'),
       chargeRing: $('charge-ring'), chargeArc: $('charge-arc'),
@@ -426,13 +426,17 @@ export class Hud {
 
   /* ---- dialogue ---- */
   get radioBusy() { return !!this._dlgActive || this._dlgQueue.length>0; }
-  say(who, text, dur = 3.4, urgent = false) {
+  say(who, text, dur = 3.4, urgent = false, hint = '') {
     const cue=radio.get(text)?.who===who ? radio.get(text) : null;
     audio.prepareSpeech(cue);
-    const line={who,text,cue,elapsed:0,dur:cue ? Math.max(dur,cue.duration+.10) : dur};
+    const line={who,text,cue,hint,urgent,elapsed:0,dur:cue ? Math.max(dur,cue.duration+.10) : dur};
     if (urgent) {
-      this._dlgQueue=this._dlgQueue.filter(q=>!q.cue || q.who!==who);
+      this._dlgQueue=this._dlgQueue.filter(q=>q.hint || !q.cue || q.who!==who);
       this._dlgQueue.unshift(line);
+    } else if (hint) {
+      // Keep a rescue and any previously scheduled instructions in order.
+      const i=this._dlgQueue.findIndex(q=>!q.urgent && !q.hint);
+      this._dlgQueue.splice(i<0 ? this._dlgQueue.length : i,0,line);
     } else this._dlgQueue.push(line);
   }
   clearDialogue() {
@@ -527,6 +531,8 @@ export class Hud {
       this._dlgChar = 0; this._dlgTimer = 0;
       if (this._dlgActive.cue) audio.speak(this._dlgActive);
       this.el.dlg.dataset.pilot = this._dlgActive.who;
+      this.el.dlgControl.textContent=this._dlgActive.hint;
+      this.el.dlgControl.classList.toggle('hidden',!this._dlgActive.hint);
       this.el.dlgImg.alt = this._dlgActive.who;
       this.el.dlgImg.src = PORTRAITS[this._dlgActive.who] ?? PORTRAITS.REX;
       this.el.dlgName.textContent = this._dlgActive.who.charAt(0) + this._dlgActive.who.slice(1).toLowerCase();

@@ -16,9 +16,9 @@ const runs = [null,
   ['scout',       4, 103, 36, 'rise',         1,  .64, 2.72],
   ['drone',       4, 105, 32, 'dive',        -1,  .42, 2.20],
   ['harrier',     5, 151, 42, 'cross',       -1, -.35, 3.15],
-  ['phantom',     3,  97, 42, 'cross',        1,  .62, 2.51],
-  ['harrier',     5, 112, 45, 'corkscrew',    1,  .65, 3.48],
-  ['phantom',     3,  70, 41, 'corkscrew',   -1,  .56, 2.82],
+  ['phantom',     3, 125, 57, 'cross',        1,  .62, 2.51],
+  ['harrier',     5, 138, 55, 'corkscrew',    1,  .65, 3.48],
+  ['phantom',     3, 108, 54, 'corkscrew',   -1,  .56, 2.82],
 ];
 
 export function interceptPlan(wave,sequence=0) {

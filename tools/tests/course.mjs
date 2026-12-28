@@ -23,6 +23,18 @@ for (let wave=1; wave<=16; wave++) {
   }
   const root = buildCourse(course,rock,new MeshBasicMaterial({vertexColors:true}));
   assert.equal(root.children.length,course.sections.length);
+  if(wave>=14){
+    for(const section of course.sections){
+      // Narrower mesh sampling on the final approach. Trim, warning
+      // lights and collision profiles still share a single transform.
+      assert((section.b-section.a)/section.n<=2.75);
+      assert.equal(section.group.children.length,2+course.checks.filter(k=>k.section===section).length);
+      for(const name of ['Passage','Runway lights']){
+        const mesh=section.group.getObjectByName(name);
+        assert(mesh && mesh.geometry.attributes.normal.array.every(Number.isFinite));
+      }
+    }
+  }
   if (!course.metal) for (const p of course.sections) {
     assert.ok(p.peaks.length);
     const peak=p.peaks[0];
@@ -53,6 +65,21 @@ for (let wave=1; wave<=16; wave++) {
         assert.ok(courseContact(course,s,x,floor-2,0,contact));
         if (!p.open) assert.ok(courseContact(course,s,x,y+h+2,0,contact));
         assert.ok(!courseContact(course,s,x,rim+6,0,contact));
+      }
+    }
+  }
+  // At cruise speed, follow the line perceived 250 ms ago while
+  // looking 250 ms ahead. Include lateral drift of the moving locks.
+  if (wave>=13) {
+    const delay=.25, cruise=46, turn=makeCourse(wave,0,boss);
+    for(let i=0;i<4;i++){
+      for(let s=turn.first;s<turn.last;s+=2){
+        const now=2*i+(s-turn.first)/cruise;
+        animateCourse(turn,now-delay);
+        const target=flightLine(turn,s,{}); // lookahead cancels the distance travelled
+        animateCourse(turn,now);
+        for (const tip of [-10,0,10])
+          assert.ok(!courseContact(turn,s,target.x+tip,target.y,2.3,contact),turn.name+' late wing strike');
       }
     }
   }

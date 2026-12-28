@@ -44,13 +44,25 @@ export function crossPass(pass, before, after, x0, y0, x1, y1) {
 export function carvePass(pass, rock, shouldersOnly = false) {
   const {zoneId, side, center, profile, height, index} = pass;
   const style = relief[zoneId];
+  const obsidian=pass.wave===14, rift=pass.wave===15, crownRock=pass.wave===16;
+  const late=obsidian || rift || crownRock;
   const p = [], colors = [], uv = [], indices = [], volumes = [];
   const base = new THREE.Color(rock.base), top = new THREE.Color(rock.top);
   const crown = new THREE.Color(style.crown), vein = new THREE.Color(style.strata);
+  // Each final approach continues into the side walls of its arena.
+  // Bands and veins follow the same bent rock as the collision slices.
+  if (obsidian) {
+    base.setHex(0x190f30); top.setHex(0x654058);
+    crown.setHex(0x321c48); vein.setHex(0xff501c);
+  } else if (rift) {
+    base.setHex(0x563443); top.setHex(0xce7558); vein.setHex(0xfcc29b);
+  } else if (crownRock) {
+    base.setHex(0x75402f); top.setHex(0xe79c58); crown.setHex(0xffe1a6);
+  }
   const c = new THREE.Color();
   const falls = [], coast = [];
   function pinnacle(cx, cz, radius, h, seed, core = false) {
-    const slices = core ? 42 : 26, levels = core ? 32 : 19;
+    const slices = core ? 42 : late ? 34 : 26, levels = core ? 32 : late ? 28 : 19;
     const first = p.length/3;
     const radii = [];
     const bend = Math.sin(seed) * .19 * radius;
@@ -72,6 +84,9 @@ export function carvePass(pass, rock, shouldersOnly = false) {
       } else {
         edge -= .06*Math.sin(t*2.8+seed)*Math.sin(Math.PI*t);
       }
+      if (obsidian) edge+=.08*Math.sin(t*13+seed)*Math.sin(Math.PI*t);
+      if (rift) edge+=.055*Math.sin(t*28+seed)*Math.sin(Math.PI*t);
+      if (crownRock) edge+=.065*Math.exp(-(((t-.57)/.045)**2));
       const r = radius * cap * (edge + .022*shelf);
       const cy = -6+(h+6)*v;
       let sum = 0;
@@ -79,7 +94,9 @@ export function carvePass(pass, rock, shouldersOnly = false) {
         const a = (i%slices)*tau/slices;
         const cut = Math.sin(style.flute*a + seed + .6*t)*.08 + .047*Math.sin(3*a - t*5 + seed);
         const striation = Math.sin(tau*t*strata + Math.sin(a*3 + seed)*1.36 + seed);
-        const rr = r*(1 + cut + .018*striation + .027*Math.sin(a*9+v*11+seed));
+        const fluting=obsidian ? .06*Math.cos(a*11+seed) :
+          rift ? .048*Math.cos(a*5+v*9+seed) : crownRock ? .052*Math.cos(8*a+seed) : 0;
+        const rr = r*(1 + cut + fluting + .018*striation + .027*Math.sin(a*9+v*11+seed));
         const x = rr*Math.cos(a), z = rr*Math.sin(a);
         sum += rr;
         const y = cy + Math.sin(a*2 + seed)*Math.sin(Math.PI*v)*Math.min(2.8,h*.045);
@@ -89,6 +106,11 @@ export function carvePass(pass, rock, shouldersOnly = false) {
           .multiplyScalar((.8+.30*t+.84*cut+.09*striation)*(.88+.12*Math.cos(a+seed)));
         const sediment = Math.pow(Math.max(0,striation),6);
         c.lerp(vein, sediment*(zoneId === 'ember' ? .25 : .12));
+        if (obsidian) {
+          const fissure=Math.max(0,Math.cos(a*9+seed+Math.sin(v*11+a)*.51));
+          c.lerp(vein,Math.pow(fissure,18)*(.98-.55*v));
+        }
+        if (crownRock && v>.51 && v<.57) c.lerp(crown,.65);
         if (v>.85) c.lerp(crown, (v-.85)*5.8);
         if (zoneId==='sea' && y<4) c.lerp(vein,.48);
         colors.push(c.r,c.g,c.b);
@@ -107,7 +129,7 @@ export function carvePass(pass, rock, shouldersOnly = false) {
     const end = first+levels*(slices+1);
     for (let i=1;i<slices-1;i++) indices.push(end,end+i+1,end+i,first,first+i,first+i+1);
     // Average at mid-height prevents an oversized footprint at the summit.
-    const sections = core ? 7 : 4;
+    const sections = core || late ? 7 : 4;
     for (let j=0; j<sections; j++) {
       const t = (j+.5)/sections, hy = (h+6)/(2*sections);
       volumes.push({ x:cx+bend*t, y:-6+t*(h+6), z:cz,
@@ -129,7 +151,14 @@ export function carvePass(pass, rock, shouldersOnly = false) {
       const r = (shouldersOnly ? 38 : 24) + 7*delta;
       const shoulder = (pass.arena ? 185 : shouldersOnly ? 118 : 76) + 51*u*u + 12*(1+Math.sin(4*u + s + seed));
       const hh = (54+height*.6+27*delta+28*Math.cos(u*5+s))*(1-.26*Math.abs(u));
-      pinnacle(center+s*(shoulder+r), wallZ, r, hh, seed+i*2.33+s);
+      const rise=obsidian ? 1.32 : crownRock ? 1.10+.22*Math.cos(u*6) : 1;
+      pinnacle(center+s*(shoulder+r), wallZ, r, hh*rise, seed+i*2.33+s);
+      if (late && shouldersOnly && i%4===0) {
+        // A second, taller line of organ pipes, fins or sandstone spires.
+        const back=obsidian ? 1.82 : crownRock ? 1.61 : 1.35;
+        for (let j=0;j<3;j++) pinnacle(center+s*(shoulder+r+60+j*9),wallZ+(j-1)*23,
+          r*(.42+j*.075),hh*back*(1+.23*Math.cos(j*2.75+seed)),seed+i+j+s);
+      }
       if (!shouldersOnly && i%2===0) pinnacle(center+s*(shoulder+82),wallZ,48,hh*1.24,seed+i);
     }
   }
