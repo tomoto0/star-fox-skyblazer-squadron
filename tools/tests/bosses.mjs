@@ -46,12 +46,12 @@ for(let turn=0;turn<4;turn++){
   }
 }
 
-const ids=[3,6,9,12,14,16,18,21];
+const ids=[3,6,9,12,14,16,18,21,26];
 assert.deepEqual(Object.keys(specials).map(Number),ids);
 let shots=0,triangles=0;
 for(const [i,wave] of ids.entries()){
   if(wave>=14) assert(specials[wave].warm>=1.3);
-  const zone=['sea','gorge','ember','dune','ember','dune','ice','ice'][i];
+  const zone=['sea','gorge','ember','dune','ember','dune','ice','ice','syzygy'][i];
   const rock={base:0x18191a,top:0xafaeac};
   for(let section=2;section<18;section++){
     const rim=passPlan(zone,wave,section,0);
@@ -131,4 +131,4 @@ for(const [i,wave] of ids.entries()){
   gun.destroy();
   assert(!scene.children.includes(gun.fx));
 }
-console.log('Checked eight batteries ('+triangles+' triangles), '+shots+' attack samples, warning, retreat, weak points, arena and projectile sweeps.');
+console.log('Checked nine batteries ('+triangles+' triangles), '+shots+' attack samples, warning, retreat, weak points, arena and projectile sweeps.');

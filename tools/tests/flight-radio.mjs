@@ -254,4 +254,4 @@ for(const wave of [17,18,19,20,21]){
   g.waveTimer+=5;f.hit('crash');f.update();
   assert.equal(heard[0].event,'scraping');
 }
-console.log('Radio across all 21 waves, boss tips, corrections, probability and stale warnings verified.');
+console.log('Radio across all 26 waves, boss tips, corrections, probability and stale warnings verified.');

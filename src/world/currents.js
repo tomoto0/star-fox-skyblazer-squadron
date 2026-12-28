@@ -24,8 +24,8 @@ export class Currents {
   update(dt, speed, time) {
     if (!this.mesh.visible) return;
     this.travel += dt * speed;
-    const birds = this.zone === 'sea' || this.zone === 'gorge';
-    const hot = this.zone === 'ember';
+    const birds = this.zone === 'sea' || this.zone === 'gorge' || this.zone === 'jade';
+    const hot = this.zone === 'ember' || this.zone === 'rift';
     for (let i=0;i<36;i++) {
       const group = Math.floor(i/9), n = i%9, side = group%2 ? -1 : 1;
       const phase = time*(hot ? 1.1 : 0.43) + 2.3*group + n*0.24;

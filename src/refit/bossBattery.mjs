@@ -51,7 +51,7 @@ function assembly(gradientMap, tint) {
 const navy=0x172738, steel=0x668ba1, silver=0xb4d5da, bronze=0xb56832;
 const mounts={
   3:[28,1,6],6:[33,37,10],9:[4.2,2.9,1],12:[42,4,18],14:[37,1,7],16:[0,10,7],
-  18:[25,2,-.5],21:[48,0,2],
+  18:[25,2,-.5],21:[48,0,2],26:[49,0,1.6],
 };
 
 export function buildBattery(wave,gradientMap,tint) {
@@ -123,6 +123,19 @@ export function buildBattery(wave,gradientMap,tint) {
     rim(0,0,5,2.34,.4,bronze);
     hub(0,0,5.3,1.37,.42,null);
     port.set(0,0,11.5);
+  } else if(wave===26) {
+    hub(0,0,0,6.8,9,navy);
+    rim(0,0,4,6.5,.78,bronze);
+    rim(0,0,4.9,4.8,.54,null);
+    for(let i=0;i<8;i++) {
+      const a=i*Math.PI/4,x=Math.cos(a),y=Math.sin(a);
+      blade(4*x,4*y,1,13,3.6,2,a+.32,i%2?steel:silver);
+      blade(4*x,4*y,2.33,12,1,1.6,a+.32,null);
+      box(4*x,4*y,6,2.5,1.42,6,steel,a);
+      box(4*x,4*y,9.12,1.95,.91,.39,null,a);
+    }
+    hub(0,0,6,2.38,6,bronze);hub(0,0,9.42,1.93,.86,null);
+    port.set(0,0,10.1);
   } else if(wave===21) {
     hub(0,0,0,7.4,11,navy);
     rim(0,0,5.1,7.25,.98,bronze);
@@ -168,6 +181,7 @@ export function buildBattery(wave,gradientMap,tint) {
       if(wave===12)g.position.z=z+wind*2.3-recoil*3.5;
       if(wave===14)g.rotation.z=s*(.27*Math.sin(t*2.3)+wind*.46-.38*recoil);
       if(wave===18){g.rotation.z=s*(.35+wind*.95);g.position.z=z+2*wind-3*recoil;}
+      if(wave===26){g.rotation.z=s*(wind*2.46+.3*t);g.position.z=z+4*wind-5*recoil;}
       if(wave===21){g.rotation.z=s*(.68*t+wind*wind*3);g.position.z=z+3*wind-3*recoil;}
       if(wave===16)g.rotation.z=t*.18+wind*.28+recoil*.04;
     }

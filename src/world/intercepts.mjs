@@ -24,6 +24,11 @@ const runs = [null,
   ['skate',       4, 134, 52, 'corkscrew',   -1,  .53, 2.80],
   ['weaver',      3, 125, 61, 'braid',       -1,  .48, 2.15],
   ['skate',       3, 108, 56, 'rise',         1,  .59, 2.50],
+  ['kestrel',     3, 129, 51, 'ripple',       1,  .51, 2.12],
+  ['scarab',      3, 131, 60, 'peel',        -1,  .55, 2.25],
+  ['kestrel',     3, 147, 57, 'rise',         1,  .54, 2.54],
+  ['nautilus',    3, 126, 57, 'corkscrew',  -1,  .43, 2.37],
+  ['nautilus',    3, 104, 52, 'ripple',       1,  .51, 2.35],
 ];
 
 export function interceptPlan(wave,sequence=0) {
@@ -46,6 +51,7 @@ export function attackOffset(run,age,z,out) {
   const t=age*plan.rate+rank*.63;
   let x=side*.74, y=plan.pitch;
   switch(plan.motion) {
+    case 'ripple': x*=Math.sin(t)*.85; y*=Math.cos(t*1.6); break;
     case 'braid': x*=Math.cos(t); y*=side*Math.sin(2*t); break;
     case 'peel': x*=Math.min(1,age*.64); y*=Math.cos(t); break;
     case 'cross': x*=Math.cos(t); y*=side*Math.sin(t); break;

@@ -3,6 +3,11 @@ import * as THREE from 'three';
 import { rand, TAU, clamp } from '../core/util.js';
 
 const PROFILES = {
+  jade:   { haze:0x9aecc8,mote:0xd4ff92,flare:0xffffbd,opacity:.2,drift:.75,low:15,high:115 },
+  mesa:   { haze:0xf58f6b,mote:0xffbb82,flare:0xfbc86f,opacity:.23,drift:.82,low:17,high:123 },
+  rift:   { haze:0x792436,mote:0xff8531,flare:0xff4b23,opacity:.26,drift:1.3,low:11,high:95 },
+  belt:   { haze:0x372b8e,mote:0xb4dffa,flare:0x85beff,opacity:.052,drift:.64,low:-50,high:139 },
+  syzygy: { haze:0xbc2758,mote:0xaa98ff,flare:0xffb659,opacity:.055,drift:.74,low:-40,high:127 },
   ice:   { haze: 0x8fbce9, mote: 0xc8faff, flare: 0x70f7ff, opacity: .15, drift: .65, low: 18, high: 98 },
   sea:   { haze: 0xb9e6ff, mote: 0x8ee7ff, flare: 0xffd89a, opacity: 0.17, drift: 0.58, low: 10, high: 86 },
   gorge: { haze: 0xd7f4ff, mote: 0xb7edff, flare: 0xffffff, opacity: 0.22, drift: 0.46, low: 18, high: 126 },
@@ -155,7 +160,7 @@ export class Atmosphere {
     this.motesGeo.attributes.size.needsUpdate = true;
     this.motesMat.uniforms.uOpacity.value = this.zone.id === 'ember' ? 0.72 : this.zone.id === 'dune' ? 0.45 : 0.34;
 
-    const riftActive = wave >= 15;
+    const riftActive = wave >= 15 && wave <= 21;
     for (let i = 0; i < this.rift.length; i++) {
       const s = this.rift[i];
       const a = (i / this.rift.length) * TAU + stage * 0.55;

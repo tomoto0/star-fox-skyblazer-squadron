@@ -10,11 +10,11 @@ import {Input} from '../../src/core/input.js';
 import {lessonHint} from '../../src/core/radio.mjs';
 
 test('the polar sector follows the citadel and ends at the Corona Engine',()=>{
-  assert.equal(FINAL_WAVE,21);
+  assert.equal(FINAL_WAVE,26);
   assert.equal(WAVES[16].boss,'RiftHarbinger');
   assert.equal(WAVES[18].boss,'Nightjar');
-  assert.equal(WAVES[FINAL_WAVE].boss,'CoronaEngine');
-  assert.equal(WAVES.filter(w=>w?.boss).length,8);
+  assert.equal(WAVES[21].boss,'CoronaEngine');
+  assert.equal(WAVES.filter(w=>w?.boss).length,9);
   for (let w=17;w<=21;w++) {
     const spec=WAVES[w];
     assert.equal(spec.zone,ZONES.ice);

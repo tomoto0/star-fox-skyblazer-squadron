@@ -1,4 +1,5 @@
 import { radio, RADIO_GAP } from '../core/radio.mjs';
+import { hazardDirection } from '../world/hazardPath.mjs';
 import { audio } from '../core/audio.js';
 import { clamp } from '../core/util.js';
 
@@ -126,8 +127,26 @@ export class Hud {
     this.el.hud.classList.toggle('is-braking', speedFactor < 0.78);
   }
 
-  setCourse(course,player) {
+  setCourse(course,player,warning=null) {
     const el=this.el;
+    if(warning) {
+      const a=warning.event;
+      if(this._course!==a){
+        this._course=a;
+        el.courseName.textContent=a.shape.label;
+        el.course.classList.remove('hidden');
+        el.course.classList.add('hazard');
+        el.hud.classList.add('in-course');
+      }
+      const arrow=hazardDirection(a,player.x,player.y);
+      const clear=arrow==='◎', hint=clear?'CLEAR':a.shape.hint;
+      if(el.courseArrow.textContent!==arrow)el.courseArrow.textContent=arrow;
+      if(el.courseCount.textContent!==hint)el.courseCount.textContent=hint;
+      el.course.classList.toggle('on-line',clear);
+      el.course.style.setProperty('--approach',clamp(1-warning.ahead/153,0,1).toFixed(3));
+      return;
+    }
+    if(this._course?.shape)el.course.classList.remove('hazard');
     if (!course || course.done) {
       if (this._course) {
         el.course.classList.add('hidden');

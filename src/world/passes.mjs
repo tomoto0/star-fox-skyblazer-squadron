@@ -4,6 +4,11 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 const tau = 2*Math.PI;
 const GOLD = 0xffae37, CYAN = 0x58edff;
 const relief = {
+  jade:   { top: 69, taper:.46, steps:8, flute:5, crown:0x90d053,strata:0x36bf97 },
+  mesa:   { top: 82, taper:.69, steps:9, flute:6, crown:0xffb775,strata:0xdb7551 },
+  rift:   { top: 72, taper:.55, steps:4, flute:8, crown:0x82353b,strata:0xff5421 },
+  belt:   { top: 61, taper:.4, steps:5, flute:7, crown:0x7796bd,strata:0x6defff },
+  syzygy: { top: 62, taper:.5, steps:7, flute:5, crown:0xffaa83,strata:0xb063fa },
   ice:   { top: 68, taper: .45, steps: 6, flute: 7, crown: 0xdaffff, strata: 0x57ecff },
   sea:   { top: 42, taper: .62, steps: 4, flute: 5, crown: 0x719d6c, strata: 0x90dace },
   gorge: { top: 77, taper: .38, steps: 7, flute: 4, crown: 0x77b452, strata: 0xd98e5d },

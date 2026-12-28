@@ -49,11 +49,11 @@ for (const [,who,text] of game.matchAll(/\.say\('(VEGA|NOVA|KIT)', '([^']+)'/g))
 
 const tactics=new Set();
 let spawns=0,samples=0;
-for (let wave=1;wave<=21;wave++) {
-  const source=({19:15,21:16})[wave]??wave;
+for (let wave=1;wave<=26;wave++) {
+  const source=({19:15,21:16,22:1,23:4,24:7,25:20,26:16})[wave]??wave;
   assert.ok(briefings[wave].id.endsWith('-wave'+source));
   assert.equal(radio.get(briefings[wave].text),briefings[wave]);
-  const boss=[3,6,9,12,14,16,18,21].includes(wave);
+  const boss=[3,6,9,12,14,16,18,21,26].includes(wave);
   for (const sequence of (boss?[0]:[0,1,2])) {
     for (const [fps,speed] of [[20,94.3],[30,46],[60,23]]) {
       const c=makeCourse(wave,sequence,boss), plan=c.intercept;
@@ -90,5 +90,5 @@ for (let wave=1;wave<=21;wave++) {
     }
   }
 }
-assert.equal(tactics.size,21);
-console.log('Checked '+radio.size+' radio clips, 15 control lessons, 21 briefings, '+spawns+' intercepts and '+samples+' flight positions.');
+assert.equal(tactics.size,26);
+console.log('Checked '+radio.size+' radio clips, 15 control lessons, 26 briefings, '+spawns+' intercepts and '+samples+' flight positions.');

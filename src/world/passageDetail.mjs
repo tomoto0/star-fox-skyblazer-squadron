@@ -9,7 +9,8 @@ const lichen=new THREE.Color(0x649344), moss=new THREE.Color(0x254d32);
 const wet=new THREE.Color(0x2c6371), lava=new THREE.Color(0xff510b);
 const TAU=Math.PI*2;
 const accent=[0,0x40dfff,0x48fff6,0x65e6ff,0x78ffe0,0x92ffb2,0x63ffdc,
-  0xff6320,0xff9f40,0xff5135,0xffdc85,0xffd363,0xffab41,0xff5350,0xe06aff,0xbf88ff,0x65ddff];
+  0xff6320,0xff9f40,0xff5135,0xffdc85,0xffd363,0xffab41,0xff5350,0xe06aff,0xbf88ff,0x65ddff,
+  0x55ecff,0x74f4ff,0x7c9bff,0x5dffdf,0xffce6b,0x71eaff,0xffc062,0xff732b,0x6bbdff,0xfd85ca];
 
 // Tubes that follow the sloping shell. A separate outside collar every
 // six frames catches different light as the pilot flies past.
@@ -148,8 +149,8 @@ export function geology(course,p,solid,lights,flow,rock) {
   p.peaks=[];
   p.lowestPeak=Infinity;
   const wave=course.wave, glow=new THREE.Color(accent[wave]);
-  const basalt=wave===7 || wave===9;
-  const river=wave===4 || wave===5, sea=wave<=3;
+  const basalt=wave===7 || wave===9 || wave===24;
+  const river=wave===4 || wave===5 || wave===22, sea=wave<=3;
   const crown=river||wave===6?lichen:new THREE.Color(rock.rim);
   const shade=new THREE.Color(rock.base), highlight=new THREE.Color(rock.top);
   const tint=new THREE.Color();

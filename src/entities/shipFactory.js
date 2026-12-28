@@ -1,3 +1,4 @@
+import { combatPlates } from '../refit/frontierFleet.mjs';
 import { buildThrusterPlume } from '../refit/plume.js';
 import { fitting } from '../refit/fittings.js';
 import { vane } from '../refit/nozzle.js';
@@ -450,10 +451,11 @@ function addCombatFrame(wrap, type, def) {
   const gunMat = toonMat(0x161f2e, { flat: true });
   const trimLit = toonMat(dark, { emissive: accent, emissiveIntensity: 1.15, flat: true });
   const scale = isHeavy ? 1.0 : 0.80;
+  frame.add(combatPlates(type,role,accent,s));
 
   // Forward targeting ring + armored optical rangefinder brackets (glows brightly right before firing).
   const ring = new THREE.Mesh(
-    new THREE.TorusGeometry(s * 0.135 * scale, s * 0.015 * scale, 10, 40),
+    new THREE.TorusGeometry(s * 0.135 * scale, s * 0.015 * scale, 10, 56),
     toonMat(dark, { emissive: accent, emissiveIntensity: 0.95, flat: true })
   );
   ring.name = 'combatSensorRing';
@@ -479,7 +481,7 @@ function addCombatFrame(wrap, type, def) {
   // Recessed illuminated predator canopy dome + armored spine rib + ventral keel stabilizer!
   if (!isHeavy) {
     const canopy = new THREE.Mesh(
-      new THREE.SphereGeometry(s * 0.072 * scale, 10, 7, 0, Math.PI * 2, 0, Math.PI * 0.54),
+      new THREE.SphereGeometry(s * 0.072 * scale, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.54),
       toonMat(0x101c2e, { emissive: accent, emissiveIntensity: 1.35, flat: true })
     );
     canopy.scale.set(1.0, 0.72, 2.05);
@@ -511,7 +513,7 @@ function addCombatFrame(wrap, type, def) {
     rack.position.set(side * s * 0.32 * scale, -s * 0.075 * scale, -s * 0.02);
     frame.add(rack);
     const warhead = new THREE.Mesh(
-      new THREE.ConeGeometry(s * 0.018 * scale, s * 0.075 * scale, 6),
+      new THREE.ConeGeometry(s * 0.018 * scale, s * 0.075 * scale, 16),
       toonMat(0x3a1820, { emissive: 0xff5a3c, emissiveIntensity: 1.55, flat: true })
     );
     warhead.rotation.x = -Math.PI / 2;
@@ -532,7 +534,7 @@ function addCombatFrame(wrap, type, def) {
     frame.add(barrel);
 
     const coil = new THREE.Mesh(
-      new THREE.TorusGeometry(s * 0.026 * scale, s * 0.007 * scale, 5, 10),
+      new THREE.TorusGeometry(s * 0.026 * scale, s * 0.007 * scale, 7, 24),
       trimLit
     );
     coil.position.set(x * s, -s * 0.055 * scale, -s * 0.39);
@@ -579,7 +581,7 @@ function addCombatFrame(wrap, type, def) {
   } else if (isTech) {
     // 2. Tech / Phase craft: counter-rotating dual holographic gyroscope rings & phase emitter pylons!
     const gyroA = new THREE.Mesh(
-      new THREE.TorusGeometry(s * 0.36, s * 0.013, 6, 22),
+      new THREE.TorusGeometry(s * 0.36, s * 0.013, 8, 48),
       toonMat(0x162236, { emissive: accent, emissiveIntensity: 1.25, flat: true })
     );
     gyroA.name = 'combatGyroA';
@@ -587,7 +589,7 @@ function addCombatFrame(wrap, type, def) {
     frame.add(gyroA);
 
     const gyroB = new THREE.Mesh(
-      new THREE.TorusGeometry(s * 0.29, s * 0.010, 5, 18),
+      new THREE.TorusGeometry(s * 0.29, s * 0.010, 8, 40),
       toonMat(0x1e2c44, { emissive: 0x8ef2ff, emissiveIntensity: 1.05, flat: true })
     );
     gyroB.name = 'combatGyroB';
@@ -624,7 +626,7 @@ function addCombatFrame(wrap, type, def) {
   for (let i = 0; i < engineCount; i++) {
     const x = engineCount === 2 ? (i ? 0.165 : -0.165) * s : (-0.27 + i * 0.18) * s;
     const shroud = new THREE.Mesh(
-      new THREE.CylinderGeometry(s * 0.056 * scale, s * 0.072 * scale, s * 0.14 * scale, 8),
+      new THREE.CylinderGeometry(s * 0.056 * scale, s * 0.072 * scale, s * 0.14 * scale, 16),
       armorMat
     );
     shroud.rotation.x = Math.PI / 2;
@@ -640,7 +642,7 @@ function addCombatFrame(wrap, type, def) {
     }
 
     const collar = new THREE.Mesh(
-      new THREE.TorusGeometry(s * 0.058 * scale, s * 0.013 * scale, 5, 10),
+      new THREE.TorusGeometry(s * 0.058 * scale, s * 0.013 * scale, 7, 24),
       toonMat(0x283448, { emissive: accent, emissiveIntensity: 0.92, flat: true })
     );
     collar.name = 'combatEngineCollar';
@@ -695,7 +697,7 @@ function addCombatFrame(wrap, type, def) {
     const radar = new THREE.Group();
     radar.name = 'combatRadar';
     radar.position.set(0, s * 0.275, -s * 0.08);
-    const mast = new THREE.Mesh(new THREE.CylinderGeometry(s * 0.012, s * 0.018, s * 0.07, 6), armorMat);
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(s * 0.012, s * 0.018, s * 0.07, 16), armorMat);
     radar.add(mast);
     const dish = new THREE.Mesh(new THREE.BoxGeometry(s * 0.14, s * 0.028, s * 0.022), hazardMat);
     dish.position.y = s * 0.04;
@@ -706,17 +708,17 @@ function addCombatFrame(wrap, type, def) {
     frame.add(radar);
 
     for (const side of [-1, 1]) {
-      const turBase = new THREE.Mesh(new THREE.CylinderGeometry(s * 0.044, s * 0.058, s * 0.045, 8), hazardMat);
+      const turBase = new THREE.Mesh(new THREE.CylinderGeometry(s * 0.044, s * 0.058, s * 0.045, 16), hazardMat);
       turBase.position.set(side * s * 0.18, s * 0.15, -s * 0.16);
       frame.add(turBase);
-      const turGun = new THREE.Mesh(new THREE.CylinderGeometry(s * 0.012, s * 0.016, s * 0.15, 6), gunMat);
+      const turGun = new THREE.Mesh(new THREE.CylinderGeometry(s * 0.012, s * 0.016, s * 0.15, 16), gunMat);
       turGun.rotation.x = Math.PI / 2;
       turGun.position.set(side * s * 0.18, s * 0.168, -s * 0.24);
       frame.add(turGun);
     }
 
     const reactor = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(s * 0.082, 1),
+      new THREE.IcosahedronGeometry(s * 0.082, 2),
       toonMat(0x182337, { emissive: accent, emissiveIntensity: 1.45, flat: true })
     );
     reactor.name = 'combatReactorCore';
@@ -724,7 +726,7 @@ function addCombatFrame(wrap, type, def) {
     frame.add(reactor);
 
     const reactorHalo = new THREE.Mesh(
-      new THREE.TorusGeometry(s * 0.13, s * 0.015, 10, 40),
+      new THREE.TorusGeometry(s * 0.13, s * 0.015, 10, 56),
       toonMat(0x25334c, { emissive: accent, emissiveIntensity: 0.85, flat: true })
     );
     reactorHalo.name = 'combatReactorHalo';
@@ -755,14 +757,14 @@ function addGroundCombatFrame(wrap, type, def) {
 
   // Reinforced hazard armored base collar ring (skipped for floating wooden/pirate hulls)
   if (!isNaval) {
-    const collar = new THREE.Mesh(new THREE.CylinderGeometry(s * 0.28, s * 0.33, s * 0.08, 8), hazardMat);
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(s * 0.28, s * 0.33, s * 0.08, 16), hazardMat);
     collar.position.y = s * 0.05;
     frame.add(collar);
   }
 
   // Spinning optical targeting acquisition ring + glowing fire-control eye
   const sensorY = isNaval ? s * 0.36 : s * 0.46;
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(s * 0.14, s * 0.015, 6, 16), litMat);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(s * 0.14, s * 0.015, 8, 34), litMat);
   ring.name = 'combatSensorRing';
   ring.position.set(0, sensorY, -s * 0.26);
   frame.add(ring);
@@ -771,7 +773,7 @@ function addGroundCombatFrame(wrap, type, def) {
   const radar = new THREE.Group();
   radar.name = 'combatRadar';
   radar.position.set(0, isNaval ? s * 0.54 : s * 0.62, s * 0.06);
-  const mast = new THREE.Mesh(new THREE.CylinderGeometry(s * 0.016, s * 0.024, s * 0.14, 6), darkMat);
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(s * 0.016, s * 0.024, s * 0.14, 16), darkMat);
   radar.add(mast);
   const bar = new THREE.Mesh(new THREE.BoxGeometry(s * 0.22, s * 0.032, s * 0.026), hazardMat);
   bar.position.y = s * 0.06;

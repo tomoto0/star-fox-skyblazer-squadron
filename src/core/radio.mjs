@@ -168,7 +168,7 @@ for (const [wave,at,action,who,id,duration,text] of [
   radio.set(text,cue);
 }
 
-export const waveCalls = Array.from({length:22},()=>({}));
+export const waveCalls = Array.from({length:27},()=>({}));
 export const reactions = {};
 for (const [wave,event,who,duration,text] of flightLines) {
   const prefix=wave ? String(wave).padStart(2,'0')+'-' : '';
@@ -183,6 +183,7 @@ for (const [wave,event,who,duration,text] of flightLines) {
 // retain their audio ID, duration and original speaker.
 briefings[19]=briefings[15];
 briefings[21]=briefings[16];
+for(const [wave,source] of [[22,1],[23,4],[24,7],[26,16]]) briefings[wave]=briefings[source];
 for (const [wave,calls] of [
   [17,{clean:4,sniper:8,pincer:7,skytalon:7}],
   [18,{warn:14,open:3,finish:12}],
@@ -236,3 +237,12 @@ for (const [key,who,duration,text] of polar) {
     feedback[key]=cue;
   }
 }
+
+for (const [wave,calls] of [
+  [22,{clean:4,skytalon:7}], [23,{clean:15,pincer:7}],
+  [24,{pincer:7,clean:11}], [25,{clean:15}],
+  [26,{boss:3,armor:3,warn:14,open:3,last:14,finish:14}],
+]) {
+  for(const [event,from] of Object.entries(calls)) waveCalls[wave][event]=waveCalls[from][event];
+}
+briefings[25]=briefings[20];

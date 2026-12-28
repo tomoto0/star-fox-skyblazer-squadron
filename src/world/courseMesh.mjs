@@ -175,7 +175,7 @@ function vault(p,solid,lights,rock) {
 }
 
 // Open slot canyon with sediment shelves, a cut floor and a scalloped rim.
-function canyon(p,solid,lights,rock) {
+function canyon(p,solid,lights,rock,frontier) {
   const base=new THREE.Color(rock.base), top=new THREE.Color(rock.top);
   const crown=new THREE.Color(rock.moss ?? rock.rim),color=new THREE.Color();
   const steps=32;
@@ -208,7 +208,22 @@ function canyon(p,solid,lights,rock) {
         color.copy(base).lerp(top,.14+.79*v);
         if (j>=steps-2) color.lerp(crown,.38);
         if (!i || i===p.n) {
-          solid.quad(edge(f,side,j),edge(f,side,j+1),back(f,j+1),back(f,j),color,.9+.22*Math.cos(34*v));
+          if (frontier) {
+            // Lipped sediment and splitting basalt across the canyon face.
+            // Keep the inner and outer edges on the collision boundary.
+            const pointAt=(k,u)=>{
+              const pt=point(edge(f,side,k),back(f,k),u);
+              const lip=Math.sin(u*Math.PI);
+              pt[1]+=lip*(1.44*Math.sin(k*.32+side)+1.53*Math.cos(8*u+k*.25));
+              pt[2]+=(i?-1:1)*lip*(1.07+.4*Math.cos(k*.94)+.45*Math.sin(u*27+side));
+              return pt;
+            };
+            for(let q=0;q<10;q++){
+              const u=q/10,w=(q+1)/10;
+              const shade=.86+.21*Math.cos(34*v)+.17*Math.sin(q*4.2+side)-.2*(j%6===1);
+              solid.quad(pointAt(j,u),pointAt(j+1,u),pointAt(j+1,w),pointAt(j,w),color,shade);
+            }
+          } else solid.quad(edge(f,side,j),edge(f,side,j+1),back(f,j+1),back(f,j),color,.9+.22*Math.cos(34*v));
         }
         if (!i) continue;
         solid.quad(edge(prev,side,j),edge(prev,side,j+1),edge(f,side,j+1),edge(f,side,j),
@@ -225,8 +240,40 @@ function canyon(p,solid,lights,rock) {
   }
 }
 
-// Ground the elevated sections in a central pier. Lift rods slide below
-// grade throughout their stroke. The visible width matches courseContact.
+// Free-floating airlocks have no ground support. Recessed solar cells,
+// heat baffles and paired nav lights fit inside each rim's collision shell.
+function orbitalFrame(p,body,lights,eclipse) {
+  const lamp=new THREE.Color(eclipse?0xff6a4d:0x94ceff);
+  const face=new THREE.Color(eclipse?0x593450:0x33459b);
+  for(let i=0;i<=p.n;i++){
+    const f=p.frames[i], last=p.frames[i-1];
+    if(!i||i===p.n) {
+      const sign=i?-1:1;
+      const a=contour(f,2.28,1.62*sign), b=contour(f,5.64,1.62*sign);
+      const c=contour(f,2.73,1.91*sign), d=contour(f,5.05,1.91*sign);
+      const edge=(loop,j,t)=>point(loop[j],loop[(j+1)%8],t);
+      for(let j=0;j<8;j++){
+        const count=j%2?3:9;
+        for(let k=0;k<count;k++){
+          const l=(k+.04)/count,r=(k+.96)/count;
+          const tile=(s,u,v,color)=>s.quad(edge(u,j,l),edge(u,j,r),edge(v,j,r),edge(v,j,l),color);
+          tile(body,a,b,steel);
+          tile(k===(count>>1)?lights:body,c,d,k===(count>>1)?lamp:face);
+        }
+      }
+    }
+    if(i)for(const j of [0,2,4,6]){
+      const a=contour(last,last.edge+.12),b=contour(f,f.edge+.12);
+      for(const t of [.12,.21,.70,.79]){
+        const edge=(l,r)=>point(l[j],l[j+1],t+r);
+        const lit=(i+j)%4===1;
+        (lit?lights:body).quad(edge(a,0),edge(b,0),edge(b,.07),edge(a,.07),lit?lamp:brass);
+      }
+    }
+  }
+}
+
+// Ground supported sections on a central pier as wide as courseContact's foot.
 function plinth(p,body,lights,rock) {
   const color=p.metal ? panel : new THREE.Color(rock.base);
   const post=(f,x,y)=>[f.x+x*f.w,y,-f.s];
@@ -278,14 +325,15 @@ export function buildCourse(course,rock,stoneMaterial,armorTexture=null) {
     p.group=new THREE.Group();
     p.group.position.set(p.dx,p.dy,0);
     root.add(p.group);
-    if (p.open) canyon(p,body,lights,rock);
+    if (p.open) canyon(p,body,lights,rock,course.wave>=22);
     else if (p.metal) conduit(p,body,lights);
     else vault(p,body,lights,rock);
     if (p.metal) machineGallery(course,p,body,lights);
     else geology(course,p,body,lights,flow,rock);
-    if (course.wave>=17) polarGallery(course,p,body,lights,contour);
-    else if (course.wave>=14) finalGallery(course,p,body,lights,contour);
-    if (!p.open) plinth(p,body,lights,rock);
+    if (course.wave>=17 && course.wave<=21) polarGallery(course,p,body,lights,contour);
+    else if (course.wave>=14 && course.wave<=16) finalGallery(course,p,body,lights,contour);
+    if (course.wave>=25) orbitalFrame(p,body,lights,course.wave===26);
+    else if (!p.open) plinth(p,body,lights,rock);
     body.attach(p.group,mat,'Passage');
     lights.attach(p.group,glow,'Runway lights');
   }

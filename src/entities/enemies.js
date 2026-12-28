@@ -1,6 +1,8 @@
 import { releaseInterceptor, attackOffset } from '../world/intercepts.mjs';
 import { enemyReloadRate, leadTime } from '../game/balance.mjs';
+import { clearRailWindow } from '../world/hazardPath.mjs';
 import { BULLET } from './projectiles.js';
+import { kestrel, scarab, nautilus } from '../refit/frontierFleet.mjs';
 import { buildSkate, buildWeaver } from '../refit/polarFleet.mjs';
 import { refineEnemy } from '../refit/armor.js';
 import * as THREE from 'three';
@@ -21,6 +23,9 @@ HP_BAR_GEO.userData.shared = true;
  * destruction `tier` ('small' | 'medium' | 'heavy') driving explosion scale,
  * dying spin-outs, debris burst, and hitstop punch! */
 const STATS = {
+  kestrel:     { hp: 10, r:8.4, score:255, tier:'medium', linger:2.15 },
+  scarab:      { hp: 17, r:8.8, score:325, tier:'medium', linger:2.6 },
+  nautilus:    { hp: 14, r:8.9, score:350, tier:'medium', linger:2.45 },
   skate:       { hp: 10, r: 8.2, score: 220, tier: 'medium', linger: 2.1 },
   weaver:      { hp: 18, r: 9.1, score: 300, tier: 'medium', linger: 3.0 },
   drone:       { hp: 3,  r: 7.2,  score: 15,   tier: 'small',  linger: 2.0 },
@@ -66,6 +71,7 @@ const STATS = {
 };
 
 const BUILDERS = {
+  kestrel, scarab, nautilus,
   skate: buildSkate, weaver: buildWeaver,
   drone: buildDrone, lancer: buildLancer, pod: buildPod, turret: buildTurret, mine: buildMine, ray: buildRay,
   gunship: buildGunship, seeker: buildSeeker, sniper: buildSniper,
@@ -81,11 +87,11 @@ const BUILDERS = {
 };
 
 const HEAVY_TYPES = new Set(['skyraider', 'carrier', 'gunship', 'bomber', 'dreadwing', 'frigate', 'gunboat', 'mech', 'quadtank', 'trilobite', 'siegecarrier', 'aabattery']);
-const ELITE_TYPES = new Set(['skate', 'weaver', 'seeker', 'sniper', 'strafer', 'fighter', 'skytalon', 'harrier', 'phantom', 'saucer', 'scout', 'relaydrone', 'breacher', 'valkyrie', 'vanguard', 'kraken', 'wyrm', 'scorpion']);
+const ELITE_TYPES = new Set(['kestrel', 'scarab', 'nautilus', 'skate', 'weaver', 'seeker', 'sniper', 'strafer', 'fighter', 'skytalon', 'harrier', 'phantom', 'saucer', 'scout', 'relaydrone', 'breacher', 'valkyrie', 'vanguard', 'kraken', 'wyrm', 'scorpion']);
 const SMALL_REGULAR_TYPES = new Set(['drone', 'lancer', 'ray', 'relaydrone', 'scout', 'pod']);
 const ENTRY_MODES = new Set(['rear', 'rearPincer', 'sideSweep', 'sidePincer', 'skyDive', 'helixSurround']);
 const ALLY_TARGET_CAPABLE = new Set([
-  'skate', 'weaver',
+  'kestrel', 'scarab', 'nautilus', 'skate', 'weaver',
   'drone', 'relaydrone', 'lancer', 'ray', 'turret', 'seeker', 'sniper', 'strafer',
   'flak', 'aabattery', 'saucer', 'carrier', 'skyraider', 'scout', 'fighter', 'skytalon', 'harrier',
   'phantom', 'trilobite', 'cannon', 'shorecannon', 'siegecarrier',
@@ -614,7 +620,7 @@ export class Enemies {
     // Avoid releasing an overdue ambush, an elite wave and the next
     // scheduled formation simultaneously at the mouth of a narrow pass.
     const next=game.events?.[game.eventIdx];
-    const busy=!!corridor || this.queue.length>1 || this.list.length>=7 ||
+    const busy=game.hazards?.imminent || !!corridor || this.queue.length>1 || this.list.length>=7 ||
       (next && (next.kind==='form'||next.kind==='taskforce') && next.t-game.waveTimer<1.35);
     if (corridor) {
       this.eliteTimer=Math.max(this.eliteTimer??0,1.2);
@@ -628,7 +634,10 @@ export class Enemies {
       this.eliteTimer = Math.max(3.4, rand(8.6, 12.8) - Math.max(0, w - 2) * 0.36);
       const overWater = game.zone?.id === 'sea';
       const roll = Math.random();
-      if (overWater && roll < 0.40) {
+      if (game.zone?.frontier) {
+        this.eliteTimer=rand(4.4,6.2);
+        this.spawn(pick(w>=24?['nautilus','scarab','phantom']:['kestrel','scarab','harrier']),{x:rand(-80,80),y:rand(20,70)});
+      } else if (overWater && roll < 0.40) {
         const pool = ['shorecannon'];
         if (w >= 4) pool.push('gunboat');
         if (w >= 7) pool.push('gunboat', 'frigate');
@@ -697,7 +706,11 @@ export class Enemies {
       }
 
       this._updateCombatVisual(e, dt, game);
-      e.mesh.userData.articulate?.(e.age,clamp(1-e.fireCd/.60,0,1));
+      if(e.mesh.userData.hardpoints || e.type==='nautilus'){
+        const opening=(e.run||p.z> -270) && p.z< -92 ? clamp(1-e.fireCd/.74,0,1) : 0;
+        e.lens=damp(e.lens??0,opening,14,dt);
+        e.mesh.userData.articulate(e.age,e.lens);
+      } else e.mesh.userData.articulate?.(e.age,clamp(1-e.fireCd/.60,0,1));
       this._assignAllyTarget(e, player, wingmates, dt);
 
       // ---- Curved 3D multi-vector entry trajectory (rear overtake, lateral cut-in, sky dive, spiral surround) ----
@@ -834,6 +847,31 @@ export class Enemies {
       }
 
       switch (e.type) {
+        case 'kestrel':
+        case 'scarab':
+        case 'nautilus': {
+          const bird=e.type==='kestrel', beetle=e.type==='scarab';
+          const prevX=p.x, prevY=p.y;
+          // Bank into an oblique stoop, brace on the horizontal axis or
+          // inscribe a full orbit. The articulated hardware winds up first.
+          const t=e.phase+e.age*(bird?2.17:beetle?1.48:1.86);
+          const charge=clamp(1-e.fireCd/.58,0,1);
+          const speed=bird?6.1:beetle?3.7-3.35*charge:4.4;
+          const x=bird?44*Math.sin(t):beetle?33*Math.tanh(Math.sin(t)*3):31*Math.cos(t);
+          const y=bird?22*Math.cos(1.37*t)-charge*9:beetle?9*Math.sin(t*.66):24*Math.sin(t);
+          p.x=damp(p.x,clamp(e.x0+x,-127,127),speed,dt);
+          p.y=damp(p.y,clamp(e.y0+y,12,95),speed,dt);
+          const bank=clamp((prevX-p.x)*.011/Math.max(dt,.001),-.97,.97);
+          e.mesh.rotation.z=damp(e.mesh.rotation.z,bank,8,dt);
+          e.mesh.rotation.x=clamp((prevY-p.y)*.006/Math.max(dt,.001),-.49,.49);
+          if (!bird) e.mesh.rotation.y=clamp((player.x-p.x)*.0035,-.39,.39);
+          e.fireCd-=reloadDt;
+          if (e.fireCd<=0 && p.z>-224 && p.z<-106) {
+            e.fireCd=bird?1.93:beetle?2.68:2.43;
+            this._frontierBurst(e,player,proj,game);
+          }
+          break;
+        }
         case 'skate':
         case 'weaver': {
           const skate=e.type==='skate', t=e.age*(skate?1.85:1.33)+e.phase;
@@ -2335,7 +2373,7 @@ export class Enemies {
 
       // Escort fighters break off their attack run rather than chasing
       // the cockpit through a boss's firing lane or ridge fork. Commit to one bank.
-      if ((e.type==='harrier' || e.type==='phantom' || e.type==='skate') &&
+      if ((e.type==='harrier' || e.type==='phantom' || e.type==='skate' || e.type==='kestrel') &&
           p.z>-108 && p.z<PLAYER_Z && !e.dying &&
           (game.boss?.alive || this.terrain?.passChunkAt(p.z,36)?.userData.pass)) {
         e.exitSide ??= p.x<player.x ? -1 : 1;
@@ -2403,6 +2441,39 @@ export class Enemies {
     this.terrain.avoidCourse(p,p.z,Math.min(e.radius,9),false,e.ground);
   }
 
+  _frontierBurst(e,player,proj,game) {
+    const bird=e.type==='kestrel', beetle=e.type==='scarab';
+    const first=e.attackIdx++%2 ? -1 : 1;
+    // Track the two moving hardpoints, including their hinge transform.
+    // The second shot never survives the aircraft or cuts through a turn.
+    const shoot=(side,follow)=>{
+      if (!e.alive || e.dying || e.mesh.position.z>-92) return;
+      const origin=new THREE.Vector3();
+      if (bird||beetle) {
+        const wing=e.mesh.userData.hardpoints[side>0?1:0];
+        origin.set(beetle?4.26:3,beetle?.18:.6,beetle?6:1.65);
+        wing.localToWorld(origin);
+      } else e.mesh.localToWorld(origin.set(0,0,5.54));
+      const target=this._targetPosition(e,player,new THREE.Vector3());
+      if (origin.z>target.z-63 || this.terrain?.traceCourse(origin,target,1)) return;
+      if(!beetle && !bird && follow && !this._railWindow(game,origin,target))return;
+      const {x,y,z}=origin, tint=bird?0x4effc4:beetle?0xff8b32:0xb584ff;
+      game.particles.muzzle(x,y,z,1.3,tint);
+      game.particles.boostRing(x,y,z,tint,.83);
+      if (bird) {
+        this._aimedShot(e,player,proj,follow?'plasma':'bolt',follow?1.16:.74,origin);
+      } else if (beetle) {
+        for (let j=-1;j<=1;j++){
+          const dir=new THREE.Vector3(target.x+j*18,target.y+side*(j*13+(follow?5:-5)),target.z).sub(origin);
+          proj.fireEnemy(origin,dir,follow?'wave':'plasma',follow?123:112);
+        }
+      } else if (!follow) this._fireHelixPair(e,target,proj,origin,target.z);
+      else this._aimedShot(e,player,proj,'rail',.93,origin);
+    };
+    shoot(first,false);
+    this._scheduleShot(bird?.22:beetle?.42:.48,()=>shoot(-first,true));
+  }
+
   _flyIntercept(e,dt,scroll,player,proj,game) {
     const p=e.mesh.position, x=p.x, y=p.y;
     // The pilot has room to brake, aim and return fire. No unannounced
@@ -2428,7 +2499,10 @@ export class Enemies {
       if (e.fireCd<=0) {
         e.fireCd=1.49-this.difficultyWave*.031;
         e.telegraphFired=false;
-        this._aimedShot(e,player,proj,this.difficultyWave<4?'orb':'bolt',.86);
+        if (e.type==='kestrel'||e.type==='scarab'||e.type==='nautilus') {
+          e.fireCd=1.96;
+          this._frontierBurst(e,player,proj,game);
+        } else this._aimedShot(e,player,proj,this.difficultyWave<4?'orb':'bolt',.86);
       }
     }
     if (e.flash>0 && (e.flash-=dt)<=0) this._setFlash(e,false);
@@ -2449,6 +2523,14 @@ export class Enemies {
     this.ambushTimer = Math.max(2.7, rand(7.6, 10.2) - (Math.min(16,w) - 1) * 0.34);
 
     const zid = game.zone?.id ?? 'sea';
+    if (game.zone?.frontier) {
+      // No subterranean ambushes in orbit. Leave space to read a fault
+      // line or falling rock before another enemy commits to a dive.
+      this.ambushTimer=rand(5.3,7.7);
+      if (!game.hazards?.imminent) this.formation(pick(['kestrel',w>=24?'nautilus':'scarab']),2,
+        pick(['sideSweep','skyDive','rearPincer']),{y:45,noScale:true});
+      return;
+    }
     const overWater = zid === 'sea' || zid === 'gorge';
     const pool = ['surfacePop', 'breach', 'dive', 'flank', 'ambushMissiles', 'rearSquad', 'sideSquad'];
     if (overWater) pool.push('surfacePop');
@@ -2781,9 +2863,9 @@ export class Enemies {
   }
 
   /** Counter-twisting 3D DNA double-helix `spiral` beam pair! */
-  _fireHelixPair(e, player, proj, origin = null) {
+  _fireHelixPair(e, player, proj, origin = null, targetZ = PLAYER_Z) {
     const p = origin ?? e.mesh.position;
-    const dir = new THREE.Vector3(player.x - p.x, player.y - p.y, PLAYER_Z - p.z);
+    const dir = new THREE.Vector3(player.x - p.x, player.y - p.y, targetZ - p.z);
     proj.fireEnemy(p.clone(), dir.clone(), 'spiral', null, null, { helixPhase: 0 });
     proj.fireEnemy(p.clone(), dir.clone(), 'spiral', null, null, { helixPhase: Math.PI });
   }
@@ -2816,18 +2898,26 @@ export class Enemies {
     }
   }
 
+  _railWindow(game,from,to) {
+    const field=game.hazards;
+    return clearRailWindow(field?.slots??[],to.z-from.z,Math.hypot(to.x-from.x,to.y-from.y),
+      field?.scroll??0,BULLET.rail.speed);
+  }
+
   /** Bright cyan charge telegraph glint followed 0.34s later by a hypersonic `rail` lance! */
   _fireRailShot(e, player, proj, game, origin = null) {
     const p = origin ? origin.clone() : e.mesh.position.clone();
+    if(p.z>PLAYER_Z-52)return;
     game?.particles?.weaponTelegraph?.(p.x, p.y, p.z + 2, 0x62ecff, 1.55);
     game?.particles?.ring?.(p.x, p.y, p.z + 2, { color: 0x62ecff, from: 1.5, radius: 13, dur: 0.34, opacity: 0.65 });
     const lockX = player.x, lockY = player.y;
     this._scheduleShot(0.34, () => {
       if (!e.alive || e.dying) return;
       const src = origin ? origin.clone() : e.mesh.position.clone();
+      const aim=new THREE.Vector3(lockX+(player.x-lockX)*.35,lockY+(player.y-lockY)*.35,PLAYER_Z);
+      if(!this._railWindow(game,src,aim) || this.terrain?.traceCourse(src,aim,1))return;
       game?.particles?.flash?.(src.x, src.y, src.z + 2, 1.0, 0xb8f8ff);
-      _v1.set(lockX + (player.x - lockX) * 0.35, lockY + (player.y - lockY) * 0.35, PLAYER_Z).sub(src);
-      proj.fireEnemy(src, _v1.clone(), 'rail');
+      proj.fireEnemy(src,aim.sub(src),'rail');
     });
   }
 

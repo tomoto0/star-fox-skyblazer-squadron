@@ -1,3 +1,4 @@
+import { zenithArk } from '../refit/frontierFleet.mjs';
 import { nightjar, coronaEngine } from '../refit/polarFleet.mjs';
 import { gunTube, stationVents } from '../refit/artillery.mjs';
 import { buildThrusterPlume } from '../refit/plume.js';
@@ -2413,7 +2414,7 @@ export class RiftHarbinger extends BossBase {
 
 // The interceptor and orbital engine share a two-node shield, but fly
 // different paths. Weak points remain children of their physical sockets.
-class PolarBoss extends BossBase {
+class DualReactorBoss extends BossBase {
   constructor(scene,name,hp,rig,wing,core) {
     super(scene,name,hp);
     this.rig=rig;
@@ -2446,7 +2447,7 @@ class PolarBoss extends BossBase {
       this.core.active=true;
       this.armorMult=.27;
       this._phaseBurst(ctx.game,0x4deeff,1.3);
-      ctx.game.bossPhase(this.phaseCount===2?'NIGHTJAR EXPOSED — AIM CENTER!':'IRIS OPEN — HIT THE SUN CORE!');
+      ctx.game.bossPhase(this.exposure ?? (this.phaseCount===2?'NIGHTJAR EXPOSED — AIM CENTER!':'IRIS OPEN — HIT THE SUN CORE!'));
     }
     // Braking during the 1.9 second vent is a genuine aiming opportunity.
     this.pathTime+=ctx.dt*(this.arsenal.vent>0?.16:this.arsenal.plan?.46:1);
@@ -2457,6 +2458,17 @@ class PolarBoss extends BossBase {
     const hull=super.hitTest(point,r);
     if (hull || Math.abs(point.z-this.group.position.z)>52+r) return hull;
     const p=this.group.worldToLocal(this.localHit.copy(point));
+    if (this.rig.fans) {
+      if(Math.abs(p.x)<54+r && Math.abs(p.y)<8+r && Math.abs(p.z+1)<10+r)
+        return {kind:'body',wp:null};
+      const q=this.fanHit;
+      for(const {fan} of this.rig.fans) {
+        fan.worldToLocal(q.copy(point));
+        if(q.x>=-r && q.x<43+r && q.y>=-3-r && q.y<14+q.x*.53+r &&
+          Math.abs(q.z+q.x*.6)<9+r) return {kind:'body',wp:null};
+      }
+      return null;
+    }
     if (this.rig.rotor) {
       const ring=Math.hypot(p.x,p.y);
       if ((Math.abs(ring-40)<=5+r && Math.abs(p.z+4)<=6+r) ||
@@ -2479,7 +2491,7 @@ class PolarBoss extends BossBase {
   }
 }
 
-export class Nightjar extends PolarBoss {
+export class Nightjar extends DualReactorBoss {
   constructor(scene) {
     super(scene,'SABLE / NIGHTJAR',1760,nightjar(),
       {x:16,y:1.4,z:7.3,r:4.4,hp:315},{y:.56,z:15.8,r:5.6});
@@ -2524,7 +2536,7 @@ export class Nightjar extends PolarBoss {
   }
 }
 
-export class CoronaEngine extends PolarBoss {
+export class CoronaEngine extends DualReactorBoss {
   constructor(scene) {
     super(scene,'CORONA ENGINE',4720,coronaEngine(),
       {x:31,y:0,z:7.2,r:5.8,hp:835},{y:0,z:16,r:7.2});
@@ -2603,4 +2615,73 @@ export class CoronaEngine extends PolarBoss {
   }
 }
 
-export const BOSS_BY_WAVE = { 3: TempestRay, 6: CascadeWarden, 9: EmberSerpent, 12: DreadSovereign, 14: ObsidianMatriarch, 16: RiftHarbinger, 18: Nightjar, 21: CoronaEngine };
+export class ZenithArk extends DualReactorBoss {
+  constructor(scene) {
+    super(scene,'ZENITH ARK',5280,zenithArk(),
+      {x:34,y:0,z:14.4,r:6.6,hp:920},{y:0,z:22.4,r:8.3});
+    this.exposure='WINGS DOWN — STRIKE THE REACTOR!';
+    this.fanHit=new THREE.Vector3();
+    this.phaseCount=3;
+    this.group.position.set(0,64,-440);
+    this.bodyRadius=22;
+    this._bossTag.position.y=58;
+    this._shieldPulseCd=7.5;
+    this.flare=0;
+  }
+  update(ctx) {
+    super.update(ctx);
+    const {game,dt,player,proj}=ctx, t=this.pathTime, p=this.group.position;
+    if(this.phase===2 && this.hp<=this.maxHp*.33) {
+      this.phase=3;
+      this._phaseBurst(game,0xc76dff,1.63);
+      game.bossPhase('TOTALITY — KEEP MOVING!');
+    }
+    if(this.phase===1) {
+      // Wide, level passes alternate with opposing banks. Both wing
+      // reactors remain inside the vertical flight envelope.
+      p.x=damp(p.x,76*Math.sin(t*.8)+player.x*.14,2.34,dt);
+      p.y=damp(p.y,58+18*Math.sin(t*1.42+.52),2,dt);
+      p.z=damp(p.z,-244-58*Math.cos(.83*t),1.6,dt);
+      this.group.rotation.z=.53*Math.sin(.91*t);
+    } else {
+      this._maneuver(dt,player,{xRange:109,yBase:61,yRange:25,zNear:-164,zFar:-415,
+        speed:this.phase===2?1.33:1.67,bank:false,game,
+        onReenter:()=>{
+          const src=this.core.worldPos(this.muzzle);
+          this._fireWaveCross(proj,game,src,player,8,'bolt',t,0xc980ff);
+          this.fireCd=1.76;
+        }});
+      this.group.rotation.z=damp(this.group.rotation.z,.37*Math.sin(t*1.83),3,dt);
+    }
+    if(this.phase===3)this._updateShieldPulse(dt,this.core,game,1.52,11,'TOTALITY — SHIELD UP!');
+    this.flare=damp(this.flare,this.core.active?1:0,3.2,dt);
+    this.rig.animate(t,this.flare,this.arsenal.plan?1:0);
+    if(this.offscreen)return;
+    this.spawnCd-=dt;
+    if(this.spawnCd<=0 && !this.arsenal.plan && this.specialCd>3.2){
+      this.spawnCd=this.phase===3?12:15;
+      game.enemies.formation(this.phase===3?'nautilus':'kestrel',2,'sides',{y:44,z:-310,noScale:true});
+    }
+    if(this.fireCd>0 || this.arsenal.plan)return;
+    this.fireCd=this.phase===3?1.02:1.28;
+    const sign=this.cycle++%2?1:-1;
+    if(this.phase===1){
+      for(const [i,node] of this.nodes.entries())if(node.alive){
+        const s=i?1:-1;
+        this.shot(ctx,node,0,0,'plasma',127);
+        this.shot(ctx,node,s*19,sign*15,'wave',139);
+        this.shot(ctx,node,-s*19,-sign*15,'bolt',125);
+      }
+    } else if (this.cycle%3===0) {
+      this._fireBossHelixBoomerang(proj,game,this.core.worldPos(this.muzzle),player);
+    } else if (this.cycle%3===1) {
+      this._fireBossRailBarrage(proj,game,this.core.worldPos(this.muzzle),player,3,23);
+      this.fireCd=1.63;
+    } else {
+      for(let i=-3;i<=3;i++)this.shot(ctx,this.core,17*i,sign*14*i,'plasma',139);
+      if(this.phase===3)for(const s of [-1,1])this.shot(ctx,this.core,37*s,-sign*16,'torpedo',91);
+    }
+  }
+}
+
+export const BOSS_BY_WAVE = { 3: TempestRay, 6: CascadeWarden, 9: EmberSerpent, 12: DreadSovereign, 14: ObsidianMatriarch, 16: RiftHarbinger, 18: Nightjar, 21: CoronaEngine, 26: ZenithArk };

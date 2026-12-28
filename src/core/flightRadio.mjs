@@ -195,7 +195,7 @@ export class FlightRadio {
       case 'armor': return b?.alive && !b.offscreen && g._bossPhaseNum===1 &&
         !(b.headWeak??b.core).active && this.hullHits>=8 && g.waveTimer-this.lastHull<1.6 &&
         b.weakpoints.some(w=>w.alive && w.active) &&
-        (![6,12,16,21].includes(g.wave) || b.weakpoints.every(w=>w.alive));
+        (![6,12,16,21,26].includes(g.wave) || b.weakpoints.every(w=>w.alive));
       case 'move': return b?.alive && !b.offscreen && (g.wave===18 ? b.arsenal.index>0 :
         g.wave===21 && b.core.active && g._bossPhaseNum===2 && g.waveTimer-this.lastWeak>4);
       case 'moving': return b?.alive && g.wave===18 && b.bankingBack && !b.arsenal.plan;

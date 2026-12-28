@@ -414,6 +414,8 @@ class Wingmate {
         }
       }
     }
+    const lane=game.hazards.evade(this.x,this.z,d.role==='point'?-1:1,tx);
+    if(lane!==tx){tx=lane;avoidWeight=1;lag=Math.max(lag,8);}
     const baseMaxV = (52 + d.pace * 16) * (this.state === 'engage' ? 1.12 : 1);
     const maxV = baseMaxV * (1 + avoidWeight * 0.52);
     const resp = line ? 23 : 5 + avoidWeight * 8.5;

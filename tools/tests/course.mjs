@@ -8,10 +8,10 @@ import { buildCourse } from '../../src/world/courseMesh.mjs';
 
 const names = new Set();
 const rock = {base:0x363646,top:0xb78153,rim:0xf1ce83};
-const bosses = [3,6,9,12,14,16,18,21];
+const bosses = [3,6,9,12,14,16,18,21,26];
 const contact = {}, line = {};
 let traversals = 0, contacts = 0;
-for (let wave=1; wave<=21; wave++) {
+for (let wave=1; wave<=26; wave++) {
   const boss = bosses.includes(wave);
   const course = makeCourse(wave,0,boss);
   names.add(course.name);
@@ -28,7 +28,10 @@ for (let wave=1; wave<=21; wave++) {
       // Narrower mesh sampling on the final approach. Trim, warning
       // lights and collision profiles still share a single transform.
       assert((section.b-section.a)/section.n<=2.75);
-      assert.equal(section.group.children.length,2+course.checks.filter(k=>k.section===section).length);
+      // Static arches and lava cliffs batch their animated surface once.
+      const flow=(wave===22 || wave===24) && section===course.sections[0];
+      assert.equal(!!section.group.getObjectByName('Cascades and shoreline'),flow);
+      assert.equal(section.group.children.length,2+Number(flow)+course.checks.filter(k=>k.section===section).length);
       for(const name of ['Passage','Runway lights']){
         const mesh=section.group.getObjectByName(name);
         assert(mesh && mesh.geometry.attributes.normal.array.every(Number.isFinite));
@@ -131,5 +134,5 @@ for (let wave=1; wave<=21; wave++) {
     }
   }
 }
-assert.equal(names.size,21);
+assert.equal(names.size,26);
 console.log(`Verified ${names.size} unique wave courses, ${contacts} wall contacts and ${traversals} clean runs at brake, cruise and boost speeds.`);

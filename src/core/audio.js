@@ -86,9 +86,11 @@ const TRACKS = {
   },
 };
 
-// High-quality music downloaded from Scott Buckley's official CC BY 4.0 library.
-// Full-length MP3s are looped by WebAudio; exact credits are in CREDITS_ASSETPACK.txt.
+// Original Canopy and Umbra loops plus the licensed campaign tracks.
+// WebAudio keeps a single decoded loop. Credits are in CREDITS_ASSETPACK.txt.
 const MUSIC_FILES = {
+  canopy: './assets/audio/music/canopy.mp3',
+  umbra: './assets/audio/music/umbra.mp3',
   title: './assets/audio/music/title.mp3',
   sea: './assets/audio/music/sea.mp3',
   gorge: './assets/audio/music/gorge.mp3',
@@ -663,6 +665,22 @@ export class AudioEngine {
     }
   }
 
+  hazard(kind,burst,offset) {
+    if(!this.ctx || !this.enabled || this._movie)return;
+    const t=this.ctx.currentTime,pan=Math.max(-1,Math.min(1,offset));
+    const steam=kind==='geyser', stone=kind==='rock';
+    if(!burst) {
+      this._noise(t,.56,.115,'bandpass',steam?920:184,1.4,{pan,a:.18,freqEnd:steam?3400:540});
+    } else if(kind==='meteor'){
+      this._noise(t,1.24,.19,'bandpass',2600,2.2,{pan,freqEnd:185});
+    } else {
+      this._noise(t,steam?1.46:1.14,.19,steam?'bandpass':'lowpass',
+        steam?1660:520,.78,{pan,a:.06,freqEnd:steam?5100:80});
+      if(!steam)this._osc('sine',105,t,.72,.145,{slideTo:34});
+      if(stone)for(let i=0;i<4;i++)this._noise(t+i*.122,.14,.18,'lowpass',740-i*93,.9,{pan});
+    }
+  }
+
   /** shell/round impact detonation, tuned per weapon */
   impact(type = 'orb') {
     if (!this.ctx || !this.enabled) return;
@@ -1064,7 +1082,7 @@ export class AudioEngine {
     // Prefer the original scene loop once decoded; retain the synthesizer as a resilient fallback.
     if (this._startExternalMusic(name)) return;
     this._loadTrack(name);
-    const spec = TRACKS[name];
+    const spec = TRACKS[name] ?? (name==='canopy' ? TRACKS.gorge : name==='umbra' ? TRACKS.ember : null);
     if (!spec) return;
     this._seq = { spec, step: 0, nextT: this.ctx.currentTime + 0.08 };
     this._musicTimer = setInterval(() => this._schedule(), 40);

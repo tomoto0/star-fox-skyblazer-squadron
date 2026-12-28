@@ -1768,6 +1768,8 @@ body.touch-device #wave-results .mc-foot::after { content: 'TAP TO SKIP'; }
   .has-save .mode-desc { font-size: 12px; }
   .has-save .resume svg { display: none; }
   #save-slots { max-width: 440px; gap: 4px; }
+  #save-slots button { flex-basis: 62px; }
+  #save-slots:has(button:nth-child(6)) button { flex-basis: 22%; }
   #save-course { font-size: 15px; }
   #save-stats, #title-checkpoint, #res-checkpoint { font-size: 11px; }
 }
@@ -1874,6 +1876,16 @@ body.touch-device #btn-end-title { min-height: 42px; }
   border-radius: 7px; color: #ebffff; font: 800 12px 'Exo 2',sans-serif;
   letter-spacing: 1.3px; text-transform: uppercase; white-space: nowrap; z-index: 4;
   pointer-events:none;
+}
+#course-guide.hazard {
+  --signal: #ffb75b; border-color: var(--signal); overflow: hidden;
+  background: #271322ed; color: #fff8ec;
+}
+#course-guide.hazard.on-line { --signal: #7dffe8; background: #042635eb; }
+#course-guide.hazard #course-count, #course-guide.hazard #course-arrow { color: var(--signal); }
+#course-guide.hazard::after {
+  content: ''; position: absolute; bottom: 0; left: 0; height: 2px; width: 100%;
+  background: var(--signal); transform-origin: left; transform: scaleX(var(--approach));
 }
 #course-arrow { width: 24px; font: bold 20px/24px system-ui,sans-serif; text-align: center; color: #ffcf64; }
 #course-guide.on-line #course-arrow, #course-count { color: #7dffe8; }

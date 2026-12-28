@@ -1,4 +1,5 @@
 import { makeCourse, sectionType, courseContact, advanceCourse, animateCourse, markScrape, flightLine } from './course.mjs';
+import { buildFrontier, frontierFloor, vistaMaterial, distantLandmarks } from './frontier.mjs';
 import { polarFloor, iceBank } from './polar.mjs';
 import { buildCourse } from './courseMesh.mjs';
 import { basin } from './basin.mjs';
@@ -26,6 +27,11 @@ const noise2 = makeNoise(19.77);
 // Every environmental layer reads the same route definition: terrain leaves it
 // open, installations flank it, and beacons reveal its curve at a glance.
 const ROUTE_SPECS = {
+  jade:  { amp:36,wavelength:481,half:73,phase:2.1 },
+  mesa:  { amp:42,wavelength:536,half:67,phase:.88 },
+  rift:  { amp:38,wavelength:600,half:71,phase:3.12 },
+  belt:  { amp:47,wavelength:710,half:79,phase:1.26 },
+  syzygy:{ amp:34,wavelength:680,half:87,phase:2.67 },
   ice:   { amp: 38, wavelength: 505, half: 70, phase: 1.3 },
   sea:   { amp: 56, wavelength: 740, half: 78, phase: 0.2 },
   gorge: { amp: 44, wavelength: 580, half: 70, phase: 1.1 },
@@ -1237,6 +1243,9 @@ export class Terrain {
     this.group = new THREE.Group();
     scene.add(this.group);
     this.zone = null;
+    this.vistaClock={value:0};
+    this.vistaMat=vistaMaterial(this.vistaClock);
+    this.frontierTiles=new Map();
     this.chunks = [];
     this.waterfallMats = [];
     this.glows = [];           // pulsing emissive decorations
@@ -1507,7 +1516,11 @@ export class Terrain {
       for (const mat of FLUID_MATS) mat.uniforms.uSunDir.value.set(sx * inv, sy * inv, sz * inv);
     }
     this.floorMaterial = FLOOR_MATS[zone.id] ?? null;
-    this.underlay.visible = !zone.water;
+    this.underlay.visible = !zone.water && !zone.frontier;
+    this.vistaMat.uniforms.fogTint.value.setHex(zone.fog.color);
+    this.vistaMat.uniforms.fogEnd.value=zone.fog.far;
+    if(zone.frontier && !this.frontierTiles.has(zone.id) && (zone.id!=='belt' && zone.id!=='syzygy'))
+      this.frontierTiles.set(zone.id,frontierFloor(zone,this.vistaClock));
     if (zone.ground) this.underlayMat.color.set(zone.ground.base);
     else if (zone.sand) this.underlayMat.color.set(zone.sand.shade);
     if (this.floorMaterial) {
@@ -1560,6 +1573,11 @@ export class Terrain {
   }
 
   _addFloor(chunk,zone) {
+    if(zone.frontier){
+      buildFrontier(chunk,zone,Math.abs(chunk.userData.virtualZ/CHUNK_LEN),this.stage,
+        (...shape)=>this._addCollider(chunk,...shape),this.vistaMat,this.frontierTiles.get(zone.id));
+      return;
+    }
     if (zone.id==='ice') {
       chunk.add(polarFloor());
       chunk.add(iceBank(Math.round(chunk.userData.virtualZ/CHUNK_LEN),this.stage,this.approach,
@@ -1899,22 +1917,25 @@ export class Terrain {
     const chunkOrd = Math.abs(Math.round(chunk.userData.virtualZ / CHUNK_LEN));
     const kind = this.campaign ? sectionType(chunkOrd,this.approach) : 'scenery';
     chunk.userData.course = chunk.userData.pass = null;
+    chunk.userData.trapWave=null;
+    if(!z.frontier && this.campaign)
+      distantLandmarks(chunk,z,chunkOrd,this.stage,this.vistaMat);
     if (kind === 'fork') {
       this._buildPass(chunk, z, (chunkOrd-3)/6);
       return;
     }
     if (kind === 'runway' || kind === 'course') {
       this._addFloor(chunk,z);
-      if (kind === 'runway' && z.id!=='ice') this._ridge(chunk,z,passPlan(z.id,this.stage,0,0),true);
+      if (kind === 'runway' && !z.frontier && z.id!=='ice') this._ridge(chunk,z,passPlan(z.id,this.stage,0,0),true);
       if (kind === 'course') {
         const course = makeCourse(this.stage,Math.floor(chunkOrd/3),this.approach);
         chunk.userData.course = course;
         chunk.add(buildCourse(course,z.rock,this.cliffMaterial,terrainArmorTex));
-        if (!course.open && z.id!=='ice') this._ridge(chunk,z,passPlan(z.id,this.stage,chunkOrd,0),true);
+        if (!course.open && !z.frontier && z.id!=='ice') this._ridge(chunk,z,passPlan(z.id,this.stage,chunkOrd,0),true);
       }
       return;
     }
-    if (z.id==='ice') {
+    if (z.id==='ice'||z.frontier) {
       this._addFloor(chunk,z);
       return;
     }
@@ -3678,6 +3699,7 @@ export class Terrain {
   /* ---------- per-frame ---------- */
   update(dt, scrollSpeed) {
     this.time += dt;
+    this.vistaClock.value=this.time;
     this._scrollStep = scrollSpeed*dt;
     this._courseTime += dt;
     this._ambientAccumulator += dt;

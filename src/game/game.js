@@ -32,6 +32,7 @@ import { Pickups } from '../entities/pickups.js';
 import { Wingmates } from '../entities/wingmates.js';
 import { RivalDuel } from '../entities/rival.js';
 import { BOSS_BY_WAVE } from '../entities/bosses.js';
+import { HazardField } from '../world/hazards.mjs';
 import { WAVES, FINAL_WAVE } from './waves.js';
 import { createEmptyRanks, computeBuildStats, rollUpgradeChoices, formatUpgradeBadges } from './upgrades.js';
 import { Hud } from '../ui/hud.js';
@@ -108,6 +109,7 @@ export class Game {
     };
     this.sky = new Sky(this.scene);
     this.terrain = new Terrain(this.scene);
+    this.hazards = new HazardField(this.scene);
     this.props = new Props(this.scene, this);
     this.atmosphere = new Atmosphere(this.scene);
     this.particles = new Particles(this.scene);
@@ -296,8 +298,8 @@ export class Game {
     const unlocked = !!this.progress?.afterburnerUnlocked;
     $('title-unlock')?.classList.toggle('hidden', !unlocked);
     if ($('title-foot')) $('title-foot').textContent = unlocked
-      ? 'WAVE 1 – 21  ·  5 COMBAT ZONES  ·  8 BOSSES  ·  AFTERBURNER+'
-      : 'WAVE 1 – 21  ·  5 COMBAT ZONES  ·  8 BOSSES';
+      ? 'WAVE 1 – 26  ·  10 COMBAT ZONES  ·  9 BOSSES  ·  AFTERBURNER+'
+      : 'WAVE 1 – 26  ·  10 COMBAT ZONES  ·  9 BOSSES';
   }
   _showModeSelect() {
     if (this.sortie.loading) {
@@ -615,6 +617,7 @@ export class Game {
   }
 
   _cancelEncounter() {
+    this.hazards.clear();
     this._pendingClear = null;
     if (this.rival.active) this.rival.end();
     clearInterval(this._encounterBurst);
@@ -646,7 +649,8 @@ export class Game {
     for (const wing of this.wingmates.list) wing.formUp(this);
     this.hud.clearDialogue();
     this.hud.setCourse(null);
-    this.hud.banner(`WAVE ${n}`, courseName(n).toUpperCase());
+    // Clear the opening label before a boosted pilot reaches the first trap.
+    this.hud.banner(`WAVE ${n}`, courseName(n).toUpperCase(),spec.zone.frontier && !spec.boss ? 1.12 : 2.6);
     this.hud.hideBoss();
     this.input.setTouchEnabled(true);
     this.lessonIndex=0;
@@ -2000,7 +2004,7 @@ export class Game {
       this._runEvent(e);
     }
     if (spec.boss) {
-      if (!this.bossSpawned && this.waveTimer >= spec.bossAt && !this.terrain.courseAt(PLAYER_Z,300)) this._spawnBoss(spec.boss);
+      if (!this.bossSpawned && this.waveTimer >= spec.bossAt && !this.hazards.imminent && !this.terrain.courseAt(PLAYER_Z,300)) this._spawnBoss(spec.boss);
       if (this.bossSpawned && this.boss && !this.boss.alive) this._bossDefeated();
     } else if (this.waveTimer >= spec.length && !this.enemies.queue.length && this.enemies.aliveCount === 0) {
       this._waveClear();
@@ -2026,6 +2030,7 @@ export class Game {
   }
 
   _spawnBoss(name) {
+    this.hazards.clear();
     this.terrain.endCourse();
     this.hud.setCourse(null);
     this.bossSpawned = true;
@@ -2037,7 +2042,7 @@ export class Game {
     this.flightRadio.signal('boss');
     this.hud.showBoss(this.boss.name, this.boss.phaseCount ?? 2);
     this.hud.setBossPhase(1);
-    audio.playTrack('boss');
+    audio.playTrack(this.wave===FINAL_WAVE?'umbra':'boss');
   }
 
   _bossDefeated() {
@@ -2067,6 +2072,7 @@ export class Game {
   _waveClear(bossBonus = 0) {
     if (this.state !== 'playing') return;
     this.state = 'waveclear';
+    this.hazards.clear();
     this.hud.clearDialogue();
     this.hud.setCourse(null);
     this.input.setTouchEnabled(false);
@@ -2261,7 +2267,7 @@ export class Game {
       this.hud.flash(0.75, 115);
       if (++n >= 12) clearInterval(finaleBurst);
     }, 190);
-    setTimeout(() => { if (current()) this.hud.banner('RIFT CITADEL CLOSED', 'FORM UP FOR HOME'); }, 3460);
+    setTimeout(() => { if (current()) this.hud.banner('ZENITH ARK DOWN', 'FORM UP FOR HOME'); }, 3460);
     setTimeout(() => { if (current()) this._victory(); }, 4700);
   }
 
@@ -2416,6 +2422,8 @@ export class Game {
 
     this.sky.update(dt, this.camera);
     this.terrain.update(dt, scroll);
+    if (this.state==='playing' && !this._pendingClear && !this.bossSpawned && !this.rival.active)
+      this.hazards.update(this,audio,scroll);
     this.props.update(dt, scroll);
     this.atmosphere.update(dt, scroll, this.player);
     this.particles.update(dt);
@@ -2455,7 +2463,8 @@ export class Game {
       if (this.rival.active) this.rival.update(dt, this.player, this.proj, this);
       if (this.state === 'playing' && !this._pendingClear) {
         if (this.overdriveT > 0) this.overdriveT = Math.max(0, this.overdriveT - dt);
-        this._collisions(dt);
+        this.hazards.collide(this);
+        if(this.state==='playing') this._collisions(dt);
         if (this.state === 'playing' && !this.rival.active) {
           const reward=this.terrain.flyCourse(dt*scroll,PLAYER_Z,this._startX,this._startY,this.player);
           if (reward) {
@@ -2614,7 +2623,8 @@ export class Game {
     );
 
     const courseChunk = this.state==='playing' && !this.rival.active ? this.terrain.courseAt(PLAYER_Z,275) : null;
-    this.hud.setCourse(courseChunk?.userData.course,P);
+    this.hud.setCourse(courseChunk?.userData.course,P,
+      this.state==='playing'&&!this.rival.active?this.hazards.warning:null);
 
     // reticles + soft aim-assist target snap
     P.aimNear(_v1);

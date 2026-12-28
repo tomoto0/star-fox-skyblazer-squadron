@@ -8,6 +8,7 @@ export const specials = {
   14: { name:'ECLIPSE BLOOM',  cue:'DODGE DIAGONALLY',color:0xeb78ff,warm:1.38, rest:5.1 },
   16: { name:'RIFT COLLAPSE',  cue:'FIND THE GAP',   color:0x63eaff, warm:1.34, rest:5.0 },
   18: { name:'SCISSOR CUT',    cue:'BREAK DIAGONALLY',color:0xff557f,warm:1.42, rest:5.55 },
+  26: { name:'PENUMBRA',      cue:'BREAK DIAGONALLY', color:0xea92ff,warm:1.57, rest:4.95 },
   21: { name:'SOLAR TIDE',     cue:'CLIMB OR DIVE',  color:0xffac43, warm:1.48, rest:4.85 },
 };
 
@@ -85,6 +86,17 @@ export function makeVolley(wave,phase,index) {
         const rise=j===2 ? 0 : side*i*i*1.6;
         add(.48*j+.045*(3+side*i),i*(late?14:16),rise,j===1?'superwave':'plasma',j===2?155:132,side);
       }
+      break;
+    case 26:
+      // The horizontal line folds down, then the vertical line closes.
+      // The late pair of trailing bolts extends the axes only, leaving
+      // all four diagonal escape paths clear throughout.
+      for (let i=-4;i<=4;i++) {
+        add((i+4)*.038,i*15,0,'plasma',145,sign);
+        add(.51+(4-i)*.04,0,i*13,'wave',139,-sign);
+      }
+      if(late) for(const s of [-1,1])add(.93,s*33,0,'rail',167,-s);
+      if(final) for(const s of [-1,1])add(1.19,0,s*29,'bolt',148,s);
       break;
     default: throw new RangeError('No boss volley for wave '+wave);
   }

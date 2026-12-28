@@ -12,7 +12,7 @@ const premium = new Set([
 ]);
 const ambush = new Set(['kraken', 'silo', 'wyrm', 'scorpion', 'breacher', 'valkyrie', 'vanguard']);
 const fighter = new Set([
-  'skate', 'weaver',
+  'skate', 'weaver', 'kestrel', 'scarab', 'nautilus',
   'phantom', 'harrier', 'skytalon', 'fighter', 'strafer', 'sniper', 'seeker', 'saucer', 'relaydrone', 'scout',
 ]);
 const battery = new Set(['turret', 'flak', 'hovertank', 'launcher', 'cannon', 'shorecannon']);

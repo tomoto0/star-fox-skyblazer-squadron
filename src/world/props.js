@@ -1038,7 +1038,7 @@ export class Props {
     if (!this.ready || !this.enabled) return;
     for (const s of this.propSlots) {
       s.z += scroll * dt; s.holder.position.z = s.z;
-      s.holder.visible = SHOW_LARGE_ARTIFICIAL_SCENERY && s.z > -this._drawDistance && s.z < 90 && !this.game?.terrain?.passChunkAt(s.z, 24);
+      s.holder.visible = SHOW_LARGE_ARTIFICIAL_SCENERY && !this.zone?.frontier && s.z > -this._drawDistance && s.z < 90 && !this.game?.terrain?.passChunkAt(s.z, 24);
       if (s.holder.visible) {
         if (s.spin) s.holder.rotation.y += s.spin * dt;
         if (s.rotors?.length) {
@@ -1055,7 +1055,7 @@ export class Props {
     }
     for (const s of this.heroSlots) {
       s.z += scroll * dt; s.holder.position.z = s.z;
-      s.holder.visible = SHOW_LARGE_ARTIFICIAL_SCENERY && s.z > -this._drawDistance && s.z < 75 && !this.game?.terrain?.passChunkAt(s.z, 24);
+      s.holder.visible = SHOW_LARGE_ARTIFICIAL_SCENERY && !this.zone?.frontier && s.z > -this._drawDistance && s.z < 75 && !this.game?.terrain?.passChunkAt(s.z, 24);
       if (s.holder.visible) s.phase += dt;
       if (s.holder.visible && s.site?.userData.beaconRing) s.site.userData.beaconRing.rotation.z += dt * 0.24;
       if (s.holder.visible && s.site?.userData.innerRing) s.site.userData.innerRing.rotation.z -= dt * 0.42;

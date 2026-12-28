@@ -27,9 +27,9 @@ test('only a completed milestone can replace its own save', async () => {
   };
   const repo = new LocalCheckpointRepository(storage);
   for (let wave = 1; wave <= FINAL_WAVE; wave++) {
-    const eligible = [5,10,15,20].includes(wave);
+    const eligible = [5,10,15,20,25].includes(wave);
     assert.equal(isCheckpoint('standard', wave), eligible);
-    assert.equal(isCheckpoint('afterburner', wave), wave === 15 || wave === 20);
+    assert.equal(isCheckpoint('afterburner', wave), [15,20,25].includes(wave));
     if (eligible) assert.equal(WAVES[wave].boss, null);
     assert.equal(await saveCheckpoint(repo, run(wave)), eligible);
   }
@@ -37,16 +37,16 @@ test('only a completed milestone can replace its own save', async () => {
   assert(await saveCheckpoint(repo, run(15,'afterburner')));
   assert(await saveCheckpoint(repo, {...run(5),score:6789}));
   assert(await saveCheckpoint(repo, run(20,'afterburner')));
-  assert.equal(records.size,6);
+  assert.equal(records.size,7);
   const list = await loadCheckpoints(new LocalCheckpointRepository(storage));
   assert.equal(list.find(s=>s.clearedWave===5).score,6789);
   assert.equal(list.filter(s=>s.clearedWave===15).length,2);
   const key = [...records.keys()].find(k=>k.endsWith(':standard:5'));
   records.set(key,'invalid JSON');
-  assert.equal((await loadCheckpoints(repo)).length,5);
+  assert.equal((await loadCheckpoints(repo)).length,6);
   storage.setItem = () => { throw new Error('quota'); };
   await assert.rejects(saveCheckpoint(repo,run(10)),/quota/);
-  assert.equal((await loadCheckpoints(repo)).length,5);
+  assert.equal((await loadCheckpoints(repo)).length,6);
 });
 
 test('remote repository round-trip keeps the wave-clear snapshot independent of later play', async () => {

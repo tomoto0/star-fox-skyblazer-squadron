@@ -9,7 +9,7 @@ assert.equal(dropChance(20), .15);
 assert.equal(leadTime(3, 60, 16), .05);
 assert.equal(leadTime(150, 60, 1), .30);
 assert.equal(leadTime(150, 60, 16), .38);
-for (let wave = 1; wave <= 21; wave++) {
+for (let wave = 1; wave <= 26; wave++) {
   assert.equal(dropChance(wave), (31 - Math.min(wave,16)) / 100);
   // Use the midpoints of 100 equal intervals to count actual successful
   // kills. No secondary chance, even on a squad wipe or a common drone.
@@ -34,4 +34,4 @@ for (let wave = 1; wave <= 21; wave++) {
     assert.ok(enemyReloadRate(wave) > enemyReloadRate(wave - 1));
   }
 }
-console.log('Verified drop rates, cooldown scaling and aim prediction across Waves 1–21.');
+console.log('Verified drop rates, cooldown scaling and aim prediction across Waves 1–26.');

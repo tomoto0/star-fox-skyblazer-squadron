@@ -87,6 +87,31 @@ export const ZONES = {
   },
 };
 
+// Resolve each vista independently. Sky and lighting fallbacks still use
+// the local environment maps, with only a trace of the photographic layer.
+function frontier(id,name,base,sky,fog,hemi,sun,rock,music,sunPos,clouds) {
+  const source=ZONES[base];
+  ZONES[id]={
+    id,name,terrain:id,frontier:true,skyImage:source.skyImage,photoOpacity:.025,
+    sky:{...source.sky,top:sky[0],mid:sky[1],horizon:sky[2],sunGlow:sun,clouds,
+      sunY:sky[3],planet:sky[4],planetRing:sky[5]},
+    fog:{color:fog,near:390,far:base==='ice'?2180:1630},
+    hemi:{sky:hemi[0],ground:hemi[1],i:1.26},sun:{color:sun,i:1.75,pos:sunPos},
+    rock:{base:rock[0],top:rock[1],rim:rock[2],glow:rock[3]},
+    ground:{base:rock[0],lit:rock[1]},floorY:0,music,
+  };
+}
+frontier('jade','VERDANT CALDERA','gorge',[0x064e88,0x46c1d0,0xffefbc,.29,0xfff6da,0xf5c59d],
+  0x8adad1,[0xe8fffd,0x215958],0xffe399,[0x123746,0x769e66,0xb8dc73],'canopy',[-.43,.74,-.62],.62);
+frontier('mesa','OCHRE CATHEDRALS','dune',[0x423672,0xba6578,0xffda95,.135,0xffbb69,0xffdea0],
+  0xce8583,[0xffeacf,0x6a234c],0xffc57d,[0x502543,0xc66d47,0xffc877],'canopy',[.31,.42,-.86],.34);
+frontier('rift','SULFUR SEA','ember',[0x130d2f,0x5a2240,0xff6c24,.08,0xf77c4a,0xc6476a],
+  0xa54637,[0xb8c1ff,0xb82c11],0xff8b4b,[0x120f23,0x5c3347,0xf86625,0xff4208],'umbra',[-.39,.36,-.83],.35);
+frontier('belt','PERIAPSIS','ice',[0x020824,0x0d2149,0x458abc,.29,0x589eff,0x67f5ff],
+  0x243973,[0xc1d6ff,0x2d3865],0xdba7ff,[0x16132d,0x514e79,0x74ddf3],'umbra',[.63,.35,-.71],0);
+frontier('syzygy','ECLIPSE TERMINUS','ice',[0x09021e,0x350e38,0xbf5252,.13,0x431c55,0xffbd70],
+  0x502044,[0xdfcdff,0x733652],0xffc289,[0x24152f,0x694069,0xfa9460],'umbra',[-.24,.42,-.87],0);
+
 /** wave number (1-based) -> zone */
 export const WAVE_ZONE = [null,
   ZONES.sea, ZONES.sea, ZONES.sea,
@@ -96,4 +121,5 @@ export const WAVE_ZONE = [null,
   ZONES.ember, ZONES.ember,
   ZONES.dune, ZONES.dune,
   ZONES.ice, ZONES.ice, ZONES.ice, ZONES.ice, ZONES.ice,
+  ZONES.jade, ZONES.mesa, ZONES.rift, ZONES.belt, ZONES.syzygy,
 ];

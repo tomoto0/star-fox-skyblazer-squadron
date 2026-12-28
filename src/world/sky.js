@@ -32,6 +32,11 @@ const vistas=[null,
   [0x05173e,0x64c3f9,0x409cff,-.44,1.98,1.27],
   [0x0b2451,0xffbe90,0x8096fd,.16,1.58,1.56],
   [0x12062c,0xfc957b,0xa679e1,.37,1.24,1.79],
+  [0x036299,0xfff3cb,0x78f4da,.56,1.66,0],
+  [0x301955,0xffbc6e,0xd97583,-.33,1.23,0],
+  [0x180c24,0xff5220,0xd93022,.46,1.55,0],
+  [0x010318,0x5673af,0x133b6c,-.26,.54,0],
+  [0x0b0316,0xf79574,0xff9744,.34,.23,0],
 ];
 
 export class Sky {
@@ -45,7 +50,7 @@ export class Sky {
       uSunColor: { value: new THREE.Color(0xfff6cf) },
       uSunGlow: { value: new THREE.Color(0xffa64d) },
       uSunSize: { value: 0.056 },
-      uAurora: { value: 0 }, uDrift: { value: 0 },
+      uAurora: { value: 0 }, uDrift: { value: 0 }, uOrbit:{value:0},
       uSunDir: { value: new THREE.Vector3(0.14, 0.13, -1).normalize() },
     };
     this._target = null; this._from = null; this._blend = 1;
@@ -65,9 +70,68 @@ export class Sky {
         }`,
       fragmentShader: /* glsl */`
         uniform vec3 uTop, uMid, uHorizon, uSunColor, uSunGlow;
-        uniform float uSunSize, uAurora, uDrift;
+        uniform float uSunSize, uAurora, uDrift, uOrbit;
         uniform vec3 uSunDir;
         varying vec3 vDir;
+        float hash21(vec2 p){
+          vec3 s=fract(p.xyx*vec3(.1031,.103,.0973));
+          s+=dot(s,s.yzx+33.33);
+          return fract((s.x+s.y)*s.z);
+        }
+        float noise2(vec2 p) {
+          vec2 id=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+          return mix(mix(hash21(id),hash21(id+vec2(1,0)),f.x),
+                     mix(hash21(id+vec2(0,1)),hash21(id+1.),f.x),f.y);
+        }
+        float cloudField(vec2 p) {
+          float v=0.,w=.55;
+          for(int k=0;k<4;k++) {
+            v+=noise2(p)*w;
+            p=mat2(1.24,1.72,-1.72,1.24)*p;w*=.5;
+          }
+          return v;
+        }
+        vec3 orbitalSky(vec3 d) {
+          vec2 p=vec2(atan(d.x,-d.z),asin(clamp(d.y,-1.,1.)));
+          vec2 q=vec2(p.x,p.y-.35*p.x);
+          float chaff=cloudField(q*vec2(5.,12.)+.012*uDrift);
+          float haze=exp(-5.*abs(q.y-.24+.53*(chaff-.5)));
+          vec3 gas=mix(vec3(.013,.07,.24),vec3(.53,.08,.35),chaff);
+          vec3 col=vec3(.006,.012,.06)+haze*gas*(.13+1.33*chaff*chaff);
+          for(int i=0;i<2;i++){
+            vec2 cell=p*(i==0?153.:54.);
+            float n=hash21(floor(cell));
+            float r=length(fract(cell)-.5);
+            col+=step(i==0?.95:.94,n)*vec3(.71,.85,1.)*exp(-r*(i==0?9.:14.))*(.83+.17*sin(n*4100.+uDrift*2.));
+          }
+          bool eclipse=uOrbit>1.5;
+          vec2 center=eclipse?vec2(.14,.21):vec2(-.17,-.53);
+          float radius=eclipse?.138:.671;
+          vec2 disk=(p-center)/radius;
+          float r=length(disk),a=atan(disk.y,disk.x);
+          if(eclipse){
+            float ray=noise2(vec2(a*26.+uDrift*.11,r*2.-uDrift));
+            float radial=abs(r-1.);
+            float spikes=pow(max(0.,sin(8.*a+.27)),8.)*.17+.04;
+            vec3 rim=vec3(1.,.34,.087)*(1.1+1.55*ray);
+            col+=rim*exp(-radial/(spikes+.14*ray));
+            col+=vec3(1.,.82,.54)*exp(-radial*53.);
+            col+=vec3(.83,.18,.32)*exp(-abs(disk.y-.13)*90.-abs(disk.x-.97));
+            col=mix(vec3(.024,.012,.068)+.055*ray*vec3(.31,.18,.37),col,smoothstep(.976,1.,r));
+          } else {
+            float rim=abs(r-1.);
+            if(r<1.){
+              vec2 uv=disk*vec2(12.,26.)+vec2(.018*uDrift,0.);
+              float n=cloudField(uv+3.*cloudField(uv*.46));
+              float land=smoothstep(.4,.64,n);
+              col=mix(vec3(.013,.073,.194),vec3(.09,.43,.57),land);
+              col+=vec3(.61,.85,.99)*smoothstep(.53,.75,cloudField(uv*2.+3.*n));
+              col*=.38+smoothstep(-.6,.53,disk.x);
+            }
+            col+=vec3(.17,.56,1.)*(.54*exp(-rim*31.)+1.2*exp(-rim*158.));
+          }
+          return col;
+        }
         void main() {
           vec3 dir = normalize(vDir);
           float h = clamp(dir.y, -0.14, 1.0);
@@ -110,6 +174,7 @@ export class Sky {
               vec3(.02,.72,.48)*curtain*strand+
               vec3(.72,.9,1.)*star*(1.-smoothstep(.02,.20,length(fract(stars)-.5)))*smoothstep(.11,.33,h));
           }
+          if(uOrbit>.5)col=orbitalSky(dir);
           // Subtle painterly grain so smooth gradients never band
           col += (fract(sin(dot(dir.xy, vec2(12.9898,78.233))) * 43758.5453) - 0.5) * 0.009;
           gl_FragColor = vec4(col, 1.0);
@@ -395,7 +460,11 @@ export class Sky {
     const [zenith,horizon,mist,azimuth,relief,aurora]=vistas[wave]??vistas[1];
     const target=this._target;
     const overcast=new THREE.Color(mist);
-    const dusk=wave>=13 || wave===12 || wave===9;
+    this.uniforms.uOrbit.value=wave===26?2:wave===25?1:0;
+    this.skyDecor.visible=wave<25;
+    this.weather.group.visible=wave<25;
+    this.giant.root.visible=wave!==22;
+    const dusk=wave>=13 && wave<=21 || wave===12 || wave===9;
     target.top.setHex(zenith);
     target.horizon.setHex(horizon);
     target.mid.lerp(new THREE.Color(zenith),dusk ? .84 : .29);

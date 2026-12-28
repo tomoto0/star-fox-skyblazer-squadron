@@ -11,7 +11,7 @@ paint.userData.shared=lamp.userData.shared=true;
 
 // Bake local transforms, including mirrored winding, once per moving part.
 // One lit and one emissive draw at most, independent hit flash per aircraft.
-function shell(name,design) {
+export function shell(name,design) {
   if (!prototypes.has(name)) {
     const root=new THREE.Group();
     root.name=name;
@@ -68,7 +68,7 @@ function shell(name,design) {
   return prototypes.get(name).clone();
 }
 
-function mount(parent,child,x,y,z,sign=1) {
+export function mount(parent,child,x,y,z,sign=1) {
   parent.add(child);
   child.position.set(x,y,z);
   child.scale.x=sign;
