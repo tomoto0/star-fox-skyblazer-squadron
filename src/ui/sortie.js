@@ -46,7 +46,7 @@ export class SortieMenu {
       const hint = $('title-checkpoint');
       hint.classList.remove('hidden');
       hint.textContent = this.selected ? `CONTINUE AVAILABLE  ·  ${waveLabel(this.selected)}${veteran(this.selected) ? ' +' : ''}`
-        : rows ? 'AUTOSAVE AFTER WAVES 5, 10 & 15' : 'SAVE DATA UNAVAILABLE';
+        : rows ? 'AUTOSAVE AFTER WAVES 5, 10, 15 & 20' : 'SAVE DATA UNAVAILABLE';
     });
   }
 

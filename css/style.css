@@ -1718,11 +1718,11 @@ body.touch-device #wave-results .mc-foot::after { content: 'TAP TO SKIP'; }
 }
 #mode-back:hover { color: white; }
 #save-slots {
-  display: flex; width: min(100%, 540px); margin-top: 5px;
+  display: flex; flex-wrap: wrap; width: min(100%, 540px); margin-top: 5px;
   justify-content: center; gap: 6px;
 }
 #save-slots button {
-  flex: 1; max-width: 144px; padding: 9px 0; min-height: 42px;
+  flex: 1 1 76px; max-width: 144px; padding: 9px 0; min-height: 42px;
   color: #c4ddff; background: #0a1435de; border: 1px solid #85a3d282;
   border-radius: 7px; font-size: clamp(10px, 2.6vw, 13px); font-weight: 900;
 }

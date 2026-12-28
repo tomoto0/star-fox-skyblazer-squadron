@@ -8,10 +8,10 @@ import { buildCourse } from '../../src/world/courseMesh.mjs';
 
 const names = new Set();
 const rock = {base:0x363646,top:0xb78153,rim:0xf1ce83};
-const bosses = [3,6,9,12,14,16];
+const bosses = [3,6,9,12,14,16,18,21];
 const contact = {}, line = {};
 let traversals = 0, contacts = 0;
-for (let wave=1; wave<=16; wave++) {
+for (let wave=1; wave<=21; wave++) {
   const boss = bosses.includes(wave);
   const course = makeCourse(wave,0,boss);
   names.add(course.name);
@@ -131,5 +131,5 @@ for (let wave=1; wave<=16; wave++) {
     }
   }
 }
-assert.equal(names.size,16);
-console.log(`Verified 16 unique wave courses, ${contacts} wall contacts and ${traversals} clean runs at brake, cruise and boost speeds.`);
+assert.equal(names.size,21);
+console.log(`Verified ${names.size} unique wave courses, ${contacts} wall contacts and ${traversals} clean runs at brake, cruise and boost speeds.`);

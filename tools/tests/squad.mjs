@@ -6,7 +6,7 @@ import {releaseInterceptor,attackOffset} from '../../src/world/intercepts.mjs';
 
 const assets=new URL('../../assets/audio/squad/',import.meta.url);
 const files=new Set(readdirSync(assets).filter(name=>name.endsWith('.mp3')));
-assert.equal(radio.size,198);
+assert.equal(radio.size,220);
 for(const w of [1,2]){
   const plan=lessons[w];
   assert.equal(plan[0].at,0);
@@ -49,9 +49,11 @@ for (const [,who,text] of game.matchAll(/\.say\('(VEGA|NOVA|KIT)', '([^']+)'/g))
 
 const tactics=new Set();
 let spawns=0,samples=0;
-for (let wave=1;wave<=16;wave++) {
-  assert.ok(briefings[wave].id.endsWith('-wave'+wave));
-  const boss=[3,6,9,12,14,16].includes(wave);
+for (let wave=1;wave<=21;wave++) {
+  const source=({19:15,21:16})[wave]??wave;
+  assert.ok(briefings[wave].id.endsWith('-wave'+source));
+  assert.equal(radio.get(briefings[wave].text),briefings[wave]);
+  const boss=[3,6,9,12,14,16,18,21].includes(wave);
   for (const sequence of (boss?[0]:[0,1,2])) {
     for (const [fps,speed] of [[20,94.3],[30,46],[60,23]]) {
       const c=makeCourse(wave,sequence,boss), plan=c.intercept;
@@ -72,7 +74,7 @@ for (let wave=1;wave<=16;wave++) {
         }
         for (const e of airborne) {
           e.age+=1/fps;
-          e.z+=(speed*.74+42+wave*1.2)/fps;
+          e.z+=(speed*.74+42+Math.min(wave,16)*1.2)/fps;
           const d=s-20-e.z;
           if (e.z>24 || d<c.first || d>c.last) continue;
           flightLine(c,d,f);
@@ -88,5 +90,5 @@ for (let wave=1;wave<=16;wave++) {
     }
   }
 }
-assert.equal(tactics.size,16);
-console.log('Checked '+radio.size+' radio clips, 15 control lessons, 16 briefings, '+spawns+' intercepts and '+samples+' flight positions.');
+assert.equal(tactics.size,21);
+console.log('Checked '+radio.size+' radio clips, 15 control lessons, 21 briefings, '+spawns+' intercepts and '+samples+' flight positions.');

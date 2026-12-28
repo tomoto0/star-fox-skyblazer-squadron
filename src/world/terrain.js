@@ -1,4 +1,5 @@
 import { makeCourse, sectionType, courseContact, advanceCourse, animateCourse, markScrape, flightLine } from './course.mjs';
+import { polarFloor, iceBank } from './polar.mjs';
 import { buildCourse } from './courseMesh.mjs';
 import { basin } from './basin.mjs';
 import * as THREE from 'three';
@@ -25,6 +26,7 @@ const noise2 = makeNoise(19.77);
 // Every environmental layer reads the same route definition: terrain leaves it
 // open, installations flank it, and beacons reveal its curve at a glance.
 const ROUTE_SPECS = {
+  ice:   { amp: 38, wavelength: 505, half: 70, phase: 1.3 },
   sea:   { amp: 56, wavelength: 740, half: 78, phase: 0.2 },
   gorge: { amp: 44, wavelength: 580, half: 70, phase: 1.1 },
   ember: { amp: 38, wavelength: 510, half: 66, phase: 2.0 },
@@ -1558,6 +1560,12 @@ export class Terrain {
   }
 
   _addFloor(chunk,zone) {
+    if (zone.id==='ice') {
+      chunk.add(polarFloor());
+      chunk.add(iceBank(Math.round(chunk.userData.virtualZ/CHUNK_LEN),this.stage,this.approach,
+        (...shape)=>this._addCollider(chunk,...shape)));
+      return;
+    }
     if (zone.ground) chunk.add(this._groundStrip(chunk, 1400, 5.5, zone.ground.base, zone.ground.lit, null, this.floorMaterial));
     if (zone.sand) chunk.add(this._groundStrip(chunk, 1600, 18, zone.sand.shade, zone.sand.lit, zone.sand.base, this.floorMaterial));
   }
@@ -1897,13 +1905,17 @@ export class Terrain {
     }
     if (kind === 'runway' || kind === 'course') {
       this._addFloor(chunk,z);
-      if (kind === 'runway') this._ridge(chunk,z,passPlan(z.id,this.stage,0,0),true);
+      if (kind === 'runway' && z.id!=='ice') this._ridge(chunk,z,passPlan(z.id,this.stage,0,0),true);
       if (kind === 'course') {
         const course = makeCourse(this.stage,Math.floor(chunkOrd/3),this.approach);
         chunk.userData.course = course;
         chunk.add(buildCourse(course,z.rock,this.cliffMaterial,terrainArmorTex));
-        if (!course.open) this._ridge(chunk,z,passPlan(z.id,this.stage,chunkOrd,0),true);
+        if (!course.open && z.id!=='ice') this._ridge(chunk,z,passPlan(z.id,this.stage,chunkOrd,0),true);
       }
+      return;
+    }
+    if (z.id==='ice') {
+      this._addFloor(chunk,z);
       return;
     }
     // Author the arena starting at the exit of the approach, including

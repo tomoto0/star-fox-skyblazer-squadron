@@ -1,4 +1,4 @@
-import { lessons, reactions, waveCalls, RADIO_GAP } from './radio.mjs';
+import { lessons, reactions, waveCalls, feedback, RADIO_GAP } from './radio.mjs';
 
 // Priority and maximum useful age in game seconds. Do not put warnings in
 // the HUD's FIFO. An urgent rescue or a lesson may outlast the threat.
@@ -6,12 +6,22 @@ const rules = {
   answer:[11,RADIO_GAP+.55], warn:[10,.18], critical:[9,3], open:[8,3], last:[8,3],
   vent:[7,.38], boss:[7,4], finish:[7,2], contact:[6,1.8], scrape:[6,1.5],
   wounded:[6,2], cover:[5,RADIO_GAP+.55], recovery:[5,3], clean:[4,2.5],
+  armor:[7,2.6], move:[6,2.25], moving:[6,.65], drift:[5,1.2], scraping:[5,1.5], overshoot:[5,1.5],
   overdrive:[4,1.6], streak:[3,1.5], reflect:[2,1.2],
 };
+// One decision per optional event, including events signalled every
+// frame. A declined call must not roll again on the next frame.
+const chance = {
+  clean:.46, reflect:.28, streak:.42, recovery:.55, overdrive:.62,
+  finish:.56, vent:.57, contact:.72, cover:.55, scrape:.45, wounded:.64,
+};
+const corrections = new Set(['drift','scraping','overshoot']);
+const advice = new Set(['armor','move','moving']);
 const replies = { KIT:'VEGA', VEGA:'NOVA', NOVA:'KIT' };
 
 export class FlightRadio {
-  constructor(game,prepare) {
+  constructor(game,prepare,random=Math.random) {
+    this.random=random;
     this.game=game;
     this.prepare=prepare;
     this.pending=new Map();
@@ -25,6 +35,10 @@ export class FlightRadio {
     this.calls=waveCalls[g.wave];
     this.pending.clear();
     this.used.clear();
+    this.lastCrash=-Infinity;
+    this.correctAt=0;
+    this.tipAt=0;
+    this._resetAim();
     this.quietUntil=0;
     this.chatAt=0;
     this.low=g.hp<=g.maxHp*.30;
@@ -38,7 +52,17 @@ export class FlightRadio {
     for (const cue of Object.values(this.calls)) this.prepare(cue);
   }
 
+  _resetAim() {
+    this.hullHits=0;
+    this.lastHull=this.lastWeak=-Infinity;
+    this.steadySince=this.game.waveTimer;
+    this.steadyX=this.game.player?.x;
+    this.steadyY=this.game.player?.y;
+  }
+
   respawn() {
+    this._resetAim();
+    this.lastCrash=-Infinity;
     this.low=false;
     this.pending.clear();
   }
@@ -61,13 +85,58 @@ export class FlightRadio {
     return fallback;
   }
 
+  // Judge an actual unshielded hit. Cruising in an empty sky or
+  // boosting cleanly through a gate does not warrant a reprimand.
+  hit(src) {
+    const g=this.game, now=g.waveTimer;
+    if (g.wave<=2 || now<this.correctAt || g.hp<=.30*g.maxHp) return;
+    if (src==='crash') {
+      const again=now-this.lastCrash<=13;
+      this.lastCrash=now;
+      if (g.player.speedFactor>1.48) this.signal('overshoot');
+      else if (again) this.signal('scraping');
+      else if (g.terrain.courseAt(-20)) this.signal('scrape');
+    } else if (src==='bullet' && now-this.steadySince>2.6) {
+      this.signal('drift');
+    }
+  }
+
+  // Count only player laser impacts, never allied fire or bomb damage.
+  bossHit(weak) {
+    const g=this.game, now=g.waveTimer;
+    if (weak) {
+      this.lastWeak=now;
+      this.hullHits=0;
+      this.pending.delete('armor');
+      return;
+    }
+    if (now-this.lastHull>1.35) this.hullHits=0;
+    this.lastHull=now;
+    if (++this.hullHits>=8 && g._bossPhaseNum===1 && now-this.lastWeak>2 &&
+        now>=this.tipAt && !this.used.has('armor')) this.signal('armor');
+  }
+
+  // Called by a specific chatter opportunity, never from the frame poll.
+  offerChat(category) {
+    if (!this.canChat()) return false;
+    const chance=category==='kill'||category==='ambient' ? .36 : .58;
+    if (this.random()<chance) return true;
+    this.chatAt=this.game.waveTimer+5+4*this.random();
+    return false;
+  }
+
   signal(event,who=null,replyTo=null) {
     const g=this.game;
     if (g.state!=='playing' || g.rival.active || g._pendingClear ||
         this.used.has(event) || this.pending.has(event)) return;
-    const cue=this.calls[event] ?? (who ? reactions[event]?.[who] :
+    const cue=this.calls[event] ?? feedback[event] ?? (who ? reactions[event]?.[who] :
       reactions[event] && this.choose(event));
     if (!cue || !this.ready(cue.who)) return;
+    const rate=chance[event] ?? (rules[event]?1:chance.contact);
+    if (rate<1 && this.random()>=rate) {
+      this.used.add(event);
+      return;
+    }
     const [priority,age]=rules[event] ?? rules.contact;
     this.pending.set(event,{cue,priority,until:g.waveTimer+age,replyTo});
     this.prepare(cue);
@@ -79,8 +148,8 @@ export class FlightRadio {
     const g=this.game;
     this.lastVoice=cue.who;
     if (g.state!=='playing') return;
-    this.quietUntil=g.waveTimer+3.2;
-    this.chatAt=g.waveTimer+(g.wave<=2 ? 12 : 9);
+    this.quietUntil=g.waveTimer+4.3+this.random()*3.4;
+    this.chatAt=g.waveTimer+(g.wave<=2 ? 14 : 11)+this.random()*6;
     // On Waves 9 and 16 finish the two-person exchange. If that costs
     // us a warning, call the next volley instead of speaking too late.
     if (cue.event==='boss' && this.calls.answer) this.signal('answer',null,cue.who);
@@ -92,7 +161,7 @@ export class FlightRadio {
   // Match the scripted formation, not a wandering elite of the same type.
   contact(type,pattern) {
     if ((type==='drone' && pattern!=='skyDive') ||
-        (type==='phantom' && pattern!==(this.game.wave===13?'sidePincer':'sideSweep'))) return;
+        (type==='phantom' && pattern!==([13,19].includes(this.game.wave)?'sidePincer':'sideSweep'))) return;
     if (this.calls[type]) this.signal(type);
   }
 
@@ -120,12 +189,23 @@ export class FlightRadio {
   relevant({cue,replyTo}) {
     const g=this.game, b=g.boss;
     if (!this.ready(cue.who) || (replyTo && !this.ready(replyTo))) return false;
+    if (corrections.has(cue.event) && (g.waveTimer<this.correctAt || g.hp<=g.maxHp*.30)) return false;
+    if (advice.has(cue.event) && g.waveTimer<this.tipAt) return false;
     switch (cue.event) {
+      case 'armor': return b?.alive && !b.offscreen && g._bossPhaseNum===1 &&
+        !(b.headWeak??b.core).active && this.hullHits>=8 && g.waveTimer-this.lastHull<1.6 &&
+        b.weakpoints.some(w=>w.alive && w.active) &&
+        (![6,12,16,21].includes(g.wave) || b.weakpoints.every(w=>w.alive));
+      case 'move': return b?.alive && !b.offscreen && (g.wave===18 ? b.arsenal.index>0 :
+        g.wave===21 && b.core.active && g._bossPhaseNum===2 && g.waveTimer-this.lastWeak>4);
+      case 'moving': return b?.alive && g.wave===18 && b.bankingBack && !b.arsenal.plan;
+      case 'drift': return g.waveTimer-this.steadySince>2.6;
       case 'boss': case 'answer': return b?.alive && g._bossPhaseNum===1;
       case 'warn': return b?.alive && b.arsenal.plan && b.specialCd>=cue.duration;
       case 'vent': return b?.alive && b.arsenal.vent>=cue.duration;
       case 'open': return b?.alive && g._bossPhaseNum===2 && (b.headWeak??b.core).active;
-      case 'last': return b?.alive && g._bossPhaseNum===3;
+      case 'last': return b?.alive && g._bossPhaseNum===3 &&
+        (g.wave!==21 || (!b.arsenal.plan && b.specialCd>=cue.duration));
       case 'finish': return b?.alive && b.hp>0 && b.hp<=.20*b.maxHp;
       case 'critical': return g.hp>0 && g.hp<=g.maxHp*.30;
       case 'recovery': return g.hp>=g.maxHp*.45;
@@ -142,6 +222,12 @@ export class FlightRadio {
   update() {
     const g=this.game, now=g.waveTimer;
     if (g.state!=='playing' || g._pendingClear || g.rival.active) return;
+    const p=g.player;
+    if (p && (p.rolling || Math.hypot(p.x-this.steadyX,p.y-this.steadyY)>8)) {
+      this.steadySince=now;
+      this.steadyX=p.x;
+      this.steadyY=p.y;
+    }
     if (g.hp>0 && g.hp<=g.maxHp*.30 && !this.low) {
       this.low=true;
       this.signal('critical');
@@ -156,6 +242,12 @@ export class FlightRadio {
       if (b.arsenal.plan && b.specialCd>=this.calls.warn.duration) this.signal('warn');
       if (this.calls.vent && b.arsenal.vent>=this.calls.vent.duration) this.signal('vent');
       if (b.hp<=b.maxHp*.20) this.signal('finish');
+      if (g.wave===21 && g._bossPhaseNum===3 && !b.arsenal.plan && b.specialCd>3.5) this.signal('last');
+      if (now>=this.tipAt && now>=this.quietUntil && !g.hud.radioBusy && !b.arsenal.plan) {
+        if (g.wave===18 && b.arsenal.index>0 && b.specialCd>3.6 && !this.used.has('move')) this.signal('move');
+        else if (g.wave===18 && b.bankingBack && g._bossPhaseNum===2 && b.specialCd>3.6) this.signal('moving');
+        if (g.wave===21 && g._bossPhaseNum===2 && b.specialCd>3.4 && now-this.lastWeak>4) this.signal('move');
+      }
     }
     if (!this.pending.size) return;
     const lesson=lessons[g.wave]?.[g.lessonIndex];
@@ -165,6 +257,7 @@ export class FlightRadio {
       if (g.hud.radioBusy || (best && item.priority<=best.priority)) continue;
       const slot=item.cue.duration+RADIO_GAP+.3;
       if (lesson && now+slot>lesson.at) continue;
+      if (advice.has(key) && (now<this.quietUntil || this.reserved(slot))) continue;
       if (item.priority<6 && key!=='cover' && (now<this.quietUntil || this.reserved(slot))) continue;
       if (this.relevant(item)) best=item;
     }
@@ -172,6 +265,8 @@ export class FlightRadio {
     const cue=best.cue;
     this.pending.delete(cue.event);
     this.used.add(cue.event);
+    if (corrections.has(cue.event)) this.correctAt=now+26;
+    if (advice.has(cue.event) || cue.event==='open') this.tipAt=now+14;
     if (!cue.wave) {
       this.previous[cue.event]=cue.who;
       this.cursor=(this.cursor+1)%g.wingmates.list.length;

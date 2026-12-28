@@ -1,9 +1,10 @@
 /**
- * Zone visual definitions distilled from the four concept paintings (STAR_FOX_1..4):
+ * Four zones distilled from the original concept paintings plus the polar campaign.
  *  Z1 AZURE SEA     — luminous sunset ocean, sea stacks, golden sun reflection (concept 4)
  *  Z2 CASCADE GORGE — bright sunlit day, warm sandstone cliffs, waterfalls, cobalt river (concept 1)
  *  Z3 EMBER CANYON  — fiery amber-violet dusk canyon, dark volcanic basalt, molten glow (concept 2)
  *  Z4 DUNE SEA      — bold cerulean sky, glowing cel cumulus clouds, golden dunes (concept 3)
+ *  Z5 AURORA SHELF — fractured ice, snow cornices, cyan aurora and a solar foundry
  */
 export const ZONES = {
   sea: {
@@ -54,6 +55,20 @@ export const ZONES = {
     floorY: 0,
     music: 'ember',
   },
+  ice: {
+    id: 'ice', name: 'AURORA SHELF', terrain: 'ice', skyImage: 'sky_day', photoOpacity: .035,
+    sky: {
+      top: 0x071536, mid: 0x175381, horizon: 0x96ecea,
+      sun: 0xe5fcff, sunSize: .029, sunGlow: 0x85dbff, sunY: .17,
+      cloudTint: 0x91b6e9, clouds: .18, planet: 0x768bd3, planetRing: 0x6bf0dd,
+    },
+    fog: { color: 0x638bb8, near: 365, far: 1610 },
+    hemi: { sky: 0xe0f2ff, ground: 0x395782, i: 1.21 },
+    sun: { color: 0xffebee, i: 1.58, pos: [-.68,.48,-.64] },
+    rock: { base: 0x24487e, top: 0x76c9e3, rim: 0xd5feff },
+    ground: { base: 0x122b57, lit: 0x56a5cc },
+    floorY: 0, music: 'gorge',
+  },
   dune: {
     id: 'dune', name: 'DUNE SEA', terrain: 'dune', skyImage: 'sky_desert', photoOpacity: 0.18,
     sky: {
@@ -80,4 +95,5 @@ export const WAVE_ZONE = [null,
   ZONES.dune, ZONES.dune, ZONES.dune,
   ZONES.ember, ZONES.ember,
   ZONES.dune, ZONES.dune,
+  ZONES.ice, ZONES.ice, ZONES.ice, ZONES.ice, ZONES.ice,
 ];

@@ -14,6 +14,7 @@ function svgPortrait(bg, fg, glyph) {
 }
 
 const PORTRAITS = {
+  SABLE: './assets/ui/portrait_sable.svg',
   BOWIE: './assets/ui/portrait_bowie.png',
   THORNE: './assets/ui/portrait_thorne.png',
   REX: svgPortrait('#2c2464', '#f7b733', '★'),
@@ -544,7 +545,7 @@ export class Hud {
       this.el.dlgImg.alt = this._dlgActive.who;
       this.el.dlgImg.src = PORTRAITS[this._dlgActive.who] ?? PORTRAITS.REX;
       this.el.dlgName.textContent = this._dlgActive.who.charAt(0) + this._dlgActive.who.slice(1).toLowerCase();
-      this.el.dlg.classList.toggle('command-comms', ['REX', 'THORNE', 'BOWIE'].includes(this._dlgActive.who));
+      this.el.dlg.classList.toggle('command-comms', ['REX', 'THORNE', 'BOWIE', 'SABLE'].includes(this._dlgActive.who));
       this.el.dlgText.textContent = '';
       this.el.dlg.classList.remove('hidden');
     }

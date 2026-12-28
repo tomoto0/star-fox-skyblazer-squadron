@@ -31,7 +31,7 @@ for(const [i,d] of [1,1.25,1.75,2.15].entries()){
   last=normal*(i+1);
 }
 
-// In the last encounter the two rings must leave the same escape lane.
+// In the Rift encounter the two rings must leave the same escape lane.
 // Check the route in the player's XY plane, including the returning ring.
 for(let turn=0;turn<4;turn++){
   const fire=makeVolley(16,3,turn);
@@ -46,12 +46,12 @@ for(let turn=0;turn<4;turn++){
   }
 }
 
-const ids=[3,6,9,12,14,16];
+const ids=[3,6,9,12,14,16,18,21];
 assert.deepEqual(Object.keys(specials).map(Number),ids);
 let shots=0,triangles=0;
 for(const [i,wave] of ids.entries()){
   if(wave>=14) assert(specials[wave].warm>=1.3);
-  const zone=['sea','gorge','ember','dune','ember','dune'][i];
+  const zone=['sea','gorge','ember','dune','ember','dune','ice','ice'][i];
   const rock={base:0x18191a,top:0xafaeac};
   for(let section=2;section<18;section++){
     const rim=passPlan(zone,wave,section,0);
@@ -131,4 +131,4 @@ for(const [i,wave] of ids.entries()){
   gun.destroy();
   assert(!scene.children.includes(gun.fx));
 }
-console.log('Checked six batteries ('+triangles+' triangles), '+shots+' attack samples, warning, retreat, weak points, arena and projectile sweeps.');
+console.log('Checked eight batteries ('+triangles+' triangles), '+shots+' attack samples, warning, retreat, weak points, arena and projectile sweeps.');

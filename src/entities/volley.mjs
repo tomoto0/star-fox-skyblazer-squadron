@@ -7,6 +7,8 @@ export const specials = {
   12: { name:'BATTERY SWEEP',  cue:'CHANGE ALTITUDE',color:0xffab58, warm:1.14, rest:4.9 },
   14: { name:'ECLIPSE BLOOM',  cue:'DODGE DIAGONALLY',color:0xeb78ff,warm:1.38, rest:5.1 },
   16: { name:'RIFT COLLAPSE',  cue:'FIND THE GAP',   color:0x63eaff, warm:1.34, rest:5.0 },
+  18: { name:'SCISSOR CUT',    cue:'BREAK DIAGONALLY',color:0xff557f,warm:1.42, rest:5.55 },
+  21: { name:'SOLAR TIDE',     cue:'CLIMB OR DIVE',  color:0xffac43, warm:1.48, rest:4.85 },
 };
 
 // A focused beam holds its own against armour even if no laser pickup
@@ -66,6 +68,23 @@ export function makeVolley(wave,phase,index) {
       }
       add(.34,0,0,'rail',166);
       if(late) for(const s of [-1,1]) add(1.04,s*32,-s*22,final?'spiral':'torpedo',99,s);
+      break;
+    case 18:
+      // A horizontal slash, then a vertical cut at the original lock.
+      // Moving diagonally clears both even in the faster second phase.
+      for (let i=-3;i<=3;i++) {
+        add(.04*(i+3),sign*i*13,0,'plasma',139,sign);
+        add((late?.49:.63)+.04*(3-i),0,sign*i*12,'bolt',146,-sign);
+      }
+      break;
+    case 21:
+      // Two curved fronts approach the centre from opposite sides. Leave
+      // clear space above and below the lock even during the third crest.
+      for (let j=0;j<(final?3:2);j++) for (let i=-3;i<=3;i++) {
+        const side=j%2 ? -sign : sign;
+        const rise=j===2 ? 0 : side*i*i*1.6;
+        add(.48*j+.045*(3+side*i),i*(late?14:16),rise,j===1?'superwave':'plasma',j===2?155:132,side);
+      }
       break;
     default: throw new RangeError('No boss volley for wave '+wave);
   }

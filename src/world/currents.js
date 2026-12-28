@@ -18,8 +18,8 @@ export class Currents {
     this.zone = zone;
     this.travel = wave * 43;
     const mat = this.mesh.material;
-    mat.color.setHex(({sea:0x29465b,gorge:0x192f3d,ember:0xffb665,dune:0xffedbc})[zone] ?? 0xffedbc);
-    mat.opacity = zone === 'dune' ? 0.38 : zone === 'ember' ? 0.85 : 0.78;
+    mat.color.setHex(({sea:0x29465b,gorge:0x192f3d,ember:0xffb665,ice:0xaffaff,dune:0xffedbc})[zone] ?? 0xffedbc);
+    mat.opacity = zone === 'ice' ? .54 : zone === 'dune' ? 0.38 : zone === 'ember' ? 0.85 : 0.78;
   }
   update(dt, speed, time) {
     if (!this.mesh.visible) return;

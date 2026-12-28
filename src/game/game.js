@@ -296,8 +296,8 @@ export class Game {
     const unlocked = !!this.progress?.afterburnerUnlocked;
     $('title-unlock')?.classList.toggle('hidden', !unlocked);
     if ($('title-foot')) $('title-foot').textContent = unlocked
-      ? 'WAVE 1 – 16  ·  4 COMBAT ZONES  ·  6 BOSSES  ·  AFTERBURNER+'
-      : 'WAVE 1 – 16  ·  4 COMBAT ZONES  ·  6 BOSSES';
+      ? 'WAVE 1 – 21  ·  5 COMBAT ZONES  ·  8 BOSSES  ·  AFTERBURNER+'
+      : 'WAVE 1 – 21  ·  5 COMBAT ZONES  ·  8 BOSSES';
   }
   _showModeSelect() {
     if (this.sortie.loading) {
@@ -1232,6 +1232,7 @@ export class Game {
   damagePlayer(dmg, src = '', meta = null) {
     if (this.player.invuln > 0 || this.player.rolling || this.state !== 'playing') return;
     this.hp -= dmg;
+    this.flightRadio.hit(src);
     this.player.triggerDamageShield();
     this.hud.hurt();
     const heavy = dmg >= 15 || src === 'crash' || src === 'mine' || src === 'ram';
@@ -1598,6 +1599,7 @@ export class Game {
           this._recordHit();
           this.hud.hitConfirm(hit.kind === 'weak');
           audio.bossHit(hit.kind === 'weak');
+          this.flightRadio.bossHit(hit.kind==='weak');
           this.particles.laserImpact(bp.x, bp.y, bp.z, Math.min(b.level, 3), hit.kind === 'weak');
           this.particles.impact(bp.x, bp.y, bp.z, hit.kind === 'weak' ? 'heavy' : 'orb', hit.kind === 'weak' ? 1.15 : 0.78);
           this.boss.addScorch(bp);
@@ -1900,7 +1902,6 @@ export class Game {
       if (!struck || dmg > struck.dmg) struck = { cx, cy, dmg, isStructure };
     });
     if (struck) {
-      if (P.invuln<=0 && this.terrain.courseAt(PLAYER_Z)) this.flightRadio.signal('scrape');
       if (struck.isStructure) this.particles.structureHit(P.x, P.y, PLAYER_Z, 1.35);
       else this.particles.terrainChip(P.x, P.y, PLAYER_Z, this.zone?.id, 1.25);
       if (P.invuln <= 0) {

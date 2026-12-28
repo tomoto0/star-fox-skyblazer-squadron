@@ -25,7 +25,7 @@ const MIME = {
 // and Meta's external preview agents all receive the small static card document.
 const CRAWLER_RE = /Twitterbot|TwitterPreview|facebookexternalhit|Facebot|Instagram|InstagramBot|Meta-ExternalAgent|Meta-ExternalFetcher|LinkedInBot|WhatsApp|Slackbot|Discordbot|TelegramBot|Line\/|LINE\/|Googlebot/i;
 const TITLE = 'STAR FOX — SKYBLAZER SQUADRON';
-const DESCRIPTION = '4つの戦闘ゾーン、16 Wave、6ボスに挑む3Dレールシューティング。仲間とともに戦術飛行で空域を奪還せよ。';
+const DESCRIPTION = '5つの戦闘ゾーン、21 Wave、8ボスに挑む3Dレールシューティング。仲間とともに戦術飛行で空域を奪還せよ。';
 
 function getOrigin(req) {
   if (PUBLIC_ORIGIN) return PUBLIC_ORIGIN;

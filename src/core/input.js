@@ -1,4 +1,7 @@
 /** Keyboard, mouse, gamepad, and mobile touch input state. */
+const FLIGHT_KEYS = new Set(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown',
+  'KeyA','KeyD','KeyW','KeyS','Space','KeyC','KeyB','KeyQ','KeyE']);
+
 export class Input {
   constructor(canvas) {
     this.keys = new Set();
@@ -47,18 +50,20 @@ export class Input {
     document.body.classList.toggle('touch-device', this.touch.capable);
 
     window.addEventListener('keydown', (e) => {
-      if (e.repeat || e.target?.matches?.('input, textarea, [contenteditable=true]')) return;
+      if (e.target?.matches?.('input, textarea, [contenteditable=true]')) return;
       const k = e.code;
+      // Command is thrust, so a single Command + arrow must still steer.
+      // Cancel browser actions on flight keys, including key repeat.
+      if (this.flightEnabled && (k.startsWith('Meta') || k.startsWith('Alt') ||
+          ((e.metaKey || e.altKey) && FLIGHT_KEYS.has(k)))) e.preventDefault();
+      if (e.repeat) {
+        if (this.flightEnabled && FLIGHT_KEYS.has(k)) this.keys.add(k);
+        return;
+      }
       this.keys.add(k);
       this.pressedThisFrame.add(k);
 
-      // Record a Cmd(Command)-modified arrow as a distinct roll chord even
-      // though macOS may swallow the arrow keyup while Meta is held.
-      if (e.metaKey && (k === 'ArrowLeft' || k === 'ArrowRight')) {
-        this.pressedThisFrame.add(k === 'ArrowLeft' ? 'RollLeft' : 'RollRight');
-        this._lastTap.t = 0;
-        e.preventDefault();
-      } else if (k === 'KeyA' || k === 'ArrowLeft' || k === 'KeyD' || k === 'ArrowRight') {
+      if (k === 'KeyA' || k === 'ArrowLeft' || k === 'KeyD' || k === 'ArrowRight') {
         // Classic Star Fox double-tap left/right barrel roll (250ms window)
         const dir = (k === 'KeyA' || k === 'ArrowLeft') ? -1 : 1;
         const now = performance.now();
@@ -71,7 +76,7 @@ export class Input {
         }
       }
 
-      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ControlLeft'].includes(k)) {
+      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(k)) {
         // Do not hijack Space/Arrows while typing in the callsign input
         const tag = document.activeElement?.tagName;
         if (tag !== 'INPUT' && tag !== 'TEXTAREA') e.preventDefault();
@@ -80,10 +85,11 @@ export class Input {
 
     window.addEventListener('keyup', (e) => {
       this.keys.delete(e.code);
-      // Meta/Cmd release: macOS often drops other keyups while Cmd is held,
-      // so clear movement keys to avoid a stuck direction.
-      if (e.code === 'MetaLeft' || e.code === 'MetaRight') {
-        for (const c of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyA', 'KeyD', 'KeyW', 'KeyS']) this.keys.delete(c);
+      // macOS can drop other keyups under Command. Clear held actions
+      // after the last Command key lifts so they cannot stick.
+      if ((e.code === 'MetaLeft' || e.code === 'MetaRight') && !this.down('MetaLeft','MetaRight')) {
+        for (const c of FLIGHT_KEYS) this.keys.delete(c);
+        this._lastTap.dir = 0;
       }
     });
 
@@ -226,6 +232,7 @@ export class Input {
 
   /** Show controls only while the player can issue flight commands. */
   setTouchEnabled(enabled) {
+    this.flightEnabled = !!enabled;
     const active = !!enabled && this.touch.capable && !!this.touchEl;
     this.touch.enabled = active;
     this.touchEl?.classList.toggle('hidden', !active);
@@ -374,6 +381,6 @@ export class Input {
   }
   get firing() { return this.down('Space', 'MouseLeft') || this.gamepad.firing || !!this.settings.autoFire; }
   get chargeHeld() { return this.down('KeyC') || !!this.mouse.rightDown || this.gamepad.chargeHeld; }
-  get boosting() { return this.down('ShiftLeft', 'ShiftRight') || this.gamepad.boosting; }
-  get braking() { return this.down('ControlLeft', 'ControlRight', 'KeyX') || this.gamepad.braking; }
+  get boosting() { return this.down('MetaLeft', 'MetaRight', 'Boost') || this.gamepad.boosting; }
+  get braking() { return this.down('AltLeft', 'AltRight', 'Brake') || this.gamepad.braking; }
 }

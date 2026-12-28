@@ -1,6 +1,7 @@
 import { releaseInterceptor, attackOffset } from '../world/intercepts.mjs';
 import { enemyReloadRate, leadTime } from '../game/balance.mjs';
 import { BULLET } from './projectiles.js';
+import { buildSkate, buildWeaver } from '../refit/polarFleet.mjs';
 import { refineEnemy } from '../refit/armor.js';
 import * as THREE from 'three';
 import { buildDrone, buildLancer, buildPod, buildTurret, buildMine, buildRay, buildGunship, buildSeeker, buildSniper, buildStrafer, buildBomber, buildFlak, buildAABattery, buildHovertank, buildLauncher, buildSaucer, buildCarrier, buildSiegeCarrier, buildBreacher, buildValkyrie, buildVanguard, buildKraken, buildSilo, buildWyrm, buildScorpion, SHIP_MODELS } from './shipFactory.js';
@@ -20,6 +21,8 @@ HP_BAR_GEO.userData.shared = true;
  * destruction `tier` ('small' | 'medium' | 'heavy') driving explosion scale,
  * dying spin-outs, debris burst, and hitstop punch! */
 const STATS = {
+  skate:       { hp: 10, r: 8.2, score: 220, tier: 'medium', linger: 2.1 },
+  weaver:      { hp: 18, r: 9.1, score: 300, tier: 'medium', linger: 3.0 },
   drone:       { hp: 3,  r: 7.2,  score: 15,   tier: 'small',  linger: 2.0 },
   lancer:      { hp: 5,  r: 8.2,  score: 35,   tier: 'medium', linger: 2.3 },
   pod:         { hp: 11, r: 8.2,  score: 60,   tier: 'medium', linger: 2.6 },
@@ -63,6 +66,7 @@ const STATS = {
 };
 
 const BUILDERS = {
+  skate: buildSkate, weaver: buildWeaver,
   drone: buildDrone, lancer: buildLancer, pod: buildPod, turret: buildTurret, mine: buildMine, ray: buildRay,
   gunship: buildGunship, seeker: buildSeeker, sniper: buildSniper,
   strafer: buildStrafer, bomber: buildBomber, flak: buildFlak, aabattery: buildAABattery, hovertank: buildHovertank, launcher: buildLauncher,
@@ -77,10 +81,11 @@ const BUILDERS = {
 };
 
 const HEAVY_TYPES = new Set(['skyraider', 'carrier', 'gunship', 'bomber', 'dreadwing', 'frigate', 'gunboat', 'mech', 'quadtank', 'trilobite', 'siegecarrier', 'aabattery']);
-const ELITE_TYPES = new Set(['seeker', 'sniper', 'strafer', 'fighter', 'skytalon', 'harrier', 'phantom', 'saucer', 'scout', 'relaydrone', 'breacher', 'valkyrie', 'vanguard', 'kraken', 'wyrm', 'scorpion']);
+const ELITE_TYPES = new Set(['skate', 'weaver', 'seeker', 'sniper', 'strafer', 'fighter', 'skytalon', 'harrier', 'phantom', 'saucer', 'scout', 'relaydrone', 'breacher', 'valkyrie', 'vanguard', 'kraken', 'wyrm', 'scorpion']);
 const SMALL_REGULAR_TYPES = new Set(['drone', 'lancer', 'ray', 'relaydrone', 'scout', 'pod']);
 const ENTRY_MODES = new Set(['rear', 'rearPincer', 'sideSweep', 'sidePincer', 'skyDive', 'helixSurround']);
 const ALLY_TARGET_CAPABLE = new Set([
+  'skate', 'weaver',
   'drone', 'relaydrone', 'lancer', 'ray', 'turret', 'seeker', 'sniper', 'strafer',
   'flak', 'aabattery', 'saucer', 'carrier', 'skyraider', 'scout', 'fighter', 'skytalon', 'harrier',
   'phantom', 'trilobite', 'cannon', 'shorecannon', 'siegecarrier',
@@ -692,6 +697,7 @@ export class Enemies {
       }
 
       this._updateCombatVisual(e, dt, game);
+      e.mesh.userData.articulate?.(e.age,clamp(1-e.fireCd/.60,0,1));
       this._assignAllyTarget(e, player, wingmates, dt);
 
       // ---- Curved 3D multi-vector entry trajectory (rear overtake, lateral cut-in, sky dive, spiral surround) ----
@@ -828,6 +834,36 @@ export class Enemies {
       }
 
       switch (e.type) {
+        case 'skate':
+        case 'weaver': {
+          const skate=e.type==='skate', t=e.age*(skate?1.85:1.33)+e.phase;
+          const prev=p.x;
+          // Skates dive through their turn. Weavers brake while winding up
+          // so the pilot can read the two rotor ports before the second fan.
+          const rate=skate ? 5.2 : e.fireCd<.58 ? .46 : 3.3;
+          p.x=damp(p.x,clamp(e.x0+Math.sin(t)*(skate?34:26),-128,128),rate,dt);
+          p.y=damp(p.y,clamp(e.y0+(skate?16*Math.cos(t*1.42):8*Math.sin(t*.8)),11,88),rate,dt);
+          e.mesh.rotation.z=clamp((prev-p.x)*.012/Math.max(.001,dt),-.81,.81);
+          e.mesh.rotation.x=skate?.19*Math.sin(t*1.42):-.09;
+          e.fireCd-=reloadDt;
+          if (e.fireCd<=0 && p.z>-228 && p.z<-95) {
+            e.fireCd=skate?1.94:2.78;
+            const sign=e.attackIdx++%2?1:-1;
+            const shoot=side=>{
+              if (!e.alive || e.dying || p.z>-88 || this.terrain?.traceCourse(p,player.mesh.position,1)) return;
+              const from=e.mesh.localToWorld(new THREE.Vector3(side*(skate?1.5:5.9),0,skate?4:1.7));
+              game.particles.weaponTelegraph(from.x,from.y,from.z,skate?0xff653e:0x51eeff,.7);
+              this._aimedShot(e,player,proj,skate?'plasma':'bolt',side===sign?.86:1.12,from);
+              if (!skate) for(const i of [-1,1]) {
+                const dir=new THREE.Vector3(player.x+16*i,player.y+side*i*11,PLAYER_Z).sub(from);
+                proj.fireEnemy(from.clone(),dir,'bolt');
+              }
+            };
+            shoot(sign);
+            this._scheduleShot(skate?.18:.44,()=>shoot(-sign));
+          }
+          break;
+        }
         case 'drone': {
           // 8 Star Fox squadron-coordinated acrobatic maneuvers!
           const closeK = clamp((p.z + 210) / 170, 0, 1);
@@ -2299,7 +2335,7 @@ export class Enemies {
 
       // Escort fighters break off their attack run rather than chasing
       // the cockpit through a boss's firing lane or ridge fork. Commit to one bank.
-      if ((e.type==='harrier' || e.type==='phantom') &&
+      if ((e.type==='harrier' || e.type==='phantom' || e.type==='skate') &&
           p.z>-108 && p.z<PLAYER_Z && !e.dying &&
           (game.boss?.alive || this.terrain?.passChunkAt(p.z,36)?.userData.pass)) {
         e.exitSide ??= p.x<player.x ? -1 : 1;
@@ -2410,7 +2446,7 @@ export class Enemies {
 
     const w = game.wave ?? this.difficultyWave ?? 1;
     this.eliteTimer=Math.max(this.eliteTimer,1.8);
-    this.ambushTimer = Math.max(2.7, rand(7.6, 10.2) - (w - 1) * 0.34);
+    this.ambushTimer = Math.max(2.7, rand(7.6, 10.2) - (Math.min(16,w) - 1) * 0.34);
 
     const zid = game.zone?.id ?? 'sea';
     const overWater = zid === 'sea' || zid === 'gorge';
@@ -2447,7 +2483,7 @@ export class Enemies {
 
     if (kind === 'surfacePop') {
       // Zone-matched sudden emergence from ocean, canyon floor, magma, or desert sand!
-      const zonePool = zid === 'sea' ? ['kraken', 'breacher']
+      const zonePool = zid === 'ice' ? ['silo'] : zid === 'sea' ? ['kraken', 'breacher']
         : zid === 'gorge' ? ['silo', 'kraken', 'breacher']
         : zid === 'ember' ? ['wyrm', 'silo']
         : ['scorpion', 'silo', 'wyrm'];
@@ -2468,6 +2504,10 @@ export class Enemies {
       return;
     }
 
+    if (kind === 'breach' && zid==='ice') {
+      this.formation('skate',3,'skyDive',{y:49,noScale:true});
+      return;
+    }
     if (kind === 'breach') {
       const count = tier; // 1 (W1-4), 2 (W5-10), 3 (W11-16)
       for (let k = 0; k < count; k++) {

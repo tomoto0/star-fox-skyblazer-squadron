@@ -11,7 +11,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#101936">
 <!-- SOCIAL_META: server.mjs injects absolute OGP and X Card tags for every HTML response. -->
-<link rel="stylesheet" href="./css/style.css?v=flight-18">
+<link rel="stylesheet" href="./css/style.css?v=flight-19">
 <script type="importmap">
 {
   "imports": {
@@ -59,7 +59,7 @@
     <!-- top center : tactical wave progress (auto-hides during boss bar) -->
     <div id="wave-status">
       <div id="wave-status-row">
-        <span id="wave-tag">W01 / 16</span>
+        <span id="wave-tag">W01 / 21</span>
         <span id="wave-zone">AZURE SEA</span>
         <span id="wave-hostiles">HOSTILES 00</span>
       </div>
@@ -171,8 +171,8 @@
       <div id="title-controls">
         <div class="ctl"><b>MOVE</b> WASD / ARROWS / MOUSE / GAMEPAD</div>
         <div class="ctl"><b>FIRE</b> SPACE / CLICK / <b>F</b> AUTO-FIRE &nbsp;·&nbsp; <b>3× LOCK-ON</b> HOLD C / RIGHT-CLICK</div>
-        <div class="ctl"><b>BARREL ROLL</b> DOUBLE-TAP A/D or ←/→, Q/E, ⌘+←/→ — deflects fire back!</div>
-        <div class="ctl"><b>BOOST</b> SHIFT &nbsp;·&nbsp; <b>BRAKE</b> CTRL &nbsp;·&nbsp; <b>BOMB</b> B (2nd tap = MEGA BLAST 💥)</div>
+        <div class="ctl"><b>BARREL ROLL</b> DOUBLE-TAP A/D or ←/→, Q/E — deflects fire back!</div>
+        <div class="ctl"><b>BOOST</b> ⌘ COMMAND &nbsp;·&nbsp; <b>BRAKE</b> ⌥ OPTION &nbsp;·&nbsp; <b>BOMB</b> B (2nd tap = MEGA BLAST 💥)</div>
         <div class="ctl"><b>PAUSE / OPTIONS</b> ESC / P &nbsp;·&nbsp; <b>MUTE</b> M</div>
       </div>
       <div id="title-unlock" class="hidden">AFTERBURNER+ UNLOCKED &nbsp;·&nbsp; PRESS <b>Q</b> FOR SIGNAL ARCHIVE</div>
@@ -191,7 +191,7 @@
         </div>
       </div>
     </div>
-    <div id="title-foot">WAVE 1 – 16 &nbsp;·&nbsp; 4 COMBAT ZONES &nbsp;·&nbsp; 6 BOSSES</div>
+    <div id="title-foot">WAVE 1 – 21 &nbsp;·&nbsp; 5 COMBAT ZONES &nbsp;·&nbsp; 8 BOSSES</div>
   </div>
 
   <div id="leaderboard-screen" class="hidden" aria-hidden="true">
@@ -403,8 +403,8 @@
       <button type="button" class="touch-button touch-lock" data-touch="KeyC" aria-label="チャージロックオン"><span>LOCK</span></button>
       <button type="button" class="touch-button touch-bomb" data-touch="KeyB" aria-label="ボム"><span>BOMB</span></button>
       <button type="button" class="touch-button touch-fire" data-touch="Space" aria-label="連射"><span>FIRE</span></button>
-      <button type="button" class="touch-button touch-boost" data-touch="ShiftLeft" aria-label="ブースト"><span>BOOST</span></button>
-      <button type="button" class="touch-button touch-brake" data-touch="ControlLeft" aria-label="ブレーキ"><span>BRAKE</span></button>
+      <button type="button" class="touch-button touch-boost" data-touch="Boost" aria-label="ブースト"><span>BOOST</span></button>
+      <button type="button" class="touch-button touch-brake" data-touch="Brake" aria-label="ブレーキ"><span>BRAKE</span></button>
       <div class="touch-roll-pair" aria-label="バレルロール">
         <button type="button" class="touch-button touch-roll touch-roll-left" data-touch="RollLeft" aria-label="左ロール"><span>↶&nbsp; ROLL</span></button>
         <button type="button" class="touch-button touch-roll touch-roll-right" data-touch="RollRight" aria-label="右ロール"><span>ROLL &nbsp;↷</span></button>
@@ -439,6 +439,6 @@
     <div class="upgrade-foot">PRESS <b>1</b> / <b>2</b> / <b>3</b> OR CLICK A MODULE TO INSTALL</div>
   </div>
 </div>
-<script type="module" src="./src/main.js?v=flight-18"></script>
+<script type="module" src="./src/main.js?v=flight-19"></script>
 </body>
 </html>

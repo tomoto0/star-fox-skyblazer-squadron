@@ -19,6 +19,11 @@ const runs = [null,
   ['phantom',     3, 125, 57, 'cross',        1,  .62, 2.51],
   ['harrier',     5, 138, 55, 'corkscrew',    1,  .65, 3.48],
   ['phantom',     3, 108, 54, 'corkscrew',   -1,  .56, 2.82],
+  ['skate',       4, 144, 50, 'braid',        1,  .57, 2.43],
+  ['skate',       3, 102, 52, 'peel',        -1,  .55, 2.56],
+  ['skate',       4, 134, 52, 'corkscrew',   -1,  .53, 2.80],
+  ['weaver',      3, 125, 61, 'braid',       -1,  .48, 2.15],
+  ['skate',       3, 108, 56, 'rise',         1,  .59, 2.50],
 ];
 
 export function interceptPlan(wave,sequence=0) {
@@ -41,6 +46,7 @@ export function attackOffset(run,age,z,out) {
   const t=age*plan.rate+rank*.63;
   let x=side*.74, y=plan.pitch;
   switch(plan.motion) {
+    case 'braid': x*=Math.cos(t); y*=side*Math.sin(2*t); break;
     case 'peel': x*=Math.min(1,age*.64); y*=Math.cos(t); break;
     case 'cross': x*=Math.cos(t); y*=side*Math.sin(t); break;
     case 'dive': y*=Math.cos(Math.min(Math.PI,age*plan.rate)); x*=.65+.34*Math.sin(t); break;

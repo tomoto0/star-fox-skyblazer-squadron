@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { rand, TAU, clamp } from '../core/util.js';
 
 const PROFILES = {
+  ice:   { haze: 0x8fbce9, mote: 0xc8faff, flare: 0x70f7ff, opacity: .15, drift: .65, low: 18, high: 98 },
   sea:   { haze: 0xb9e6ff, mote: 0x8ee7ff, flare: 0xffd89a, opacity: 0.17, drift: 0.58, low: 10, high: 86 },
   gorge: { haze: 0xd7f4ff, mote: 0xb7edff, flare: 0xffffff, opacity: 0.22, drift: 0.46, low: 18, high: 126 },
   ember: { haze: 0x4a2636, mote: 0xff7b3f, flare: 0xffc07b, opacity: 0.28, drift: 0.72, low: 16, high: 118 },

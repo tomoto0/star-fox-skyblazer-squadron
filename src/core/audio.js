@@ -302,7 +302,7 @@ export class AudioEngine {
   }
 
   // Load a line as soon as it enters the subtitle queue. Retain only
-  // a few seconds of decoded dialogue on mobile, even after 16 waves.
+  // a few seconds of decoded dialogue on mobile, even after 21 waves.
   prepareSpeech(cue) {
     if (!cue || !this.ctx || !this.enabled || this._movie) return;
     if (!this._voices.has(cue.id)) {

@@ -27,6 +27,11 @@ const vistas=[null,
   [0x160f35,0xec5363,0xfe4878,.28,1.68,.45],
   [0x281651,0xe4a3ec,0xac62df,.44,1.34,.64],
   [0x060f30,0x51bada,0x8087ff,-.32,1.82,.90],
+  [0x042554,0x7eeed4,0x69c9fe,.43,1.66,1.45],
+  [0x21104e,0xf88bba,0x9d86fe,-.26,1.28,1.14],
+  [0x05173e,0x64c3f9,0x409cff,-.44,1.98,1.27],
+  [0x0b2451,0xffbe90,0x8096fd,.16,1.58,1.56],
+  [0x12062c,0xfc957b,0xa679e1,.37,1.24,1.79],
 ];
 
 export class Sky {
@@ -92,6 +97,18 @@ export class Sky {
             float sheet=smoothstep(-.028,.01,dy)*exp(-max(0.,dy)*7.);
             float rays=.71+.18*sin(a*162.+sin(a*17.)*7.+uDrift)+.11*cos(a*81.-uDrift);
             col+=mix(vec3(.1,.9,.93),vec3(.62,.22,.99),smoothstep(0.,.16,dy))*uAurora*sheet*rays;
+          }
+          if(uAurora>1. && h>0.){
+            float a=atan(dir.x,-dir.z);
+            float fold=a+.08*sin(8.*a-uDrift*.4)+.025*sin(24.*a+uDrift);
+            float t=h-.15-.06*sin(fold*6.+uDrift*.55);
+            float curtain=smoothstep(-.01,.012,t)*exp(-max(0.,t)*12.);
+            float strand=.70+.21*sin(fold*171.+4.*h)+.09*cos(fold*370.-uDrift);
+            vec2 stars=vec2(a*126.,h*134.);
+            float star=step(.994,fract(sin(dot(floor(stars),vec2(31.61,7.18)))*7149.36));
+            col+=smoothstep(1.,1.3,uAurora)*(
+              vec3(.02,.72,.48)*curtain*strand+
+              vec3(.72,.9,1.)*star*(1.-smoothstep(.02,.20,length(fract(stars)-.5)))*smoothstep(.11,.33,h));
           }
           // Subtle painterly grain so smooth gradients never band
           col += (fract(sin(dot(dir.xy, vec2(12.9898,78.233))) * 43758.5453) - 0.5) * 0.009;
@@ -347,6 +364,7 @@ export class Sky {
   setZone(zone, dur = 2.5) {
     const s = zone.sky;
     const mtnPresets = {
+      ice:   { base: 0x192256, mid: 0x356396, peak: 0xc5feff, snow: .53 },
       sea:   { base: 0x2b4363, mid: 0x655e7c, peak: 0xffc494, snow: 0.76 },
       gorge: { base: 0x2f5e64, mid: 0x608a7e, peak: 0xf4fbff, snow: 0.62 },
       ember: { base: 0x261529, mid: 0x612a3b, peak: 0xff823e, snow: 0.70 },

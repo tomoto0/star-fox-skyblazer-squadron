@@ -265,7 +265,7 @@ export const WAVES = [null,
     ],
   },
 
-  /* ============ FINAL ZONE — RIFT CITADEL ============ */
+  /* ============ RIFT CITADEL ============ */
   {
     zone: ZONES.dune, length: 86, boss: null,
     events: [
@@ -300,9 +300,88 @@ export const WAVES = [null,
       ev(8.8, 'form', 'wyrm', 2, 'popup', { noScale: true }),                  // sudden drill-wyrms before final boss!
       ev(9.0, 'rings', 4, 0, 16, 0, 4),
       ev(12.5, 'alert', '⚠ RIFT HARBINGER BREACHING'),
-      ev(13.0, 'say', 'BOWIE', 'No more running. We close it here!', 3.2),
+      ev(13.0, 'say', 'BOWIE', 'One last push through the citadel!', 3.2),
+    ],
+  },
+
+  /* ============ AURORA SHELF ============ */
+  {
+    zone: ZONES.ice, length: 78, boss: null,
+    events: [
+      ev(2, 'form', 'skate', 3, 'vee', {y: 47, noScale:true}),
+      ev(9, 'say', 'JUNO', 'The rift is still open. That power trail leads to the ice shelf!', 3.5),
+      ev(13, 'form', 'skytalon', 4, 'rear', {y:36, noScale:true}),
+      ev(17, 'rings', 4, -25, 23, 8, 4),
+      ev(23, 'form', 'skate', 4, 'line', {y:58, noScale:true}),
+      ev(27, 'form', 'sniper', 2, 'sides', {y:31, noScale:true}),
+      ev(33, 'pick', 'laser', 8, 28),
+      ev(38, 'form', 'weaver', 2, 'line', {y:43, noScale:true}),
+      ev(43, 'form', 'skate', 3, 'vee', {y:57, noScale:true}),
+      ev(51, 'taskforce', 'pincer', {x:0, y:57}),
+      ev(57, 'pick', 'bomb', 0, 18),
+      ev(64, 'form', 'weaver', 2, 'sides', {y:34, noScale:true}),
+      ev(68, 'form', 'skate', 4, 'line', {y:62, noScale:true}),
+      ev(74, 'rings', 4, 16, 36, -6, -3),
+    ],
+  },
+  {
+    zone: ZONES.ice, length: 17, boss: 'Nightjar', bossAt:16,
+    events: [
+      ev(2, 'form', 'skate', 3, 'vee', {y:55, noScale:true}),
+      ev(7, 'rings', 4, -19, 28, 7, 5),
+      ev(10, 'say', 'SABLE', 'You took the citadel. Now try to keep up.', 3),
+      ev(13, 'alert', '⚠ SABLE  /  NIGHTJAR'),
+    ],
+  },
+  {
+    zone: ZONES.ice, length: 83, boss: null,
+    events: [
+      ev(2, 'form', 'weaver', 2, 'line', {y:53, noScale:true}),
+      ev(13, 'form', 'skate', 3, 'vee', {y:29, noScale:true}),
+      ev(17, 'pick', 'laser', 4, 22),
+      ev(22, 'form', 'harrier', 4, 'skyDive', {y:55, noScale:true}),
+      ev(27, 'form', 'weaver', 2, 'line', {y:37, noScale:true}),
+      ev(33, 'form', 'phantom', 3, 'sidePincer', {y:61, noScale:true}),
+      ev(40, 'say', 'THORNE', 'The tunnels bend back on themselves. Brake before the turn!', 3),
+      ev(45, 'pick', 'health', -6, 24),
+      ev(50, 'form', 'skate', 4, 'vee', {y:57, noScale:true}),
+      ev(55, 'taskforce', 'pincer', {x:20, y:48}),
+      ev(63, 'form', 'weaver', 2, 'line', {y:49, noScale:true}),
+      ev(69, 'form', 'fighter', 4, 'rear', {y:32, noScale:true}),
+      ev(75, 'form', 'skate', 4, 'line', {y:43, noScale:true}),
+      ev(79, 'rings', 4, 16, 18, -6, 4),
+    ],
+  },
+  {
+    zone: ZONES.ice, length: 88, boss: null,
+    events: [
+      ev(2, 'form', 'weaver', 2, 'line', {y:34, noScale:true}),
+      ev(11, 'form', 'skate', 3, 'vee', {y:61, noScale:true}),
+      ev(16, 'rings', 4, -12, 20, 7, 4),
+      ev(22, 'form', 'phantom', 3, 'sideSweep', {y:56, noScale:true}),
+      ev(28, 'form', 'weaver', 3, 'line', {y:48, noScale:true}),
+      ev(34, 'pick', 'bomb', 6, 18),
+      ev(38, 'form', 'skate', 5, 'vee', {y:57, noScale:true}),
+      ev(45, 'taskforce', 'siege', {x:-28, y:69, escorts:4, hpMul:1.04}),
+      ev(53, 'form', 'weaver', 2, 'sides', {y:52, noScale:true}),
+      ev(59, 'form', 'harrier', 4, 'sidePincer', {y:28, noScale:true}),
+      ev(65, 'pick', 'laser', 0, 21),
+      ev(69, 'form', 'skate', 4, 'line', {y:42, noScale:true}),
+      ev(75, 'form', 'weaver', 2, 'line', {y:55, noScale:true}),
+      ev(79, 'form', 'fighter', 4, 'rear', {y:31, noScale:true}),
+      ev(84, 'rings', 5, -14, 19, 6, 4),
+    ],
+  },
+  {
+    zone: ZONES.ice, length: 19, boss: 'CoronaEngine', bossAt:18,
+    events: [
+      ev(2, 'form', 'skate', 3, 'vee', {y:58, noScale:true}),
+      ev(8, 'say', 'REX', 'The Corona Engine. Destroy both relays to open the iris!', 3.4),
+      ev(10, 'rings', 4, 15, 38, -5, 6),
+      ev(13, 'pick', 'bomb', 0, 35),
+      ev(15, 'alert', '⚠ CORONA ENGINE  /  FINAL DEFENSE'),
     ],
   },
 ];
 
-export const FINAL_WAVE = 16;
+export const FINAL_WAVE = WAVES.length - 1;

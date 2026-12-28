@@ -1,3 +1,4 @@
+import { nightjar, coronaEngine } from '../refit/polarFleet.mjs';
 import { gunTube, stationVents } from '../refit/artillery.mjs';
 import { buildThrusterPlume } from '../refit/plume.js';
 import { fitting } from '../refit/fittings.js';
@@ -2196,7 +2197,7 @@ export class ObsidianMatriarch extends BossBase {
 }
 
 /* ============================================================================
- * WAVE 16 — RIFT HARBINGER (Dimensional Singularity Orbital Citadel — Final Boss)
+ * WAVE 16 — RIFT HARBINGER (Dimensional Singularity Orbital Citadel)
  * Faces the player (+Z) with commanding hovering presence (`rotation.y` sways
  * dramatically instead of turning its back!), uniting `aero_station_ring.glb` with:
  * - 4 massive radial structural bridge spokes locking outer ring → pylons → core
@@ -2410,4 +2411,196 @@ export class RiftHarbinger extends BossBase {
   }
 }
 
-export const BOSS_BY_WAVE = { 3: TempestRay, 6: CascadeWarden, 9: EmberSerpent, 12: DreadSovereign, 14: ObsidianMatriarch, 16: RiftHarbinger };
+// The interceptor and orbital engine share a two-node shield, but fly
+// different paths. Weak points remain children of their physical sockets.
+class PolarBoss extends BossBase {
+  constructor(scene,name,hp,rig,wing,core) {
+    super(scene,name,hp);
+    this.rig=rig;
+    this.group.add(rig.body);
+    this.nodes=[-1,1].map(side=>{
+      const wp=this.addWeak(new THREE.Vector3(side*wing.x,wing.y,wing.z),wing.r,wing.hp,0x41ebff);
+      if (rig.rotor) rig.rotor.add(wp.obj);
+      return wp;
+    });
+    this.core=this.addWeak(new THREE.Vector3(0,core.y,core.z),core.r,hp,0xffad3d);
+    rig.carriage?.add(this.core.obj);
+    this.localHit=new THREE.Vector3();
+    this.core.active=false;
+    this.phase=1;
+    this.armorMult=.16;
+    this.fireCd=2.6;
+    this.spawnCd=6;
+    this.specialCd=5.1;
+    this.cycle=0;
+    this.pathTime=0;
+    this.muzzle=new THREE.Vector3();
+    this.direction=new THREE.Vector3();
+  }
+
+  update(ctx) {
+    super.update(ctx);
+    this._overloadShield(this.nodes,ctx.game);
+    if (this.phase===1 && this.nodes.every(w=>!w.alive)) {
+      this.phase=2;
+      this.core.active=true;
+      this.armorMult=.27;
+      this._phaseBurst(ctx.game,0x4deeff,1.3);
+      ctx.game.bossPhase(this.phaseCount===2?'NIGHTJAR EXPOSED — AIM CENTER!':'IRIS OPEN — HIT THE SUN CORE!');
+    }
+    // Braking during the 1.9 second vent is a genuine aiming opportunity.
+    this.pathTime+=ctx.dt*(this.arsenal.vent>0?.16:this.arsenal.plan?.46:1);
+    this.fireCd-=ctx.dt;
+  }
+
+  hitTest(point,r) {
+    const hull=super.hitTest(point,r);
+    if (hull || Math.abs(point.z-this.group.position.z)>52+r) return hull;
+    const p=this.group.worldToLocal(this.localHit.copy(point));
+    if (this.rig.rotor) {
+      const ring=Math.hypot(p.x,p.y);
+      if ((Math.abs(ring-40)<=5+r && Math.abs(p.z+4)<=6+r) ||
+          (Math.abs(p.x)<=53+r && Math.abs(p.y)<=5.5+r && Math.abs(p.z+4)<=7+r))
+        return {kind:'body',wp:null};
+    } else {
+      const span=Math.abs(p.x);
+      if ((Math.abs(span-16)<5+r && Math.abs(p.y-1)<5+r && Math.abs(p.z+5)<11+r) ||
+          (span<36+r && Math.abs(p.z+Math.max(0,span-16)*.54)<4+r && Math.abs(p.y-span*.13)<2.2+r))
+        return {kind:'body',wp:null};
+    }
+    return null;
+  }
+
+  shot(ctx,wp,dx,dy,type,speed) {
+    const from=wp.worldPos(this.muzzle);
+    const aim=this.direction.set(ctx.player.x+dx,ctx.player.y+dy,PLAYER_Z).sub(from);
+    this._broadsideFx(ctx.game,from,this.phase===1?0x5df8ff:0xff9870,.82);
+    ctx.proj.fireEnemy(from,aim,type,speed);
+  }
+}
+
+export class Nightjar extends PolarBoss {
+  constructor(scene) {
+    super(scene,'SABLE / NIGHTJAR',1760,nightjar(),
+      {x:16,y:1.4,z:7.3,r:4.4,hp:315},{y:.56,z:15.8,r:5.6});
+    this.phaseCount=2;
+    this.group.position.set(0,51,-375);
+    this.bodyRadius=15;
+    this._bossTag.position.y=24;
+    for(const side of [-1,1]){
+      const jet=buildThrusterPlume(0x72eaff,3.2,26);
+      jet.position.set(16*side,1.4,-17);
+      jet.rotation.y=Math.PI;
+      this.group.add(jet);
+      this.plumes.push({mesh:jet,phase:side});
+    }
+  }
+  update(ctx) {
+    super.update(ctx);
+    const {dt,player}=ctx, t=this.pathTime, pos=this.group.position;
+    const speed=this.phase===1 ? 2.05 : 2.35;
+    const dx=Math.sin(t*1.18)*73;
+    this.bankingBack=Math.abs(dx)>62 && dx*Math.cos(t*1.18)<0;
+    pos.x=damp(pos.x,clamp(dx+.33*player.x,-110,110),speed,dt);
+    pos.y=damp(pos.y,45+19*Math.sin(t*1.97-.9),speed,dt);
+    pos.z=damp(pos.z,-160-46*Math.cos(t*.96),1.43,dt);
+    this.group.rotation.z=damp(this.group.rotation.z,-.54*Math.cos(t*1.18),3.4,dt);
+    this.group.rotation.x=.19+.13*Math.sin(t*1.97);
+    this.group.rotation.y=clamp((player.x-pos.x)*.0034,-.31,.31);
+    this.rig.animate(this.time,this.arsenal.vent/1.9);
+    if (this.fireCd>0 || this.arsenal.plan) return;
+    this.fireCd=this.phase===1 ? 1.53 : 1.28;
+    const sign=this.cycle++%2?1:-1;
+    if (this.phase===1) {
+      for(const [i,w] of this.nodes.entries()) if(w.alive) {
+        this.shot(ctx,w,(i?1:-1)*5,0,'plasma',123);
+        this.shot(ctx,w,(i?1:-1)*19,sign*11,'bolt',113);
+      }
+    } else if (this.cycle%3===0) {
+      this._fireMissileFan(ctx.proj,ctx.game,this.core.worldPos(this.muzzle),player,3,'torpedo',22,0xff7599);
+    } else {
+      for(let i=-2;i<=2;i++) this.shot(ctx,this.core,i*14,-sign*i*8,'bolt',139);
+    }
+  }
+}
+
+export class CoronaEngine extends PolarBoss {
+  constructor(scene) {
+    super(scene,'CORONA ENGINE',4720,coronaEngine(),
+      {x:31,y:0,z:7.2,r:5.8,hp:835},{y:0,z:16,r:7.2});
+    this.phaseCount=3;
+    this.group.position.set(0,70,-425);
+    this.bodyRadius=27;
+    this._bossTag.position.y=65;
+    this.iris=0;
+    this._shieldPulseCd=5.5;
+  }
+  update(ctx) {
+    super.update(ctx);
+    const {dt,game,player}=ctx,t=this.pathTime,pos=this.group.position;
+    if (this.phase===2 && this.hp<=.32*this.maxHp) {
+      this.phase=3;
+      this._phaseBurst(game,0xff813b,1.68);
+      game.bossPhase('SOLAR OVERDRIVE — THREE CRESTS!');
+    }
+    // With both relays attached the engine stays level. Once free, it
+    // surges across the full arena and returns along the announced axis.
+    if (this.phase===1) {
+      pos.x=damp(pos.x,clamp(.24*player.x+75*Math.sin(t*.93+.3*Math.sin(t*1.67)),-119,119),2.84,dt);
+      pos.y=damp(pos.y,74+9*Math.cos(t*1.39),2.54,dt);
+      pos.z=damp(pos.z,-224-68*Math.cos(t*.94),1.61,dt);
+    } else {
+      this._maneuver(dt,player,{
+        xRange:113,yBase:78,yRange:14,zNear:-142,zFar:-385,
+        speed:this.phase===3?1.67:1.34,bank:false,game,
+        onReenter:()=>{
+          const from=this.core.worldPos(this.muzzle);
+          this._fireWaveCross(ctx.proj,game,from,player,8,'wave',t,0xffb441);
+          this._fireBossRailBarrage(ctx.proj,game,from,player,3,19);
+          this.fireCd=1.65;
+        },
+      });
+    }
+    this.group.rotation.y=.13*Math.sin(t*.81);
+    if (this.phase===3) {
+      this._updateShieldPulse(dt,this.core,game,1.85,10.6,'IRIS CLOSING — EVADE!');
+    }
+    this.iris=damp(this.iris,this.core.active?1:0,2.8,dt);
+    this.rig.animate(t,.87*Math.sin(t*1.14),this.iris);
+    if (this.offscreen) return;
+    // One pair per attack cycle at most. No reinforcements during the
+    // indicated firing window, including the barrage after wind-up.
+    this.spawnCd-=dt;
+    if (this.spawnCd<=0 && !this.arsenal.plan && this.specialCd>2.8) {
+      this.spawnCd=this.phase===3?9.5:13;
+      game.enemies.formation('skate',2,'vee',{x:-pos.x*.45,y:36,z:-286,noScale:true});
+    }
+    if (this.fireCd>0 || this.arsenal.plan) return;
+    this.fireCd=this.phase===3?.86:this.phase===2?.99:1.15;
+    const sign=this.cycle++%2?1:-1;
+    if (this.phase===1) {
+      for(const [i,w] of this.nodes.entries()) if (w.alive) {
+        const s=i?1:-1;
+        this.shot(ctx,w,0,0,'plasma',125);
+        this.shot(ctx,w,s*19,sign*12,'wave',116);
+        this.shot(ctx,w,-s*23,-sign*14,'bolt',137);
+      }
+    } else if (this.cycle%4===0 && this.specialCd>2.6) {
+      // Stagger the line of fire across the last known position. The
+      // rail barrage locks on charge and ends before the next warning.
+      this._fireBossRailBarrage(ctx.proj,game,this.core.worldPos(this.muzzle),player,3,18);
+      this.fireCd=1.48;
+    } else if (this.cycle%3===0) {
+      this._fireBossHelixBoomerang(ctx.proj,game,this.core.worldPos(this.muzzle),player);
+    } else {
+      if (this.cycle%2===1) {
+        this._fireWaveCross(ctx.proj,game,this.core.worldPos(this.muzzle),player,8,'bolt',t,0xffb441);
+      }
+      const slope=.69*Math.sin(t);
+      for(let k=-3;k<=3;k++) this.shot(ctx,this.core,k*16,k*16*slope,'plasma',131);
+      if (this.phase===3) for(const side of [-1,1]) this.shot(ctx,this.core,side*30,-sign*21,'torpedo',87);
+    }
+  }
+}
+
+export const BOSS_BY_WAVE = { 3: TempestRay, 6: CascadeWarden, 9: EmberSerpent, 12: DreadSovereign, 14: ObsidianMatriarch, 16: RiftHarbinger, 18: Nightjar, 21: CoronaEngine };

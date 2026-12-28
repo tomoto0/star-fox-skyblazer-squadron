@@ -135,8 +135,8 @@ const controls = {
   aim:    ['MAGNETIC LASERS', 'MAGNETIC LASERS', 'MAGNETIC LASERS'],
   charge: ['HOLD C · RELEASE', 'HOLD LOCK · RELEASE', 'HOLD X / LT · RELEASE'],
   roll:   ['Q / E · ROLL', 'TAP ROLL', 'LB / RB · ROLL'],
-  brake:  ['HOLD X · BRAKE', 'HOLD BRAKE', 'L3 / R3 · BRAKE'],
-  boost:  ['HOLD SHIFT', 'HOLD BOOST', 'HOLD Y'],
+  brake:  ['HOLD ⌥ OPTION', 'HOLD BRAKE', 'L3 / R3 · BRAKE'],
+  boost:  ['HOLD ⌘ COMMAND', 'HOLD BOOST', 'HOLD Y'],
   pickup: ['FLY INTO PICKUP', 'FLY INTO PICKUP', 'FLY INTO PICKUP'],
   bomb:   ['B · B AGAIN', 'BOMB · TAP AGAIN', 'B · B AGAIN'],
 };
@@ -168,7 +168,7 @@ for (const [wave,at,action,who,id,duration,text] of [
   radio.set(text,cue);
 }
 
-export const waveCalls = Array.from({length:17},()=>({}));
+export const waveCalls = Array.from({length:22},()=>({}));
 export const reactions = {};
 for (const [wave,event,who,duration,text] of flightLines) {
   const prefix=wave ? String(wave).padStart(2,'0')+'-' : '';
@@ -177,4 +177,62 @@ for (const [wave,event,who,duration,text] of flightLines) {
   radio.set(text,cue);
   if (wave) waveCalls[wave][event]=cue;
   else (reactions[event]??={})[who]=cue;
+}
+
+// The polar briefings reuse two recorded manoeuvre calls. Shared calls
+// retain their audio ID, duration and original speaker.
+briefings[19]=briefings[15];
+briefings[21]=briefings[16];
+for (const [wave,calls] of [
+  [17,{clean:4,sniper:8,pincer:7,skytalon:7}],
+  [18,{warn:14,open:3,finish:12}],
+  [19,{clean:15,pincer:7,phantom:13}],
+  [20,{clean:11,siege:15,phantom:15}],
+  [21,{finish:14}],
+]) {
+  for (const [event,from] of Object.entries(calls)) waveCalls[wave][event]=waveCalls[from][event];
+}
+
+// Keep the clip, HUD subtitle and event as one record. Feedback is
+// triggered by play, not by a timer in the mission script.
+export const feedback = {};
+const polar = [
+  ['drift', 'VEGA', 2.592, "Quit flying straight! Break left or right!"],
+  ['3-armor', 'VEGA', 3.282, "Stop pounding the hull! Shoot the wing pods!"],
+  ['12-armor', 'VEGA', 3.272, "Cut out those four turrets! Leave the hull!"],
+  ['18-move', 'VEGA', 3.212, "Sable brakes after the crossfire. Take the shot!"],
+  ['21-armor', 'VEGA', 3.362, "Track the two blue relays! Ignore the center!"],
+  ['scraping', 'NOVA', 3.282, "Another wall, Bowie? Brake before the bend!"],
+  ['6-armor', 'NOVA', 3.192, "Four guns around the door. Pick them off!"],
+  ['14-armor', 'NOVA', 3.392, "Aim for the glowing guns on both wings!"],
+  ['16-armor', 'NOVA', 3.252, "Those four pylons power the shield. Hit them first!"],
+  ['21-move', 'NOVA', 3.252, "The iris is open. Stay on the gold core!"],
+  ['overshoot', 'KIT', 3.432, "Hey! Ease off the boost! You're all over the place!"],
+  ['9-armor', 'KIT', 3.422, "Quit chasing the head! Hit the glowing joints!"],
+  ['18-armor', 'KIT', 3.402, "His wing pods, Bowie! You're wasting shots!"],
+  ['moving', 'KIT', 3.432, "He's banking back! Lead him into the turn!"],
+  ['21-last', 'KIT', 3.392, "Third blast coming! Stay above it!"],
+  ['wave17', 'VEGA', 1.472, "Follow the blue seam!"],
+  ['18-boss', 'VEGA', 2.912, "Shoot the wing guns! Pin him down!"],
+  ['21-warn', 'VEGA', 1.332, "Break high!"],
+  ['20-weaver', 'VEGA', 3.102, "Weavers! Dodge the second burst!"],
+  ['wave18', 'NOVA', 2.772, "Sable on radar. Watch those turns."],
+  ['wave20', 'NOVA', 2.992, "Moving locks. Line up with the lights."],
+  ['21-open', 'NOVA', 2.622, "Both relays down! Hit the core!"],
+];
+for (const [key,who,duration,text] of polar) {
+  const id=who.toLowerCase()+'-polar-'+key;
+  const cue={who,id,duration,text};
+  radio.set(text,cue);
+  if (key.startsWith('wave')) {
+    briefings[Number(key.slice(4))]=cue;
+  } else if(key.includes('-')) {
+    const [wave,event]=key.split('-');
+    cue.wave=Number(wave);
+    cue.event=event;
+    waveCalls[cue.wave][event]=cue;
+  } else {
+    cue.event=key;
+    feedback[key]=cue;
+  }
 }

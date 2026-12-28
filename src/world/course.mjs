@@ -20,6 +20,11 @@ const routes = [null,
   ['Obsidian Cut', 'gates', [[-35,53,26,21],[23,26,24,20]]],
   ['Rift Spiral', 'tube', [[-19,28,31,23],[-26,51,27,21],[5,65,26,20],[27,42,26,20],[6,23,29,21]]],
   ['Crown Ascent', 'tube', [[19,24,32,22],[-15,40,27,21],[11,68,25,20]]],
+  ['Blue Fault', 'steps', [[-23,24,33,21],[12,50,26,19],[33,36,25,20],[-8,23,27,20]]],
+  ['Scissor Pass', 'shears', [[-21,44,31,22],[15,25,28,20],[-8,52,27,21]]],
+  ['Glass Helix', 'vault', [[16,48,31,22],[-13,61,28,21],[-29,34,26,20],[0,23,26,19],[26,46,28,22]]],
+  ['Tidal Locks', 'locks', [[-21,30,30,21],[14,48,27,20],[22,30,25,20],[-17,53,27,21]]],
+  ['Solar Chimney', 'tube', [[-18,24,31,21],[8,47,27,21],[-8,70,25,19]]],
 ];
 
 // Mid-span doglegs in local right/up axes. A sin² envelope meets the
@@ -31,6 +36,7 @@ const doglegs = [null,
   [[-8,0],[9,-4],[-10,2]], [], [[7,5],[-6,3]],
   [[4,-6],[7,4],[-6,5]], [], [[-5,3],[6,-5]],
   [], [], [[-4,2],[-1,4],[4,0],[3,-3]], [[-2,5],[3,-3]],
+  [[6,-3],[-5,6],[5,-4]], [], [[-3,3],[-3,-1],[1,-3],[3,1]], [], [[3,5],[-4,-2]],
 ];
 
 const clamp = (a, lo, hi) => Math.max(lo, Math.min(hi, a));
@@ -51,7 +57,7 @@ export function makeCourse(wave, sequence = 0, approach = false) {
   const [name, kind, path] = routes[wave];
   const open = kind === 'canyon' || kind === 'steps';
   const metal = !open && kind !== 'arches' && kind !== 'vault';
-  const separate = kind === 'arches' || kind === 'gates' || kind === 'sliders' || kind === 'lifts';
+  const separate = kind === 'arches' || kind === 'gates' || kind === 'sliders' || kind === 'lifts' || kind === 'shears' || kind === 'locks';
   const start = approach ? 26 : 32, end = approach ? 188 : 266;
   const invert = sequence % 2 ? -1 : 1;
   const keys = path.map(([x,y,w,h], i) => ({
@@ -113,6 +119,12 @@ export function animateCourse(course, time) {
     }
     if (course.kind==='lifts') p.dy = 9*Math.sin(1.45*time + p.phase);
     if (course.kind==='sliders') p.dx = 11*Math.sin(1.37*time + p.phase);
+    if (course.kind==='shears') p.dx=10*Math.sin(time*1.36+p.phase*1.7);
+    if (course.kind==='locks') {
+      const t=time*1.13+p.phase;
+      p.dx=9*Math.sin(t);
+      p.dy=6*Math.sin(2*t);
+    }
     if (p.group) p.group.position.set(p.dx,p.dy,0);
   }
 }
@@ -246,7 +258,10 @@ export function flightLine(course,s,out) {
       if (s>=p.a || p===prev) return courseSlice(p,s,out);
       courseSlice(prev,prev.b,out);
       courseSlice(p,p.a,next);
-      const k=easing((s-prev.b)/(p.a-prev.b));
+      // Hold the line until the tail has cleared a moving lock. Finish
+      // the next turn before the nose enters its leading collision slab.
+      const buffer=course.kind==='locks' || course.kind==='shears' ? 8 : 0;
+      const k=easing(clamp((s-prev.b-buffer)/(p.a-prev.b-2*buffer),0,1));
       out.x=mix(out.x,next.x,k);out.y=mix(out.y,next.y,k);
       out.w=Math.min(out.w,next.w);out.h=Math.min(out.h,next.h);
       return out;

@@ -51,6 +51,7 @@ function assembly(gradientMap, tint) {
 const navy=0x172738, steel=0x668ba1, silver=0xb4d5da, bronze=0xb56832;
 const mounts={
   3:[28,1,6],6:[33,37,10],9:[4.2,2.9,1],12:[42,4,18],14:[37,1,7],16:[0,10,7],
+  18:[25,2,-.5],21:[48,0,2],
 };
 
 export function buildBattery(wave,gradientMap,tint) {
@@ -111,6 +112,29 @@ export function buildBattery(wave,gradientMap,tint) {
     }
     hub(0,0,2,4,4,0x271830);rim(0,0,4.5,3.25,.49,0xb886c4);rim(0,0,4.7,2.34,.42,null);
     port.set(0,0,5);
+  } else if(wave===18) {
+    // Split railgun cowl and linear heat sink.
+    hub(0,0,0,2.7,10,navy);
+    for(const side of [-1,1]) {
+      box(0,side*2.14,4,3.4,1.4,15,0xb42246);
+      box(0,side*1.64,6,2.1,.52,11,null);
+      for(let i=0;i<5;i++) box(0,side*2.91,2+i*1.64,2.86,.38,.78,silver);
+    }
+    rim(0,0,5,2.34,.4,bronze);
+    hub(0,0,5.3,1.37,.42,null);
+    port.set(0,0,11.5);
+  } else if(wave===21) {
+    hub(0,0,0,7.4,11,navy);
+    rim(0,0,5.1,7.25,.98,bronze);
+    rim(0,0,5.35,5.73,.44,null);
+    for(let i=0;i<9;i++) {
+      const a=i*Math.PI*2/9,x=Math.cos(a),y=Math.sin(a);
+      blade(x*4,y*4,5.4,7,3.1,3,a,i%3?steel:bronze);
+      blade(x*4,y*4,6.18,6.2,.84,2.7,a,null);
+    }
+    hub(0,0,5.4,3,6,steel);
+    hub(0,0,8.47,2.54,.4,null);
+    port.set(0,0,9);
   } else {
     // Bearing track with overlapping ceramic eclipse shutters and
     // individual conducting rails. Keep the pylon faces unobstructed.
@@ -143,6 +167,8 @@ export function buildBattery(wave,gradientMap,tint) {
       if(wave===9)g.rotation.y=s*(.76+.09*Math.sin(t*4)-wind*.65);
       if(wave===12)g.position.z=z+wind*2.3-recoil*3.5;
       if(wave===14)g.rotation.z=s*(.27*Math.sin(t*2.3)+wind*.46-.38*recoil);
+      if(wave===18){g.rotation.z=s*(.35+wind*.95);g.position.z=z+2*wind-3*recoil;}
+      if(wave===21){g.rotation.z=s*(.68*t+wind*wind*3);g.position.z=z+3*wind-3*recoil;}
       if(wave===16)g.rotation.z=t*.18+wind*.28+recoil*.04;
     }
   }
