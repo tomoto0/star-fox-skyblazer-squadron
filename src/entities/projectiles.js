@@ -1,3 +1,4 @@
+import { lanceShell, plasmaMaterial } from '../refit/energy.mjs';
 import { fitting } from '../refit/fittings.js';
 import { ChargeWake } from '../refit/chargeWake.mjs';
 import * as THREE from 'three';
@@ -59,15 +60,14 @@ export class Projectiles {
     boltGeo.rotateX(Math.PI / 2);
     const noseGeo = new THREE.ConeGeometry(0.46, 2.2, 16);
     noseGeo.rotateX(-Math.PI / 2);
-    const sheathGeo = new THREE.CylinderGeometry(0.32, 0.70, 6.2, 12, 1, true);
-    sheathGeo.rotateX(Math.PI / 2);
-    const railGeo = new THREE.TorusGeometry(0.84, 0.085, 6, 24);
+    const sheathGeo = lanceShell(9.8, .66);
+    const railGeo = new THREE.TorusGeometry(.84, .085, 8, 40);
     for (let i = 0; i < MAXL; i++) {
       const g = new THREE.Group();
       const core = new THREE.Mesh(boltGeo, new THREE.MeshBasicMaterial({ color: 0xf4fff8, fog: false }));
       const nose = new THREE.Mesh(noseGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false }));
       nose.position.z = -3.4;
-      const sheath = new THREE.Mesh(sheathGeo, new THREE.MeshBasicMaterial({ color: 0x54ff9e, fog: false, transparent: true, opacity: 0.54, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+      const sheath = new THREE.Mesh(sheathGeo, plasmaMaterial());
       const halo = glowSprite(0x54ff9e, 3.4);
       halo.position.z = -2.6;
       const rail = new THREE.Mesh(railGeo, new THREE.MeshBasicMaterial({ color: 0x54ff9e, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }));
@@ -86,12 +86,11 @@ export class Projectiles {
     this.alasers = [];
     const aboltGeo = new THREE.CapsuleGeometry(0.18, 3.4, 3, 6);
     aboltGeo.rotateX(Math.PI / 2);
-    const asheathGeo = new THREE.CylinderGeometry(0.24, 0.48, 4.0, 6, 1, true);
-    asheathGeo.rotateX(Math.PI / 2);
+    const asheathGeo = lanceShell(6.2, .44, 18);
     for (let i = 0; i < MAXAL; i++) {
       const g = new THREE.Group();
       const core = new THREE.Mesh(aboltGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }));
-      const sheath = new THREE.Mesh(asheathGeo, new THREE.MeshBasicMaterial({ color: 0x66d9ff, fog: false, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+      const sheath = new THREE.Mesh(asheathGeo, plasmaMaterial());
       const halo = glowSprite(0x66d9ff, 2.5);
       halo.position.z = -1.5;
       g.add(core, sheath, halo);
@@ -102,11 +101,11 @@ export class Projectiles {
 
     /* charge shots — gyroscopic plasma singularity with twin counter-rotating energy rings */
     this.charges = [];
-    const cCoreGeo = new THREE.IcosahedronGeometry(0.98, 2);
+    const cCoreGeo = new THREE.IcosahedronGeometry(1.27, 5);
     const cGyroGeo = new THREE.TorusGeometry(1.75, 0.13, 8, 40);
     for (let i = 0; i < MAXC; i++) {
       const g = new THREE.Group();
-      const orb = new THREE.Mesh(cCoreGeo, new THREE.MeshBasicMaterial({ color: 0xe8fbff, fog: false }));
+      const orb = new THREE.Mesh(cCoreGeo, plasmaMaterial(true));
       const halo = glowSprite(0x59c6ff, 7.6);
       const gyroA = new THREE.Mesh(cGyroGeo, new THREE.MeshBasicMaterial({ color: 0x70ecff, fog: false, transparent: true, opacity: 0.88, blending: THREE.AdditiveBlending, depthWrite: false }));
       const gyroB = new THREE.Mesh(cGyroGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false }));
@@ -207,7 +206,7 @@ export class Projectiles {
     const ring2Col = isOverdrive ? 0x72f8ff : isCrimson ? 0xffe288 : isPlasma ? 0x64f2ff : 0xd2f7ff;
     b.halo.material.color.set(col);
     b.halo.scale.setScalar(isPlasma || isOverdrive ? 4.4 : 3.4);
-    b.sheath.material.color.set(col);
+    b.sheath.material.uniforms.tint.value.set(col);
     b.nose.material.color.set(isPlasma || isOverdrive ? 0xfff8d6 : isCrimson ? 0xffdbe4 : level >= 3 ? 0xd8f5ff : 0xe8fff2);
     b.core.material.color.set(isPlasma || isOverdrive ? 0xfffdf0 : isCrimson ? 0xffeef2 : level >= 3 ? 0xe8f8ff : 0xf4fff8);
     b.level = level;
@@ -235,7 +234,7 @@ export class Projectiles {
     b.life = 1.2;
     b.dmg = 1;
     b.halo.material.color.set(color);
-    b.sheath.material.color.set(color);
+    b.sheath.material.uniforms.tint.value.set(color);
     return b;
   }
 
@@ -253,6 +252,7 @@ export class Projectiles {
     const col = opts?.crimson ? 0xff5a80 : opts?.overdrive ? 0xffe268 : 0x59c6ff;
     c.trailCol = col;
     c.wake.reset(from, col);
+    c.orb.material.uniforms.tint.value.set(col);
     c.halo.material.color.set(col);
     c.gyroA.material.color.set(opts?.crimson ? 0xff92a8 : opts?.overdrive ? 0xfff0a0 : 0x70ecff);
     c.mesh.scale.setScalar(0.95 + (c.radMul - 1) * 0.55);
@@ -369,6 +369,8 @@ export class Projectiles {
       if (!b.active) continue;
       b.previous.copy(b.mesh.position);
       b.mesh.position.addScaledVector(b.vel, dt);
+      b.sheath.material.uniforms.phase.value = -b.life*39;
+      b.sheath.rotation.z += dt*(9+3*b.level);
       if (b.rail.visible) {
         b.rail.rotation.z += dt * (b.level >= 3 ? 20 : 12);
         const base = b.level >= 3 ? 1.38 : 1.0;
@@ -388,6 +390,8 @@ export class Projectiles {
     for (const b of this.alasers) {
       if (!b.active) continue;
       b.mesh.position.addScaledVector(b.vel, dt);
+      b.sheath.material.uniforms.phase.value = -b.life*30;
+      b.sheath.rotation.z -= dt*12;
       b.life -= dt;
       if (b.life <= 0 || b.mesh.position.z < -900) { b.active = false; b.mesh.visible = false; }
     }
@@ -399,6 +403,8 @@ export class Projectiles {
       }
       c.mesh.position.addScaledVector(c.vel, dt);
       c.wake.advance(c.mesh.position, dt, c.mesh.scale.x);
+      c.orb.material.uniforms.phase.value = c.life * 14;
+      c.orb.rotation.y -= dt*4;
       c.gyroA.rotation.z += dt * 11;
       c.gyroA.rotation.x += dt * 6;
       c.gyroB.rotation.y -= dt * 13;

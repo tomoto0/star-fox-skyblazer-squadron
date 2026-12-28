@@ -437,6 +437,10 @@ export class Player {
     /* ---- Articulated aerospace flight surfaces: wing sweep flex, ailerons, air-brakes & weapon pod coils ---- */
     const rollInput = clamp(this.vx / 150, -1, 1);
     const pitchInput = clamp(this.vy / 115, -1, 1);
+    for (const fin of m.userData.tailplanes) {
+      const deflection = .36 * pitchInput + .32 * rollInput * Math.sign(fin.scale.x) - .25 * brakeK;
+      fin.rotation.x = damp(fin.rotation.x, deflection, 12, dt);
+    }
     if (m.userData.wingL && m.userData.wingR) {
       const baseZ = m.userData.wingL.userData.baseRotZ ?? 0.08;
       // Cant the tips out to unload the wing at speed. Opposed rudder

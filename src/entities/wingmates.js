@@ -441,6 +441,10 @@ class Wingmate {
         hinge.rotation.y = damp(hinge.rotation.y, this.state === 'engage' ? .17 : -.04, 9, dt);
       }
     }
+    for (const fin of ud.tailplanes) {
+      const deflection = clamp(this.vy * .004 + this.vx * .003 * Math.sign(fin.scale.x), -.48, .48);
+      fin.rotation.x = damp(fin.rotation.x, deflection, 11, dt);
+    }
     if (ud.flapL && ud.flapR) {
       const rIn = clamp(this.vx / 95, -1, 1), pIn = clamp(this.vy / 80, -1, 1);
       ud.flapL.rotation.x = damp(ud.flapL.rotation.x, -pIn * 0.42 - rIn * 0.46, 12, dt);

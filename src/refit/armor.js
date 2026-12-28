@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { fitting } from './fittings.js';
 import collars from './collar.js';
 
 const cache = new Map();
@@ -38,9 +39,9 @@ export function refineEnemy(model) {
     if (!o.isMesh || o.isSkinnedMesh || !g || g.attributes.color || g.morphAttributes.position) return;
     if (o.name.startsWith('ceramic-shield-')) { changed++; return; }
     if (o.name === 'combatSensorRing' && g.type === 'TorusGeometry') {
-      const rim = shield(6,g.parameters.radius);
+      const rim = fitting('Scanner', g.parameters.radius);
       rim.rotation.y = Math.PI;
-      rim.position.z = .035 * g.parameters.radius;
+      rim.position.z = -.035 * g.parameters.radius;
       o.add(rim);
       return;
     }

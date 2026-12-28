@@ -70,8 +70,9 @@ function getShared() {
 }
 
 export class Pickups {
-  constructor(scene) {
+  constructor(scene, terrain) {
     this.scene = scene;
+    this.terrain = terrain;
     this.list = [];
     this._chains = new Map();
     this._chainSeq = 0;
@@ -169,7 +170,8 @@ export class Pickups {
       g.add(beam);
       hasBeacon = true;
     }
-    g.position.set(x, y, z);
+    const lane = meta?.chainId ? null : this.terrain?.pickupLane(x, y, z);
+    g.position.set(lane?.x ?? x, lane?.y ?? y, z);
     this.scene.add(g);
     this.list.push({
       kind, mesh: g, radius, age: 0, hasBeacon,
@@ -186,6 +188,14 @@ export class Pickups {
     if (n >= 3) {
       chainId = ++this._chainSeq;
       this._chains.set(chainId, { total: n, collected: 0, missed: 0 });
+      const mid = (n-1)/2;
+      const lane = this.terrain?.pickupLane(x0+dx*mid, y0+dy*mid, z+dz*mid, Math.abs(dz)*mid);
+      if (lane) {
+        dx = Math.sign(dx)*Math.min(Math.abs(dx), 8/mid);
+        dy = Math.sign(dy)*Math.min(Math.abs(dy), 4/mid);
+        x0 = lane.x - dx*mid;
+        y0 = lane.y - dy*mid;
+      }
     }
     for (let i = 0; i < n; i++) {
       this.spawn('ring', x0 + dx * i, y0 + dy * i, z + dz * i, chainId ? { chainId, chainIndex: i, chainTotal: n } : null);

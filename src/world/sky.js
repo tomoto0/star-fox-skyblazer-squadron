@@ -1,3 +1,4 @@
+import { cumulus, gasGiant } from './skyMeshes.mjs';
 import * as THREE from 'three';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { rand, TAU } from '../core/util.js';
@@ -53,9 +54,9 @@ export class Sky {
           float d = distance(dir, uSunDir);
           if (uSunSize > 0.001) {
             float disc = 1.0 - smoothstep(uSunSize * 0.80, uSunSize, d);
-            float halo = pow(clamp(1.0 - d * 1.05, 0.0, 1.0), 2.8);
+            float halo = pow(clamp(1.0 - d * 1.75, 0.0, 1.0), 3.6);
             float outerGlow = pow(clamp(1.0 - d * 0.62, 0.0, 1.0), 3.6);
-            col = mix(col, uSunGlow, halo * 0.72 + outerGlow * 0.24);
+            col = mix(col, uSunGlow, halo * 0.69 + outerGlow * 0.15);
             col = mix(col, uSunColor, disc);
           } else {
             float halo = pow(clamp(1.0 - d * 0.85, 0.0, 1.0), 3.6);
@@ -100,6 +101,12 @@ export class Sky {
         side: THREE.BackSide, transparent: true, opacity: 0,
         depthWrite: false, fog: false, toneMapped: true, color: 0xf5f0ea,
       });
+      // The photographic sun can exceed display white by orders of magnitude.
+      // Keep the HDR original for reflections, but limit its backdrop contribution.
+      mat.onBeforeCompile = shader => {
+        shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>',
+          '#include <map_fragment>\ndiffuseColor.rgb = min(diffuseColor.rgb, vec3(.93));');
+      };
       const m = new THREE.Mesh(geo, mat);
       m.renderOrder = -99;
       m.frustumCulled = false;
@@ -116,72 +123,9 @@ export class Sky {
     this.skyDecor = new THREE.Group();
     this.skyDecor.renderOrder = -95;
 
-    // Giant distant atmospheric planet (like STAR_FOX_5.jpg)
-    this.planetGroup = new THREE.Group();
-    const planetCanvas = document.createElement('canvas');
-    planetCanvas.width = planetCanvas.height = 256;
-    const pg = planetCanvas.getContext('2d');
-    const grd = pg.createRadialGradient(92, 86, 18, 128, 128, 124);
-    grd.addColorStop(0, 'rgba(255,255,255,0.92)');
-    grd.addColorStop(0.55, 'rgba(220,228,248,0.68)');
-    grd.addColorStop(0.84, 'rgba(130,150,205,0.28)');
-    grd.addColorStop(1, 'rgba(90,110,170,0)');
-    pg.fillStyle = grd;
-    pg.beginPath(); pg.arc(128, 128, 124, 0, TAU); pg.fill();
-    // Subtle atmospheric cloud bands across the planet disc
-    pg.globalCompositeOperation = 'source-atop';
-    for (let i = 0; i < 7; i++) {
-      pg.fillStyle = i % 2 ? 'rgba(255,255,255,0.14)' : 'rgba(60,70,115,0.15)';
-      pg.fillRect(0, 26 + i * 30, 256, 12 + (i % 3) * 5);
-    }
-    const pTex = new THREE.CanvasTexture(planetCanvas);
-    pTex.colorSpace = THREE.SRGBColorSpace;
-    this.planetMat = new THREE.SpriteMaterial({
-      map: pTex, color: 0xd8a8c6, transparent: true, opacity: 0.42,
-      depthWrite: false, fog: false,
-    });
-    const planetSpr = new THREE.Sprite(this.planetMat);
-    planetSpr.scale.set(540, 540, 1);
-    this.planetGroup.add(planetSpr);
-
-    this.ringMat = new THREE.MeshBasicMaterial({
-      color: 0xffd2a0, transparent: true, opacity: 0.24, side: THREE.DoubleSide,
-      depthWrite: false, fog: false, blending: THREE.AdditiveBlending,
-    });
-    const pRing = new THREE.Mesh(new THREE.RingGeometry(245, 390, 48), this.ringMat);
-    pRing.rotation.set(Math.PI * 0.41, 0.25, -0.34);
-    this.planetGroup.add(pRing);
-    // Secondary crisp outer orbital station track ring around the planet
-    const outerRingMat = new THREE.MeshBasicMaterial({
-      color: 0xffffff, transparent: true, opacity: 0.16, side: THREE.DoubleSide,
-      depthWrite: false, fog: false, blending: THREE.AdditiveBlending,
-    });
-    const outerRing = new THREE.Mesh(new THREE.RingGeometry(412, 424, 56), outerRingMat);
-    outerRing.rotation.set(Math.PI * 0.41, 0.25, -0.34);
-    this.planetGroup.add(outerRing);
-    // Tiny companion moon + 3D revolving orbital defense ring stations around the planet!
-    this.orbitRig = new THREE.Group();
-    this.orbitRig.rotation.set(Math.PI * 0.41, 0.25, -0.34);
-    const moon = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: pTex, color: 0xe8eefc, transparent: true, opacity: 0.62, depthWrite: false, fog: false,
-    }));
-    moon.scale.set(92, 92, 1);
-    moon.position.set(-345, 0, 28);
-    this.orbitRig.add(moon);
-    const stationMat = new THREE.MeshBasicMaterial({
-      color: 0xdff6ff, transparent: true, opacity: 0.52, depthWrite: false, fog: false, blending: THREE.AdditiveBlending,
-    });
-    const stationGeo = new THREE.OctahedronGeometry(7.5, 0);
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * TAU;
-      const node = new THREE.Mesh(stationGeo, stationMat);
-      node.position.set(Math.cos(a) * 418, Math.sin(a) * 418, 0);
-      this.orbitRig.add(node);
-    }
-    this.planetGroup.add(this.orbitRig);
-
-    this.planetGroup.position.set(580, 390, -1320);
-    this.skyDecor.add(this.planetGroup);
+    this._moonAngle = .5;
+    this.giant = gasGiant(this.uniforms);
+    this.skyDecor.add(this.giant.root);
 
     // High-altitude zenith starfield (subtly glints in daylight, shines vividly in Ember & Dune twilight!)
     const starN = 240;
@@ -341,9 +285,9 @@ export class Sky {
       return { mesh, mat };
     };
 
-    const farMtn = makeMountainLayer({ r: 1470, h: 270, yPos: 44, segs: 96, f1: 5, f2: 13, f3: 27, seed: 0.6, notchWidth: 2.8, notchDepth: 0.68, opacity: 0.86, haze: 0.44, renderOrder: -96 });
-    const midMtn = makeMountainLayer({ r: 1360, h: 180, yPos: 26, segs: 88, f1: 7, f2: 17, f3: 33, seed: 2.1, notchWidth: 2.5, notchDepth: 0.74, opacity: 0.82, haze: 0.26, renderOrder: -95 });
-    const nearMtn = makeMountainLayer({ r: 1245, h: 112, yPos: 12, segs: 80, f1: 9, f2: 21, f3: 39, seed: 4.3, notchWidth: 2.3, notchDepth: 0.82, opacity: 0.76, haze: 0.14, renderOrder: -94 });
+    const farMtn = makeMountainLayer({ r: 1470, h: 270, yPos: 44, segs: 192, f1: 5, f2: 13, f3: 27, seed: 0.6, notchWidth: 2.8, notchDepth: 0.68, opacity: 0.86, haze: 0.44, renderOrder: -96 });
+    const midMtn = makeMountainLayer({ r: 1360, h: 180, yPos: 26, segs: 176, f1: 7, f2: 17, f3: 33, seed: 2.1, notchWidth: 2.5, notchDepth: 0.74, opacity: 0.82, haze: 0.26, renderOrder: -95 });
+    const nearMtn = makeMountainLayer({ r: 1245, h: 112, yPos: 12, segs: 160, f1: 9, f2: 21, f3: 39, seed: 4.3, notchWidth: 2.3, notchDepth: 0.82, opacity: 0.76, haze: 0.14, renderOrder: -94 });
     this.horizonRing = farMtn.mesh;
     this.mountainRanges = [farMtn, midMtn, nearMtn];
     this.horizonMat = { color: new THREE.Color(0x7e6d88) };
@@ -359,94 +303,15 @@ export class Sky {
     const front = this.photoDomes[this._photoFront];
     back.material.map = this.skyTex[key];
     back.material.needsUpdate = true;
-    back.userData.op = opacity; back.userData.dur = Math.max(dur, 0.001);
+    back.userData.op = opacity * .52; back.userData.dur = Math.max(dur, 0.001);
     front.userData.op = 0; front.userData.dur = Math.max(dur, 0.001);
     this._photoFront ^= 1;
     this._skyKey = key;
   }
 
-  _cloudTexture() {
-    // Bold cel-shaded Star Fox cumulus cloud (STAR_FOX_3.jpeg): billowy crown,
-    // luminous sunlit white rim highlight, and soft cool-shaded underbelly!
-    const W = 512, H = 256;
-    const c = document.createElement('canvas');
-    c.width = W; c.height = H;
-    const g = c.getContext('2d');
-    g.clearRect(0, 0, W, H);
-
-    const puffs = [];
-    let x = 78;
-    const baseY = H * 0.68;
-    while (x < W - 78) {
-      const r = rand(34, 64);
-      const hump = Math.sin((x / W) * Math.PI);
-      const py = baseY - r * 0.48 - hump * 24 + rand(-10, 10);
-      puffs.push([x, py, r]);
-      x += r * rand(0.68, 0.95);
-    }
-    for (let i = 0; i < 10; i++) {
-      const p = puffs[Math.floor(rand(1, puffs.length - 1))];
-      puffs.push([Math.max(60, Math.min(W - 60, p[0] + rand(-40, 40))), Math.max(67, p[1] - rand(16, 40)), rand(21, 41)]);
-    }
-
-    const softPuff = (bx, by, r, top, bottom) => {
-      const grd = g.createRadialGradient(bx, by - r * 0.25, r * 0.12, bx, by, r);
-      grd.addColorStop(0, top);
-      grd.addColorStop(0.74, top);
-      grd.addColorStop(1, bottom);
-      g.fillStyle = grd;
-      g.beginPath(); g.arc(bx, by, r, 0, TAU); g.fill();
-    };
-    // Crisp sunlit outer glow halo along top edge (concept art rim glow!)
-    for (const [bx, by, r] of puffs) softPuff(bx, by - r * 0.24, r * 1.08, 'rgba(255,255,255,0.65)', 'rgba(255,255,255,0)');
-    // Shaded cool-blue underbelly
-    for (const [bx, by, r] of puffs) softPuff(bx, by + r * 0.34, r * 1.02, 'rgba(155,180,218,0.88)', 'rgba(155,180,218,0)');
-    // Broad shadow plane and small sunward scallops within each cloud bank.
-    for (const [bx, by, r] of puffs) {
-      const light = g.createRadialGradient(bx - .32 * r, by - .42 * r, 0, bx, by, r);
-      light.addColorStop(0, '#fff9e7');
-      light.addColorStop(.55, '#eceff6');
-      light.addColorStop(.91, '#a6bada');
-      light.addColorStop(1, 'rgba(177,196,219,0)');
-      g.fillStyle = light;
-      g.fillRect(bx - r, by - r, r * 2, r * 2);
-    }
-    // Crisp bright crown highlights
-    for (const [bx, by, r] of puffs) softPuff(bx, by - r * 0.58, r * 0.40, 'rgba(255,253,241,0.42)', 'rgba(255,255,255,0)');
-
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 4;
-    return tex;
-  }
-
   _buildClouds() {
-    this.clouds = new THREE.Group();
-    this.cloudMats = [];
-    for (let i = 0; i < 6; i++) {
-      const tex = this._cloudTexture();
-      const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0.95, fog: false, depthWrite: false });
-      this.cloudMats.push(mat);
-    }
-    const bands = [
-      { n: 14, dist: [1450, 2100], y: [170, 500], s: [380, 680] },
-      { n: 11, dist: [900, 1450],  y: [115, 380], s: [260, 430] },
-      { n: 7, dist: [540, 900],   y: [125, 250], s: [140, 260] },
-    ];
-    for (const band of bands) {
-      for (let i = 0; i < band.n; i++) {
-        const spr = new THREE.Sprite(this.cloudMats[Math.floor(rand(0, this.cloudMats.length))]);
-        const ang = rand(-1.38, 1.38);
-        const dist = rand(band.dist[0], band.dist[1]);
-        const y = rand(band.y[0], band.y[1]);
-        spr.position.set(Math.sin(ang) * dist, y, -Math.cos(ang) * dist);
-        const s = rand(band.s[0], band.s[1]);
-        spr.scale.set(s, s * .39, 1);
-        spr.userData.drift = rand(1.4, 5.2) * (band.dist[0] < 800 ? 1.5 : 1);
-        this.clouds.add(spr);
-      }
-    }
-    this.scene.add(this.clouds);
+    this.weather = cumulus(this.uniforms);
+    this.scene.add(this.weather.group);
   }
 
   setZone(zone, dur = 2.5) {
@@ -485,9 +350,9 @@ export class Sky {
       top: u.uTop.value.clone(), mid: u.uMid.value.clone(), horizon: u.uHorizon.value.clone(),
       sun: u.uSunColor.value.clone(), glow: u.uSunGlow.value.clone(), size: u.uSunSize.value,
       dir: u.uSunDir.value.clone(),
-      cloudTint: this.cloudMats[0].color.clone(), cloudOp: this.cloudMats[0].opacity,
-      planet: this.planetMat.color.clone(),
-      planetRing: this.ringMat.color.clone(),
+      cloudTint: this.weather.tint.clone(), cloudOp: this.weather.alpha.value,
+      planet: this.giant.planet.clone(),
+      planetRing: this.giant.belt.clone(),
       horizonRidge: this.horizonMat.color.clone(),
       mtnBase: mu.uBase.value.clone(),
       mtnMid: mu.uMid.value.clone(),
@@ -506,8 +371,8 @@ export class Sky {
     u.uSunGlow.value.copy(f ? mix(f.glow, t.glow) : t.glow);
     u.uSunSize.value = f ? f.size + (t.size - f.size) * k : t.size;
     u.uSunDir.value.copy(f ? mix(f.dir, t.dir).normalize() : t.dir);
-    this.planetMat.color.copy(f ? mix(f.planet, t.planet) : t.planet);
-    this.ringMat.color.copy(f ? mix(f.planetRing, t.planetRing) : t.planetRing);
+    this.giant.planet.copy(f ? mix(f.planet, t.planet) : t.planet);
+    this.giant.belt.copy(f ? mix(f.planetRing, t.planetRing) : t.planetRing);
     const hr = f ? mix(f.horizonRidge, t.horizonRidge) : t.horizonRidge;
     this.horizonMat.color.copy(hr);
     if (this.nearHorizonMat) this.nearHorizonMat.color.copy(hr).multiplyScalar(0.80);
@@ -527,10 +392,8 @@ export class Sky {
       const skyLum = u.uTop.value.r * 0.3 + u.uTop.value.g * 0.59 + u.uTop.value.b * 0.11;
       this.starMat.opacity = Math.max(0.18, Math.min(0.68, 0.72 - skyLum * 1.1));
     }
-    for (const m of this.cloudMats) {
-      m.color.copy(f ? mix(f.cloudTint, t.cloudTint) : t.cloudTint);
-      m.opacity = f ? f.cloudOp + (t.cloudOp - f.cloudOp) * k : t.cloudOp;
-    }
+    this.weather.tint.copy(f ? mix(f.cloudTint, t.cloudTint) : t.cloudTint);
+    this.weather.alpha.value = f ? f.cloudOp + (t.cloudOp - f.cloudOp) * k : t.cloudOp;
   }
 
   update(dt, camera) {
@@ -540,7 +403,10 @@ export class Sky {
     }
     this.dome.position.copy(camera.position);
     this.skyDecor.position.set(camera.position.x, camera.position.y * 0.15, camera.position.z);
-    if (this.orbitRig) this.orbitRig.rotation.z += dt * 0.055;
+    this.giant.world.rotation.y += dt * .018;
+    this.giant.orbit.children[0].position.set(-429 * Math.cos(this._moonAngle),
+      429 * Math.sin(this._moonAngle), 14);
+    this._moonAngle += dt * .013;
     if (this.fleetGroup) {
       this.fleetGroup.position.x += dt * 3.8;
       if (this.fleetGroup.position.x > 1100) this.fleetGroup.position.x = -750;
@@ -553,7 +419,7 @@ export class Sky {
         m.material.opacity += Math.sign(u.op - m.material.opacity) * Math.min(step, Math.abs(u.op - m.material.opacity));
       }
     }
-    for (const c of this.clouds.children) {
+    for (const c of this.weather.group.children) {
       c.position.x += c.userData.drift * dt;
       if (c.position.x > 1550) c.position.x = -1550;
     }

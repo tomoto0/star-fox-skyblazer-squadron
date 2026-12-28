@@ -2748,6 +2748,12 @@ export class Enemies {
       const base = ring.userData.baseScale ?? (ring.userData.baseScale = ring.scale.x);
       ring.rotation.z += dt * (1.8 + e.speed * 1.2 + (imminent ? 5.6 : 0));
       ring.scale.setScalar(base * (1 + (imminent ? 0.22 : 0.04) * Math.sin(t * (imminent ? 26 : 6) + e.phase)));
+      const scanner = ring.children[0];
+      if (scanner?.name === 'Scanner') {
+        scanner.rotation.z -= dt * (imminent ? 18 : 5);
+        const travel = ring.geometry.parameters.radius * (imminent ? -.23 : -.035);
+        scanner.position.z = damp(scanner.position.z, travel, 14, dt);
+      }
       if (ring.material.emissive) ring.material.emissiveIntensity = imminent ? 2.2 : 0.55 + damage * 0.45;
     }
     for (const weapon of v.weaponGlows) {

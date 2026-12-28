@@ -453,7 +453,7 @@ function addCombatFrame(wrap, type, def) {
 
   // Forward targeting ring + armored optical rangefinder brackets (glows brightly right before firing).
   const ring = new THREE.Mesh(
-    new THREE.TorusGeometry(s * 0.135 * scale, s * 0.015 * scale, 6, 16),
+    new THREE.TorusGeometry(s * 0.135 * scale, s * 0.015 * scale, 10, 40),
     toonMat(dark, { emissive: accent, emissiveIntensity: 0.95, flat: true })
   );
   ring.name = 'combatSensorRing';
@@ -724,7 +724,7 @@ function addCombatFrame(wrap, type, def) {
     frame.add(reactor);
 
     const reactorHalo = new THREE.Mesh(
-      new THREE.TorusGeometry(s * 0.13, s * 0.015, 6, 16),
+      new THREE.TorusGeometry(s * 0.13, s * 0.015, 10, 40),
       toonMat(0x25334c, { emissive: accent, emissiveIntensity: 0.85, flat: true })
     );
     reactorHalo.name = 'combatReactorHalo';
@@ -909,8 +909,11 @@ export function buildArwing(opts = {}) {
   hull.add(hudConsole);
 
   const canopy = new THREE.Mesh(
-    new THREE.SphereGeometry(0.66, 40, 20, 0, Math.PI * 2, 0, Math.PI * 0.56),
-    toonMat(GLASS, { emissive: GLASS_EM, emissiveIntensity: 0.95, transparent: true, opacity: 0.72 })
+    new THREE.SphereGeometry(0.66, 64, 32, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    new THREE.MeshPhysicalMaterial({
+      color: GLASS, emissive: GLASS_EM, emissiveIntensity: .36, transparent: true,
+      opacity: .78, metalness: .23, roughness: .13, clearcoat: 1, clearcoatRoughness: .07,
+    })
   );
   canopy.scale.set(0.94, 0.96, 2.08);
   canopy.position.set(0, 0.68, -1.22);
@@ -1017,6 +1020,8 @@ export function buildArwing(opts = {}) {
   glowGroup.add(mainGlow);
   engineGlows.push(mainGlow);
 
+  // Hinges are part of the tailplane mesh, seated on the aft nacelle trim.
+  const tailplanes = [];
   // Twin flanking secondary afterburner pods
   for (const s of [-1, 1]) {
     const pod = taperBox(0.68, 0.70, 0.78, 0.76, 1.55, DARKNAVY, { map: shipArmorTex });
@@ -1025,6 +1030,12 @@ export function buildArwing(opts = {}) {
     const trim = box(0.80, 0.22, 1.15, WING, { flat: true });
     trim.position.set(s * 1.26, 0.35, 3.22);
     hull.add(trim);
+    const fin = fitting('Tailplane', variant === 'hunter' ? 1.08 : 1);
+    fin.scale.x *= s;
+    fin.position.set(s * 1.22, .45, 3.05);
+    fin.material.color.lerp(new THREE.Color(WING), .53);
+    hull.add(fin);
+    tailplanes.push(fin);
     const port = cyl(0.28, 0.32, 0.18, 20, 0x0c1a2c, { emissive: ENG, emissiveIntensity: 2.15 });
     port.rotation.x = Math.PI / 2;
     port.position.set(s * 1.26, -0.02, 4.06);
@@ -1235,7 +1246,7 @@ export function buildArwing(opts = {}) {
   const noseAnchor = new THREE.Object3D(); noseAnchor.position.set(0, -0.02, -7.85); g.add(noseAnchor);
 
   g.userData = {
-    engineGlow: glowGroup, engineGlows, enginePetals, enginePlumes, turbineRing,
+    engineGlow: glowGroup, engineGlows, enginePetals, enginePlumes, turbineRing, tailplanes,
     wingL, wingR, flapL, flapR, airBrakes, weaponPods,
     tipL, tipR, noseAnchor, hull,
   };

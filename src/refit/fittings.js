@@ -5,7 +5,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 // A single vertex-colour primitive covers all the metals on each part.
 const library = new Map();
 try {
-  const url = new URL('../../assets/models/flight_hardware.glb', import.meta.url);
+  const url = new URL('../../assets/models/flight_hardware.glb?v=11', import.meta.url);
   const { scene } = await new GLTFLoader().loadAsync(url.href);
   scene.traverse(o => {
     if (!o.isMesh) return;
@@ -21,6 +21,9 @@ export function fitting(name, scale, color = 0xffffff) {
     const shape = {
       Stator: () => new THREE.TorusGeometry(.98, .12, 8, 32),
       Latch: () => new THREE.BoxGeometry(.48, .34, .4),
+      Tailplane: () => new THREE.BoxGeometry(1.9, .12, .85).translate(.85, .16, .34).rotateZ(.29),
+      Scanner: () => new THREE.TorusGeometry(.68, .12, 8, 24),
+      Inductor: () => new THREE.TorusGeometry(.7, .075, 8, 32),
       Winglet: () => new THREE.BoxGeometry(.2, 1.5, .92).translate(0, .58, 0).rotateZ(-.4),
       PulseCharge: () => new THREE.SphereGeometry(1.1, 20, 12),
       Shutter: () => new THREE.BoxGeometry(.78, 1.6, .1),

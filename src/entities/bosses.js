@@ -1,3 +1,4 @@
+import { gunTube, stationVents } from '../refit/artillery.mjs';
 import { buildThrusterPlume } from '../refit/plume.js';
 import { fitting } from '../refit/fittings.js';
 import { reactorField } from '../refit/field.js';
@@ -306,10 +307,10 @@ function buildTrackingTurret(boss, armorMat, hazardMat, darkMat, litMat, accent,
   const barrelLen = (opts.len ?? 8.5) * scale;
   const root = new THREE.Group();
 
-  const barbette = new THREE.Mesh(new THREE.CylinderGeometry(2.0 * scale, 2.6 * scale, 1.5 * scale, 8), armorMat);
+  const barbette = new THREE.Mesh(new THREE.CylinderGeometry(2.0 * scale, 2.6 * scale, 1.5 * scale, 24), armorMat);
   barbette.position.y = 0.75 * scale;
   root.add(barbette);
-  const ring = new THREE.Mesh(new THREE.CylinderGeometry(2.15 * scale, 2.25 * scale, 0.48 * scale, 8), hazardMat);
+  const ring = new THREE.Mesh(new THREE.CylinderGeometry(2.15 * scale, 2.25 * scale, 0.48 * scale, 24), hazardMat);
   ring.position.y = 1.55 * scale;
   root.add(ring);
 
@@ -323,29 +324,26 @@ function buildTrackingTurret(boss, armorMat, hazardMat, darkMat, litMat, accent,
   head.add(optic);
 
   const offsets = barrels === 3 ? [-0.88, 0, 0.88] : [-0.62, 0.62];
+  const slide = new THREE.Group();
+  const barrel = gunTube(barrelLen, scale);
+  head.add(slide);
   for (const off of offsets) {
     const bx = off * scale;
-    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.34 * scale, 0.22 * scale, barrelLen, 7), darkMat);
-    tube.rotation.x = Math.PI / 2;
-    tube.position.set(bx, 0.05 * scale, barrelLen * 0.55 + 0.8 * scale);
-    head.add(tube);
+    const tube = new THREE.Mesh(barrel, darkMat);
+    tube.position.set(bx, 0.05 * scale, .95 * scale);
+    slide.add(tube);
 
-    const jacket = new THREE.Mesh(new THREE.CylinderGeometry(0.42 * scale, 0.42 * scale, barrelLen * 0.24, 7), litMat);
+    const jacket = new THREE.Mesh(new THREE.CylinderGeometry(0.42 * scale, 0.42 * scale, barrelLen * 0.15, 20), litMat);
     jacket.rotation.x = Math.PI / 2;
     jacket.position.set(bx, 0.05 * scale, barrelLen * 0.28 + 0.8 * scale);
-    head.add(jacket);
-
-    const brake = new THREE.Mesh(new THREE.CylinderGeometry(0.26 * scale, 0.32 * scale, 0.7 * scale, 6), armorMat);
-    brake.rotation.x = Math.PI / 2;
-    brake.position.set(bx, 0.05 * scale, barrelLen + 0.65 * scale);
-    head.add(brake);
+    slide.add(jacket);
   }
   const muzzle = glowSprite(accent, 2.1 * scale, 0.82);
   muzzle.position.set(0, 0.05 * scale, barrelLen + 0.9 * scale);
-  head.add(muzzle);
+  slide.add(muzzle);
 
   root.add(head);
-  boss.trackingTurrets.push({ root, head, maxYaw: opts.maxYaw ?? 0.65, maxPitch: opts.maxPitch ?? 0.36 });
+  boss.trackingTurrets.push({ root, head, slide, muzzle, scale, maxYaw: opts.maxYaw ?? 0.65, maxPitch: opts.maxPitch ?? 0.36 });
   return root;
 }
 
@@ -395,6 +393,9 @@ class Weakpoint {
     this.housing.add(bezel);
 
     this.housing.add(fitting('Stator', radius));
+    this.inductor = fitting('Inductor', radius);
+    this.inductor.position.z = radius * .24;
+    this.housing.add(this.inductor);
     this.rotor = impeller(this.housing, radius * 0.98, radius * 0.08, color);
 
     this.claws = [];
@@ -414,12 +415,12 @@ class Weakpoint {
       new THREE.CircleGeometry(radius * 0.72, 32),
       toonMat(0x141218, { emissive: 0xff4518, emissiveIntensity: 0.25, flat: true })
     );
-    this.crater.position.z = radius * 0.06;
+    this.crater.position.z = radius * 0.12;
     this.crater.visible = false;
     this.obj.add(this.crater);
 
     this.core = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(radius * 0.58, 2),
+      new THREE.IcosahedronGeometry(radius * 0.58, 5),
       toonMat(0x552233, { emissive: color, emissiveIntensity: 2.0, flat: true })
     );
     this.glow = glowSprite(color, radius * 2.8);
@@ -456,6 +457,7 @@ class Weakpoint {
       this.cageB.visible = false;
       this.shieldDome.visible = false;
       this.crater.visible = true;
+      this.inductor.visible = false;
       this.housing.traverse((n) => {
         if (n.isMesh && n.material?.color) n.material.color.multiplyScalar(0.42);
       });
@@ -479,6 +481,8 @@ class Weakpoint {
       this.shieldDome.material.uniforms.time.value = t;
     }
     const kick = Math.max(0, this.flashT / .09);
+    this.inductor.rotation.z -= dt * (this.active ? 1.8 + 3 * (1 - this.hp / this.maxHp) : .26);
+    this.inductor.position.z = this.mountRadius * ((this.active ? .28 : .16) - .09 * kick);
     const jawDist = this.mountRadius * ((this.active ? .94 : .73) + .08 * kick);
     for (const c of this.claws) {
       c.mesh.rotation.y = damp(c.mesh.rotation.y, (this.active ? -.14 : .32) - .45 * kick, 14, dt);
@@ -780,6 +784,7 @@ class BossBase {
   destroy() {
     this.scene.remove(this.group);
     this.group.traverse((n) => {
+      if (n.isInstancedMesh) n.dispose();
       if (n.geometry && !n.geometry.userData?.shared) n.geometry.dispose?.();
       if (n.material) {
         const mats = Array.isArray(n.material) ? n.material : [n.material];
@@ -851,7 +856,13 @@ class BossBase {
     // Smoothly track the player (+Z direction) with every mounted boss turret!
     if (this.trackingTurrets.length && ctx.player) {
       const px = ctx.player.x, py = ctx.player.y;
+      const windup = this.offscreen ? 0 : clamp(1 - this.fireCd / .42, 0, 1);
+      const recoil = this.fireCd > this._lastFireCd && !this.offscreen;
+      this._lastFireCd = this.fireCd;
       for (const tr of this.trackingTurrets) {
+        tr.slide.position.z = recoil ? -.74*tr.scale : damp(tr.slide.position.z, .18*windup*tr.scale, 14, ctx.dt);
+        tr.muzzle.scale.setScalar(tr.scale * (1.2 + 2.6*windup + (recoil ? 3 : 0)));
+        tr.muzzle.material.opacity = .30+.60*windup;
         tr.root.getWorldPosition(_v2);
         const dz = Math.max(25, PLAYER_Z - _v2.z);
         const wantYaw = clamp(Math.atan2(px - _v2.x, dz), -tr.maxYaw, tr.maxYaw);
@@ -2278,6 +2289,10 @@ export class RiftHarbinger extends BossBase {
     rig.add(race);
     this.rotors.push({ mesh: race, axis: 'z', speed: -.115 });
 
+    this.vents = stationVents();
+    this.ventCharge = 0;
+    rig.add(this.vents.group);
+
     // Triple nested 3D armillary gyroscope containment rings around central singularity at (0, 10, 0)
     const gimbalOuter = new THREE.Mesh(new THREE.TorusGeometry(29.5, .78, 10, 80), cyanLit);
     gimbalOuter.position.set(0, 10, 2);
@@ -2379,6 +2394,11 @@ export class RiftHarbinger extends BossBase {
         this._fireWaveCross(proj, game, _v2, player, 6, 'superwave', this.time, 0xffd26b);
       },
     });
+    // Vent heat gives the player a full second of warning before the vortex.
+    const heat = clamp(1 - this.specialCd, 0, 1);
+    const charge = heat > 0 ? heat : Math.max(0, this.ventCharge - dt*2.8);
+    if (this.ventCharge !== charge) this.vents.setCharge(charge);
+    this.ventCharge = charge;
     // Commanding face-on hover sway so the armillary rings, energy tethers & core stay facing the player!
     this.group.rotation.y = Math.sin(this.time * (this.phase === 3 ? 0.72 : 0.44)) * 0.34;
 

@@ -1,18 +1,33 @@
 // node tools/tests/balance.mjs
 import assert from 'node:assert/strict';
-import { enemyReloadRate, leadTime, lootRetention } from '../../src/game/balance.mjs';
+import { enemyReloadRate, leadTime, dropChance, killReward } from '../../src/game/balance.mjs';
 
-assert.equal(lootRetention(1), .5);
-assert.equal(lootRetention(16), .25);
-assert.equal(lootRetention(13), .3);
-assert.equal(lootRetention(20), .25);
+assert.equal(dropChance(1), .30);
+assert.equal(dropChance(16), .15);
+assert.equal(dropChance(13), .18);
+assert.equal(dropChance(20), .15);
 assert.equal(leadTime(3, 60, 16), .05);
 assert.equal(leadTime(150, 60, 1), .30);
 assert.equal(leadTime(150, 60, 16), .38);
 for (let wave = 1; wave <= 16; wave++) {
+  assert.equal(dropChance(wave), (31 - wave) / 100);
+  // Use the midpoints of 100 equal intervals to count actual successful
+  // kills. No secondary chance, even on a squad wipe or a common drone.
+  for (const type of ['drone', 'fighter', 'carrier', 'turret', 'kraken', 'pod', 'unknown']) {
+    for (const wipe of [false, true]) {
+      let drops = 0;
+      for (let i = 0; i < 100; i++) {
+        const item = killReward(wave, type, wipe, () => (i + .5) / 100);
+        if (item) drops++;
+        if (item && wipe) assert.equal(item, 'premium');
+      }
+      assert.equal(drops, 31 - wave, type);
+      assert.equal(killReward(wave, type, wipe, () => dropChance(wave)), null);
+    }
+  }
   assert.ok(enemyReloadRate(wave) >= 1.2 && enemyReloadRate(wave) <= 1.36);
   if (wave > 1) {
-    assert.ok(lootRetention(wave) < lootRetention(wave - 1));
+    assert.ok(dropChance(wave) < dropChance(wave - 1));
     assert.ok(enemyReloadRate(wave) > enemyReloadRate(wave - 1));
   }
 }

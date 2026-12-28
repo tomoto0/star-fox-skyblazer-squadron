@@ -1,0 +1,221 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+const tau = 2*Math.PI;
+const GOLD = 0xffae37, CYAN = 0x58edff;
+const relief = {
+  sea:   { top: 42, taper: .62, steps: 4, flute: 5, crown: 0x719d6c, strata: 0x90dace },
+  gorge: { top: 77, taper: .38, steps: 7, flute: 4, crown: 0x77b452, strata: 0xd98e5d },
+  ember: { top: 67, taper: .77, steps: 2, flute: 8, crown: 0x612c38, strata: 0xff5f24 },
+  dune:  { top: 51, taper: .49, steps: 8, flute: 3, crown: 0xffc878, strata: 0xffaf5b },
+};
+
+// Both lanes have a clear flight envelope through the full 300-unit section.
+// The gold lane rewards a low approach. Flying over the crest is always valid.
+export function passPlan(zoneId, wave, index, center) {
+  const side = (index + wave) % 2 ? -1 : 1;
+  const profile = (index + wave - 1) % 3;
+  const highY = [36, 46, 56][profile] + (wave >= 7 ? 5 : 0);
+  const lowY = [15, 19, 13][profile];
+  return {
+    zoneId, center, index, profile, side, wave, z: -150,
+    height: Math.min(88, relief[zoneId].top + profile * 5 + Math.floor(wave/3)),
+    lanes: [
+      { x: center+side*45, y: lowY, rx: 15, ry: 9, color: GOLD, score: 450, boost: 30 },
+      { x: center-side*46, y: highY, rx: 17, ry: 13, color: CYAN, score: 200, boost: 15 },
+    ],
+  };
+}
+
+// Interpolate crossing at the collision plane, independent of boost and frame rate.
+export function crossPass(pass, before, after, x0, y0, x1, y1) {
+  if (pass.crossed || before >= 0 || after < 0) return null;
+  pass.crossed = true;
+  const t = -before / (after - before);
+  const x = x0 + (x1-x0)*t, y = y0 + (y1-y0)*t;
+  for (const lane of pass.lanes) {
+    if (((x-lane.x)/lane.rx)**2 + ((y-lane.y)/lane.ry)**2 <= 1) return lane;
+  }
+  return null;
+}
+
+// One indexed surface for the entire pass. The same height profiles drive
+// the visible ridges and the stacked collision cylinders.
+export function carvePass(pass, rock) {
+  const {zoneId, side, center, profile, height, index} = pass;
+  const style = relief[zoneId];
+  const p = [], colors = [], uv = [], indices = [], volumes = [];
+  const base = new THREE.Color(rock.base), top = new THREE.Color(rock.top);
+  const crown = new THREE.Color(style.crown), vein = new THREE.Color(style.strata);
+  const c = new THREE.Color();
+  const falls = [], coast = [];
+  function pinnacle(cx, cz, radius, h, seed, core = false) {
+    const slices = core ? 42 : 26, levels = core ? 32 : 19;
+    const first = p.length/3;
+    const radii = [];
+    const bend = Math.sin(seed) * .19 * radius;
+    const strata = style.steps + Math.floor(1.9*Math.sin(seed*3.2));
+    const taper = style.taper + .078*Math.cos(seed*2.5);
+    for (let j=0; j<=levels; j++) {
+      const v = j / levels, t = Math.min(1, v/.94);
+      // Longitudinal water erosion, columnar basalt or projecting sandstone ledges.
+      const cap = v <= .94 ? 1 : .12+.88*Math.sqrt(Math.max(0,(1-v)/.06));
+      const shelf = Math.sin(t * strata * tau + seed);
+      let edge = 1 - taper*t + .09*Math.pow(1-t,7);
+      if (zoneId === 'dune') {
+        // Sandstone capstones overcut by wind below the resistant crown.
+        edge += .13 * Math.exp(-(((t-.87)/.08)**2)) - .12*Math.exp(-(((t-.68)/.12)**2));
+      } else if (zoneId === 'sea') {
+        edge -= .10*Math.exp(-(((t-.23)/.12)**2));
+      } else if (zoneId === 'ember') {
+        edge += .074*Math.sin(t*7 + seed)*Math.sin(Math.PI*t);
+      } else {
+        edge -= .06*Math.sin(t*2.8+seed)*Math.sin(Math.PI*t);
+      }
+      const r = radius * cap * (edge + .022*shelf);
+      const cy = -6+(h+6)*v;
+      let sum = 0;
+      for (let i=0; i<=slices; i++) {
+        const a = (i%slices)*tau/slices;
+        const cut = Math.sin(style.flute*a + seed + .6*t)*.08 + .047*Math.sin(3*a - t*5 + seed);
+        const striation = Math.sin(tau*t*strata + Math.sin(a*3 + seed)*1.36 + seed);
+        const rr = r*(1 + cut + .018*striation + .027*Math.sin(a*9+v*11+seed));
+        const x = rr*Math.cos(a), z = rr*Math.sin(a);
+        sum += rr;
+        const y = cy + Math.sin(a*2 + seed)*Math.sin(Math.PI*v)*Math.min(2.8,h*.045);
+        p.push(cx+x+bend*v, y, cz+z);
+        uv.push(i/slices*radius/11 + v*.10 + .05*seed, y/58 + .034*Math.sin(a*2+seed));
+        c.copy(base).lerp(top, .12+.75*t)
+          .multiplyScalar((.8+.30*t+.84*cut+.09*striation)*(.88+.12*Math.cos(a+seed)));
+        const sediment = Math.pow(Math.max(0,striation),6);
+        c.lerp(vein, sediment*(zoneId === 'ember' ? .25 : .12));
+        if (v>.85) c.lerp(crown, (v-.85)*5.8);
+        if (zoneId==='sea' && y<4) c.lerp(vein,.48);
+        colors.push(c.r,c.g,c.b);
+        if (i && j) {
+          const b = p.length/3-1, a0 = b-slices-1;
+          indices.push(a0-1,b-1,b, a0-1,b,a0);
+        }
+      }
+      radii.push(sum/(slices+1));
+    }
+    if (zoneId==='sea' || zoneId==='gorge') coast.push({cx,cz,r: radii[Math.round(6*levels/(h+6))]});
+    if (zoneId==='gorge' && (cz === -120 || cz === -180) && (cz+150)*(cx-center)>0 && radius<40) {
+      const sign = Math.sign(cx-center);
+      falls.push({ x: cx-sign*radius*1.13, z: cz, sign, height:h*.68, width:radius*.54 });
+    }
+    const end = first+levels*(slices+1);
+    for (let i=1;i<slices-1;i++) indices.push(end,end+i+1,end+i,first,first+i,first+i+1);
+    // Average at mid-height prevents an oversized footprint at the summit.
+    const sections = core ? 7 : 4;
+    for (let j=0; j<sections; j++) {
+      const t = (j+.5)/sections, hy = (h+6)/(2*sections);
+      volumes.push({ x:cx+bend*t, y:-6+t*(h+6), z:cz,
+        r:radii[Math.floor(t*levels)], hy });
+    }
+  }
+
+  const seed = pass.wave*1.9+index*3.1;
+  pinnacle(center,pass.z,20,height,seed,true);
+  // Shoulders overlap under the central tooth. The crest changes direction
+  // from one pass to the next and the valley opens again toward the exit.
+  for (const s of [-1,1]) {
+    pinnacle(center+3*s,pass.z+s*18,14,height*(s===side ? .45 : .62),seed+2*s);
+    if (profile !== 0) pinnacle(center+6*s,pass.z+s*33,10,height*.26,seed+6*s);
+    for (let i=0; i<9; i++) {
+      const u = (i-4)/4;
+      const wallZ = -150 + 30*(i-4);
+      const delta = Math.sin(seed + 2.34*i + s*4);
+      const r = 24 + 7*delta;
+      const shoulder = 76 + 51*u*u + 12*(1+Math.sin(4*u + s + seed));
+      const hh = (54+height*.6+27*delta+28*Math.cos(u*5+s))*(1-.26*Math.abs(u));
+      pinnacle(center+s*(shoulder+r), wallZ, r, hh, seed+i*2.33+s);
+      if (i%2===0) pinnacle(center+s*(shoulder+82),wallZ,48,hh*1.24,seed+i);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));
+  geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+  geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return {geo, volumes, coast, falls};
+}
+
+// Open flight cues, deliberately distinct from a solid torus or pickup ring.
+export function courseBeacon(lane) {
+  const parts = [];
+  const mat = new THREE.MeshBasicMaterial({ color: lane.color, toneMapped:false });
+  const arc = new THREE.TorusGeometry(1,.054,8,24,Math.PI*.32);
+  for (let k=0; k<4; k++) {
+    parts.push(arc.clone().rotateZ(Math.PI*(.5*k+.09)).scale(lane.rx,lane.ry,lane.ry));
+  }
+  arc.dispose();
+  const point = new THREE.ConeGeometry(1.35,4,6);
+  for (const sign of [-1,1]) {
+    parts.push(point.clone().rotateZ(sign*Math.PI/2).translate(sign*lane.rx,0,0));
+  }
+  point.dispose();
+  const beacon = new THREE.Mesh(mergeGeometries(parts),mat);
+  for (const part of parts) part.dispose();
+  beacon.position.set(lane.x,lane.y,0);
+  beacon.name = lane.color === GOLD ? 'Low pass' : 'High pass';
+  return beacon;
+}
+
+// Wrap the tide line around the bases instead of drawing a flat water decal
+// across either flight lane. All beaches in a section share one draw.
+export function surf(coast, time) {
+  const p=[], uv=[], indices=[];
+  for (const {cx,cz,r} of coast) {
+    const first=p.length/3;
+    for (let i=0;i<=48;i++) {
+      const a=tau*i/48;
+      const edge=r*(1+.073*Math.cos(a*5+cx)+.038*Math.sin(a*8+cz));
+      for (const v of [0,1]) {
+        const radius=edge*(.76+v*.68);
+        p.push(cx+radius*Math.cos(a),.55,cz+radius*Math.sin(a));
+        uv.push(i/48, v);
+      }
+      const a0=first+2*i;
+      if (i) indices.push(a0-2,a0,a0-1,a0-1,a0,a0+1);
+    }
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  g.setIndex(indices);
+  const mat=new THREE.ShaderMaterial({
+    transparent:true, depthWrite:false, uniforms:{time},
+    vertexShader:`
+      varying vec2 v;
+      varying float distanceToEye;
+      uniform float time;
+      void main(){
+        v=uv;
+        vec3 p=position;
+        p.y+=.14*sin(time*2.1+position.x*.42+position.z*.18);
+        vec4 mv=modelViewMatrix*vec4(p,1.);
+        distanceToEye=-mv.z;
+        gl_Position=projectionMatrix*mv;
+      }`,
+    fragmentShader:`
+      uniform float time;
+      varying vec2 v;
+      varying float distanceToEye;
+      void main(){
+        float a=v.x*6.2831853;
+        float fold=sin(a*19.+time)*sin(a*4.-time*.5)+sin(a*51.+v.y*6.)*.32;
+        float crest=.5+.5*sin(v.y*22.-3.*time+fold*2.);
+        float foam=pow(crest,3.)*(.52+.34*fold)+.32;
+        float shore=smoothstep(.10,.36,v.y)*(1.-smoothstep(.38,.93,v.y));
+        gl_FragColor=vec4(mix(vec3(.082,.58,.62),vec3(.85,1.,1.),foam),shore*foam*(1.-smoothstep(280.,800.,distanceToEye)));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const mesh=new THREE.Mesh(g,mat);
+  mesh.userData.noCollide=true;
+  mesh.name='Breaking surf';
+  return mesh;
+}

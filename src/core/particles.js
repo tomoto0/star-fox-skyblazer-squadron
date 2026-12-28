@@ -1,3 +1,4 @@
+import { BlastVolume } from '../refit/energy.mjs';
 import { ripple, shell, waveMaterial } from '../refit/shockwave.js';
 import * as THREE from 'three';
 import { rand, dotTexture, TAU } from './util.js';
@@ -11,6 +12,8 @@ const _cTmp = new THREE.Color();
 export class Particles {
   constructor(scene) {
     this.scene = scene;
+    this.combustion = new BlastVolume();
+    scene.add(this.combustion);
     this.budgetScale = 1.0;
     this.geo = new THREE.BufferGeometry();
     this.pos = new Float32Array(MAX * 3);
@@ -389,12 +392,13 @@ export class Particles {
   explosion(x, y, z, big = false, scaleMul = 1) {
     const m = scaleMul;
     const s = (big ? 2.8 : 1.35) * m;
+    this.combustion.ignite(x,y,z,4.9*s,big ? .94 : .66,this.budgetScale);
     // Multi-layered fiery detonation + crisp cross-star flash & rising thermal embers!
     this.flash(x, y, z, (big ? 2.8 : 1.5) * m);
     this._spawnSprite(true, this.tex.spark[3], x, y, z, {
       color: 0xffffff, life: big ? 0.32 : 0.20, s0: (big ? 8 : 4.2) * m, s1: (big ? 38 : 18) * m, o0: 0.98, spin: rand(-4, 4), ease: 0.38,
     });
-    this.fireball(x, y, z, (big ? 2.9 : 1.65) * m);
+    this.fireball(x, y, z, (big ? 1.55 : .88) * m);
     this.smoke(x, y, z, (big ? 2.5 : 1.3) * m);
     this.sparks(x, y, z, (big ? 2.3 : 1.35) * m);
     // Fiery inner embers + buoyant rising sparks
@@ -434,6 +438,7 @@ export class Particles {
   /** big multi-layer bomb detonation: flash + fireball + smoke + debris + shockwaves */
   bombBlast(x, y, z, s = 1) {
     // A short ignition, then a curved pressure front and rolling embers.
+    this.combustion.ignite(x,y,z,19*s,1.20,this.budgetScale);
     this.flash(x, y, z, 2.6 * s, 0xfff3d6);
     for (let i = 0; i < Math.round(4 + s * 4); i++) {
       const a = rand(TAU), r = rand(0, 13) * s;
@@ -479,6 +484,7 @@ export class Particles {
   }
 
   update(dt) {
+    this.combustion.advance(dt);
     let dirty = false;
     // Iterate the active compact list backwards, removing expired entries in
     // O(1). Slots may still be overwritten by the ring head, but never need a

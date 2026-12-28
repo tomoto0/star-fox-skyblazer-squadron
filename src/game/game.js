@@ -1,4 +1,4 @@
-import { lootRetention } from './balance.mjs';
+import { killReward } from './balance.mjs';
 import { EndingMovie } from '../ui/endingMovie.js';
 import { sweptContact } from '../core/util.js';
 import * as THREE from 'three';
@@ -107,7 +107,7 @@ export class Game {
     this.player = new Player(this.scene);
     this.proj = new Projectiles(this.scene);
     this.enemies = new Enemies(this.scene);
-    this.pickups = new Pickups(this.scene);
+    this.pickups = new Pickups(this.scene, this.terrain);
     this.wingmates = new Wingmates(this.scene, this);
     this.wingmates.setVisible(false);
     this.rival = new RivalDuel(this.scene, this);
@@ -540,52 +540,12 @@ export class Game {
   }
 
   _dropLoot(e, squadWipe = false) {
-    if (Math.random() >= lootRetention(this.wave)) return;
+    const reward = killReward(this.wave, e.type, squadWipe);
+    if (!reward) return;
     const p = e.mesh.position;
-    if (squadWipe) {
-      this.pickups.spawn(this._pickSmartLoot(true), p.x, p.y + 1.5, p.z);
-      audio.pickup();
-    }
-    const t = e.type;
-    // Capital warships & heavy armor: smart tactical drop + bonus gold ring
-    if (
-      t === 'dreadwing' || t === 'siegecarrier' || t === 'frigate' || t === 'skyraider'
-      || t === 'carrier' || t === 'gunboat' || t === 'mech' || t === 'aabattery'
-      || t === 'quadtank' || t === 'trilobite' || t === 'gunship' || t === 'bomber'
-    ) {
-      this.pickups.spawn(this._pickSmartLoot(true), p.x, p.y, p.z);
-      if (Math.random() < 0.65) this.pickups.spawn('ring', p.x + 6, p.y, p.z);
-      return;
-    }
-    // Water/ground & aerial ambush elites (Kraken, Silo, Wyrm, Scorpion, Breacher, Valkyrie, Vanguard): high tactical reward!
-    if (
-      t === 'kraken' || t === 'silo' || t === 'wyrm' || t === 'scorpion'
-      || t === 'breacher' || t === 'valkyrie' || t === 'vanguard'
-    ) {
-      if (Math.random() < 0.72) this.pickups.spawn(this._pickSmartLoot(false), p.x, p.y, p.z);
-      else this.pickups.spawn('ring', p.x, p.y, p.z);
-      if (Math.random() < 0.45) this.pickups.spawn('ring', p.x - 6, p.y + 1, p.z);
-      return;
-    }
-    // Mid-tier elites & pods
-    if (
-      t === 'pod' || t === 'phantom' || t === 'harrier' || t === 'skytalon'
-      || t === 'fighter' || t === 'strafer' || t === 'sniper' || t === 'seeker'
-      || t === 'saucer' || t === 'relaydrone' || t === 'scout'
-    ) {
-      const r = Math.random();
-      if (r < (t === 'pod' ? 0.80 : 0.46)) this.pickups.spawn(this._pickSmartLoot(t === 'pod'), p.x, p.y, p.z);
-      else if (r < 0.78) this.pickups.spawn('ring', p.x, p.y, p.z);
-      return;
-    }
-    // Ground batteries & emplacements
-    if (t === 'turret' || t === 'flak' || t === 'hovertank' || t === 'launcher' || t === 'cannon' || t === 'shorecannon') {
-      if (Math.random() < 0.38) this.pickups.spawn(this._pickSmartLoot(false), p.x, p.y, p.z);
-      return;
-    }
-    if (Math.random() < 0.10) {
-      this.pickups.spawn('ring', p.x, p.y, p.z);
-    }
+    const kind = reward === 'ring' ? 'ring' : this._pickSmartLoot(reward === 'premium');
+    this.pickups.spawn(kind, p.x, p.y + (squadWipe ? 1.5 : 0), p.z);
+    if (squadWipe) audio.pickup();
   }
 
   startGame(mode = 'standard') {
@@ -711,7 +671,7 @@ export class Game {
     this.sky.setZone(zone, blendDur);
     this.sky.setStage?.(wave, zone);
     this.terrain.setZone(zone);
-    this.terrain.setStage?.(wave, zone);
+    this.terrain.setStage(wave, zone, !!this.waveSpec && !this.waveSpec.boss);
     this.props.setZone(zone);
     this.props.setStage?.(wave, zone);
     this.atmosphere.setStage(wave, zone);
@@ -1113,13 +1073,14 @@ export class Game {
     this.addScore(awarded);
     this.waveStats.kills++;
     this.stats.kills++;
+    // Every credited kill shares one loot roll, including wingmate fire.
+    const wipe = this.enemies.noteSquadKill(e);
+    this._dropLoot(e, !!wipe);
     if (fromPlayer) {
       this._onKill(pos, e);
       this.hud.hitConfirm(true);
       const tag = opts.tag ?? (closeKill ? 'CLOSE KILL!' : (e.tier === 'heavy' ? 'DESTROYED!' : ''));
       this.hud.killPop(this._toScreen(pos), awarded, tag, opts.style ?? '');
-      const wipe = this.enemies.noteSquadKill(e);
-      this._dropLoot(e, !!wipe);
       if (wipe) {
         const wipeBonus = Math.round((220 + this.wave * 30) * (this.build?.scoreMul ?? 1));
         this.addScore(wipeBonus);
@@ -1127,7 +1088,6 @@ export class Game {
         this.hud.killPop(this._toScreen(pos), wipeBonus, 'SQUAD WIPE!', 'squad-wipe');
       }
     } else {
-      this.enemies.noteSquadKill(e);
       this.wingmates.reportKill();
     }
 
@@ -2359,6 +2319,16 @@ export class Game {
       if (this.state === 'playing' && !this._pendingClear) {
         if (this.overdriveT > 0) this.overdriveT = Math.max(0, this.overdriveT - dt);
         this._collisions(dt);
+        if (this.state === 'playing' && !this.rival.active) {
+          const lane = this.terrain.flyPass(dt*scroll, PLAYER_Z, this._startX, this._startY, this.player, this.hud);
+          if (lane) {
+            this.addScore(lane.score);
+            this.player.meter = Math.min(100, this.player.meter + lane.boost);
+            this.hud.callout(`RIDGE PASS +${lane.score}  •  BOOST`, '»', '#' + lane.color.toString(16));
+            this.particles.boostRing(lane.x, lane.y, PLAYER_Z - 4, lane.color, 1.3);
+            audio.pickup();
+          }
+        }
         if (!this.rival.active) this._updateWaveScript(dt);   // duel pauses the wave script
         if (this.comboTimer > 0) {
           this.comboTimer -= dt;

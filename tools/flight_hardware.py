@@ -196,6 +196,58 @@ for side in (-1, 1):
                COPPER, axis='z')
 p.finish('Scutes', 7.65, .013)
 
+# A swept stabilator. The origin is the spindle on the aft nacelle.
+# Each rib carries its own camber and a thin folded trailing edge.
+p = Part()
+stations = [(-.19,.00,-.68,.64,.19),(.32,.055,-.62,.75,.17),
+            (.94,.225,-.23,.92,.115),(1.58,.49,.20,1.11,.092),
+            (2.11,.80,.63,1.25,.071),(2.25,.91,.88,1.30,.047)]
+for i, (left, right) in enumerate(zip(stations, stations[1:])):
+    ribs = []
+    for x, y, front, back, h in (left, right):
+        ribs.append([(x,y+h*b,front+(back-front)*a) for a,b in
+                     [(0,0),(.046,.49),(.24,.78),(.58,.67),(.95,.21),
+                      (1,.07),(.99,-.11),(.42,-.65),(.12,-.44)]])
+    p.loft(ribs, [STEEL, CERAMIC, 'c5d5e3', 'edf4fc', GRAPHITE][i])
+    p.rail([(x,y-.006,z-.008,.36*h,.045) for x,y,z,_,h in (left,right)], GRAPHITE)
+    p.rail([(x,y+.007,z-.034,.24*h,.062) for x,y,_,z,h in (left,right)], SILVER)
+# Riveted hinge brackets and three trailing-edge hot gas louvers.
+for a in (-.07,.17):
+    p.rail([(a-.06,.03,.32,.14,.23),(a-.04,.04,.34,.16,.24),
+            (a+.04,.04,.34,.16,.24),(a+.06,.03,.32,.14,.23)], GRAPHITE)
+for j in range(3):
+    p.rail([(.38,.09,.57-j*.174,.031,.048),(.95,.267,.748-j*.152,.028,.06),
+            (1.42,.462,1.00-j*.128,.02,.045)], STEEL if j else AMBER)
+p.rail([(1.87,.69,.64,.04,.14),(2.14,.866,.89,.034,.135),
+        (2.23,.939,1.016,.016,.097)], COPPER)
+p.finish('Tailplane', 10.05, .004)
+
+# Recessed rangefinder. Its open bore leaves the firing tell visible.
+p = Part()
+p.lathe([(.53,-.04),(.72,-.1),(.84,.01),(.82,.12),(.6,.205),(.53,.162)], STEEL, 32)
+p.lathe([(.46,.105),(.53,.085),(.58,.19),(.49,.199)], COPPER, 32)
+for i in range(6):
+    a=i*tau/6
+    p.rail([(.66,0,.055,.105,.042),(.85,.058,.125,.107,.083),
+            (1.12,.21,.106,.08,.051)], SILVER if i%2==0 else GRAPHITE, a)
+    p.rail([(.74,.008,.168,.037,.013),(.94,.11,.192,.04,.013)], AMBER, a)
+p.finish('Scanner', 14.05, .004)
+
+# Counter-rotating segmented induction wheel. Keep the centre of the reactor
+# clear at every angle, including when the outer jaws retract.
+p = Part()
+p.lathe([(.602,-.032),(.716,-.054),(.735,.01),(.682,.046),(.62,.044)], GRAPHITE, 64)
+for i in range(12):
+    a=i*tau/12
+    p.rail([(.568,-.028,.039,.041,.018),(.651,0,.065,.088,.037),
+            (.748,.092,.056,.095,.034),(.809,.198,.008,.061,.017)],
+           STEEL if i%3 else COPPER, a)
+    p.rail([(.60,-.028,.073,.016,.009),(.678,.011,.104,.025,.012),
+            (.755,.101,.092,.022,.011)], SILVER, a)
+    p.lathe([(.785,-.035),(.849,-.046),(.866,.006),(.818,.052),(.785,.024)],
+            CERAMIC if i%3 else AMBER, 5, a+.262, .31)
+p.finish('Inductor', 16.53, .0025)
+
 # Blender exports Blender -Y to glTF +Z. Keep each pivot local for instancing.
 bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'tools/flight_hardware.blend'), compress=True)
 bpy.ops.export_scene.gltf(filepath=str(ROOT/'assets/models/flight_hardware.glb'),

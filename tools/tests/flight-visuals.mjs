@@ -5,11 +5,16 @@ import { Vector3, Triangle, MeshBasicMaterial } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { stoneSpan } from '../../src/world/stoneSpan.mjs';
 import { ChargeWake } from '../../src/refit/chargeWake.mjs';
+import { passPlan, carvePass, courseBeacon, crossPass, surf } from '../../src/world/passes.mjs';
+import { basin } from '../../src/world/basin.mjs';
+import { cloudBank } from '../../src/world/skyMeshes.mjs';
+import { BlastVolume, lanceShell } from '../../src/refit/energy.mjs';
+import { gunTube, stationVents } from '../../src/refit/artillery.mjs';
 
 const file = await readFile(new URL('../../assets/models/flight_hardware.glb', import.meta.url));
 const { scene } = await new GLTFLoader().parseAsync(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength), '');
 const tri = new Triangle();
-for (const name of ['Latch', 'Stator', 'Winglet', 'PulseCharge', 'Shutter', 'Scutes']) {
+for (const name of ['Latch', 'Stator', 'Winglet', 'PulseCharge', 'Shutter', 'Scutes', 'Tailplane', 'Scanner', 'Inductor']) {
   const { attributes: { position, color, normal }, index } = scene.getObjectByName(name).geometry;
   assert.equal(color.count, position.count);
   assert.equal(normal.count, position.count);
@@ -47,4 +52,65 @@ for (const fps of [20, 60, 120]) {
   wake.advance(p.set(51, 11, -36), 1 / fps, 1.4);
   assert.ok(wake.geometry.drawRange.count > 0 && wake.geometry.drawRange.count < wake.geometry.index.count);
 }
-console.log('Flight hardware, arch clearance and charge wake tests passed.');
+function checkGeometry(g, minCount) {
+  assert.ok(g.attributes.position.count > minCount);
+  for (const a of Object.values(g.attributes)) assert.ok(a.array.every(Number.isFinite));
+  if (g.index) assert.ok(g.index.array.every(i => i < g.attributes.position.count));
+}
+
+for (const zone of ['sea', 'gorge', 'ember', 'dune']) {
+  for (let i = 0; i < 6; i++) {
+    const wave = {sea: 1, gorge: 4, ember: 13, dune: 15}[zone];
+    const pass = passPlan(zone, wave, i, i % 2 ? -85 : 85);
+    const { geo, volumes, coast, falls } = carvePass(pass, {base: 0x564128, top: 0xf59850});
+    checkGeometry(geo, 15000);
+    assert.equal(falls.length, zone === 'gorge' ? 2 : 0);
+    if (zone === 'gorge' || zone === 'sea') checkGeometry(surf(coast, {value:0}).geometry, 2000);
+    const intersects = (x, y, rx, ry) => volumes.some(v =>
+      Math.abs(v.x - x) < v.r + rx + 2.3 && Math.abs(v.y - y) < v.hy + ry + 2.3);
+    assert.ok(intersects(pass.center, 16, 0, 0));
+    assert.ok(!intersects(pass.center, 100, 0, 0));
+    for (const lane of pass.lanes) {
+      const { x, y, rx, ry } = lane;
+      assert.ok(!intersects(x, y, rx, ry), 'obstructed lane');
+      checkGeometry(courseBeacon(lane).geometry, 500);
+      const sweep = {...pass};
+      assert.equal(crossPass(sweep, 1, -1, x, y, x, y), null);
+      assert.equal(crossPass(sweep, -1, 3, x+rx-1, y, x+rx+3, y), lane);
+      assert.equal(crossPass(sweep, -1, 1, x, y, x, y), null, 'duplicate reward');
+      assert.equal(crossPass({...pass}, -1, 1, x, y+ry+1, x, y+ry+1), null);
+    }
+  }
+}
+
+for (const [width, length, lava] of [[60, 338, true], [12, 124, true], [52, 115, false]]) {
+  const { surface, shore } = basin(width, length, lava);
+  checkGeometry(surface, 1000);
+  checkGeometry(shore, 400);
+  for (let i = 0; i < surface.attributes.normal.count; i++) assert.ok(surface.attributes.normal.getY(i) > 0);
+}
+for (const seed of [0, 1, 2, 3]) checkGeometry(cloudBank(seed), 3000);
+checkGeometry(gunTube(7, .94), 400);
+const shutters = stationVents();
+const [plates, slats] = shutters.group.children;
+assert.equal(plates.count, 16);
+assert.equal(slats.count, 64);
+const closed = plates.instanceMatrix.array.slice();
+shutters.setCharge(1);
+assert.notDeepEqual(plates.instanceMatrix.array, closed);
+assert.ok(slats.instanceMatrix.array.every(Number.isFinite));
+shutters.setCharge(0);
+assert.deepEqual(plates.instanceMatrix.array, closed);
+checkGeometry(lanceShell(4, .25), 500);
+const blast = new BlastVolume(2);
+for (let i = 0; i < 3; i++) blast.ignite(i, 14, -70, 6, 1, 1);
+blast.advance(.1);
+assert.equal(blast.count, 18);
+assert.ok(blast.instanceMatrix.array.every(Number.isFinite));
+blast.advance(1);
+assert.equal(blast.count, 0);
+assert.equal(blast.visible, false);
+blast.ignite(0, 0, 0, 3, .5, .4);
+blast.advance(.1);
+assert.equal(blast.count, 4);
+console.log('Flight hardware, terrain clearance, route scoring, clouds and effects passed.');

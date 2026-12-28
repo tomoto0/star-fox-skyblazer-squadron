@@ -1,5 +1,7 @@
+import { basin } from './basin.mjs';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { passPlan, carvePass, courseBeacon, crossPass, surf } from './passes.mjs';
 import { stoneSpan } from './stoneSpan.mjs';
 import { rand, pick, makeNoise, toonMat, clamp, TAU, toonGradient, dotTexture, loadDetailTexture } from '../core/util.js';
 
@@ -157,7 +159,7 @@ function buildGeoTexturePair(size, repeat, evalPixel, normalStrength = 2.6, with
 }
 
 // 1. AZURE SEA — seamless wave-carved coastal slate & columnar sea-basalt strata (replaces non-tileable UV atlas)
-const seaCliffMaps = buildGeoTexturePair(256, 2.4, (u, v, o) => {
+const seaCliffMaps = buildGeoTexturePair(384, 2.4, (u, v, o) => {
   const warp = (tileFbm(u, v, 4, 4, 3.1, 3) - 0.5) * 0.24;
   const strataRaw = Math.sin((v * 3 + warp * 1.75) * TAU);
   const strata = 0.5 + 0.5 * Math.tanh(strataRaw * 2.1);
@@ -168,7 +170,8 @@ const seaCliffMaps = buildGeoTexturePair(256, 2.4, (u, v, o) => {
   const h = clamp(0.18 + strata * 0.44 + fineBand * 0.14 + grain * 0.18 - crack * 0.46, 0, 1);
   // Crisp bright-normalized diffuse (~208 mean) with deep shadow fractures & salt-kissed edges
   const ledgeHi = Math.pow(strata, 2.2) * 28;
-  const tone = 186 + h * 44 + ledgeHi * .50 - crack * 62;
+  const grainHi = tileVal(u,v,128,128,98.2) - .5;
+  const tone = 189 + h * 36 + ledgeHi * .46 - crack * 29 + grainHi * 33;
   o.h = h;
   o.r = tone * 0.96;
   o.g = tone * 1.00;
@@ -176,16 +179,16 @@ const seaCliffMaps = buildGeoTexturePair(256, 2.4, (u, v, o) => {
 }, 2.9);
 
 // 2. DUNE SEA CLIFFS — seamless wind-carved Navajo/Monument Valley cross-bedded sandstone strata
-const duneCliffMaps = buildGeoTexturePair(256, 2.8, (u, v, o) => {
+const duneCliffMaps = buildGeoTexturePair(384, 2.8, (u, v, o) => {
   const warp = (tileFbm(u, v, 3, 4, 41.2, 3) - 0.5) * 0.22;
   const beds = 0.5 + 0.5 * Math.sin((v * 7 + warp * 1.5) * TAU);
   const cross = 0.5 + 0.5 * Math.sin((v * 19 + u * 2 + warp * 2.2) * TAU);
   const shelf = Math.pow(beds, 1.45);
   const fissure = Math.pow(clamp(1 - Math.abs(tileFbm(u, v, 6, 3, 53.7, 2) - 0.5) * 9.5, 0, 1), 2.0);
   const grain = tileVal(u, v, 24, 24, 67.1);
-  const h = clamp(0.16 + shelf * 0.52 + cross * 0.18 + grain * 0.12 - fissure * 0.36, 0, 1);
+  const h = clamp(0.16 + shelf * 0.42 + cross * 0.18 + grain * 0.22 - fissure * 0.24, 0, 1);
   const warmShift = (beds - 0.5) * 18;
-  const base = 184 + h * 45 - fissure * 62;
+  const base = 184 + h * 43 - fissure * 24 + (tileVal(u,v,119,105,3.9) - .5)*26;
   o.h = h;
   o.r = base + warmShift * 0.8 + 8;
   o.g = base + warmShift * 0.2;
@@ -283,7 +286,7 @@ const CLIFF_MATS = {
   // EMBER CANYON — auto-leveled fractured volcanic basalt + glowing molten magma fissures
   ember: makeCliffMaterial('zone_cliffs/ember/diffuse.jpg', 'zone_cliffs/ember/normal_gl.jpg', {
     repeat: 3.4, targetMean: 204, contrast: 1.08, desat: 0.28, normal: 0.78,
-    emissive: 0xff5e24, emissiveMap: emberCliffVeinMaps.emissiveMap, emissiveIntensity: 0.68,
+    emissive: 0xff5e24, emissiveMap: emberCliffVeinMaps.emissiveMap, emissiveIntensity: 0.30,
   }),
   // DUNE SEA — seamless cross-bedded wind-eroded golden/terracotta sandstone strata
   dune: makeCliffMaterial(null, null, { map: duneCliffMaps.map, normalMap: duneCliffMaps.normalMap, normal: 0.66 }),
@@ -322,7 +325,7 @@ const FLOOR_MATS = {
     vertexColors: true, gradientMap: toonGradient(),
     map: emberFloorMaps.map, normalMap: emberFloorMaps.normalMap,
     normalScale: new THREE.Vector2(0.68, 0.68),
-    emissive: new THREE.Color(0xff5a22), emissiveMap: emberFloorMaps.emissiveMap, emissiveIntensity: 0.44,
+    emissive: new THREE.Color(0xff5a22), emissiveMap: emberFloorMaps.emissiveMap, emissiveIntensity: 0.26,
   }), { flatShading: true })),
   // DUNE SEA — sweeping wind-carved golden sand ripples catching crisp directional sun highlights
   dune: markShared(Object.assign(new THREE.MeshToonMaterial({
@@ -537,17 +540,12 @@ const LIQUID_MATS = {
 const FLUID_MATS = [...Object.values(WATER_MATS), ...Object.values(LIQUID_MATS)];
 
 function fluidRibbon(width, length, material, y = 0.7) {
-  const geo = new THREE.PlaneGeometry(width, length, 12, 24);
-  geo.rotateX(-Math.PI / 2);
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), z = pos.getZ(i);
-    const taper = 0.78 + 0.22 * Math.sin((z / length + 0.5) * Math.PI);
-    pos.setX(i, x * taper + noise(z * 0.055, x * 0.031) * width * 0.075);
-    pos.setY(i, Math.sin(z * 0.11 + x * 0.07) * 0.10 + Math.sin(z * 0.032) * 0.14);
-  }
-  geo.computeVertexNormals();
-  const mesh = new THREE.Mesh(geo, material);
+  const lava = material === LIQUID_MATS.ember;
+  const { surface, shore } = basin(width, length, lava);
+  const mesh = new THREE.Mesh(surface, material);
+  const rim = new THREE.Mesh(shore, lava ? emberGroundMat : sandMat);
+  rim.userData.noCollide = true;
+  mesh.add(rim);
   mesh.position.y = y;
   mesh.userData.noCollide = true;
   mesh.renderOrder = 1;
@@ -1527,11 +1525,77 @@ export class Terrain {
   }
 
   /** Apply a deterministic visual identity for every campaign wave. */
-  setStage(wave, zone = this.zone) {
+  setStage(wave, zone = this.zone, allowPasses = false) {
+    // Start far enough ahead even when the player leaves the title or an
+    // upgrade card open for a long time. Virtual Z is continuous on recycle.
+    const first = this.chunks[0];
+    const distance = first.position.z - first.userData.virtualZ;
+    this._firstPass = allowPasses ? Math.ceil((distance+220)/CHUNK_LEN) : Infinity;
     this.stage = wave;
     this.stageVariant = (wave - 1) % 3;
     if (zone) this.zone = zone;
     for (const chunk of this.chunks) this._populate(chunk);
+  }
+
+  // A dry pass shares the same floor UVs as its neighbouring chunks.
+  _buildPass(chunk, zone, sequence) {
+    if (zone.ground) chunk.add(this._groundStrip(chunk, 1400, 5.5, zone.ground.base, zone.ground.lit, null, this.floorMaterial));
+    if (zone.sand) chunk.add(this._groundStrip(chunk, 1600, 18, zone.sand.shade, zone.sand.lit, zone.sand.base, this.floorMaterial));
+    const route = flightRoute(zone.id, chunk.userData.virtualZ - CHUNK_LEN/2);
+    const pass = passPlan(zone.id, this.stage, sequence, route.center);
+    chunk.userData.pass = pass;
+    const {geo, volumes, coast, falls} = carvePass(pass, zone.rock);
+    if (coast.length) chunk.add(surf(coast,this.waterMat.uniforms.uTime));
+    for (const f of falls) {
+      const mat = new THREE.MeshToonMaterial({
+        map:waterfallTexture(), gradientMap:toonGradient(), transparent:true, opacity:.89,
+        side:THREE.DoubleSide, depthWrite:false, emissive:0x408fd0, emissiveIntensity:.23,
+      });
+      mat.chunk = chunk;
+      this.waterfallMats.push(mat);
+      const geo = cascade(f.width, f.height);
+      const pos = geo.attributes.position;
+      for (let i=0; i<pos.count; i++) {
+        // Curl the lip back into the cliff and let the curtain fall clear.
+        const t = .5+pos.getY(i)/f.height;
+        pos.setZ(i, pos.getZ(i)-f.width*.77*Math.pow(t,5));
+      }
+      geo.computeVertexNormals();
+      const fall = new THREE.Mesh(geo,mat);
+      fall.position.set(f.x,f.height/2,f.z);
+      fall.rotation.y = -f.sign*Math.PI/2;
+      fall.userData.noCollide = true;
+      chunk.add(fall);
+    }
+    const ridge = new THREE.Mesh(geo, this.cliffMaterial);
+    ridge.name = 'Split ridge';
+    ridge.userData.noCollide = true;
+    chunk.add(ridge);
+    for (const v of volumes) this._addCollider(chunk,v.x,v.y,v.z,v.r,v.hy,14);
+    pass.beacons = pass.lanes.map(lane => {
+      const beacon = courseBeacon(lane);
+      beacon.position.z = pass.z;
+      beacon.userData.noCollide = true;
+      chunk.add(beacon);
+      return beacon;
+    });
+  }
+
+  flyPass(distance, pilotZ, x0, y0, player, hud) {
+    for (const chunk of this.chunks) {
+      const pass = chunk.userData.pass;
+      if (!pass || pass.crossed) continue;
+      const dz = chunk.position.z + pass.z - pilotZ;
+      if (dz < -295 || dz-distance >= 0) continue;
+      if (!pass.warned) {
+        pass.warned = true;
+        hud.alert('SPLIT RIDGE   •   LOW +450   /   HIGH +200', 2.35);
+      }
+      const lane = crossPass(pass,dz-distance,dz,x0,y0,player.x,player.y);
+      if (pass.crossed) for (const marker of pass.beacons) marker.visible = false;
+      if (lane) return lane;
+    }
+    return null;
   }
 
   /** Decorative scenery can update below gameplay rate without changing routes or collisions. */
@@ -1542,6 +1606,32 @@ export class Terrain {
   /** Toggle CPU vertex-wave mutation (FAST/LITE modes rely purely on the GPU water shader). */
   setWaterCpuEnabled(enabled) {
     this._waterCpuEnabled = !!enabled;
+  }
+
+  // The pads include the extent of the scenery or the ring chain in Z.
+  passChunkAt(z, pad = 0) {
+    for (const chunk of this.chunks) {
+      const pass = chunk.userData.pass;
+      if (pass && Math.abs(z - (chunk.position.z + pass.z)) <= CHUNK_LEN/2 + pad) return chunk;
+    }
+    return null;
+  }
+
+  // A chain straddling a split stays in a single lane. Isolated drops move
+  // only when they would be buried in the rock or clipped by its edge.
+  pickupLane(x, y, z, halfLength = 0) {
+    const chunk = this.passChunkAt(z, halfLength);
+    if (!chunk) return null;
+    if (!halfLength) {
+      const localZ = z - chunk.position.z;
+      const blocked = chunk.userData.obstacles.some(o => {
+        const c = o.userData.collide;
+        return Math.abs(y-c.cy) < c.hy+9 && Math.hypot(x-c.cx, localZ-c.cz) < c.rh+9;
+      });
+      if (!blocked) return null;
+    }
+    const [a, b] = chunk.userData.pass.lanes;
+    return Math.hypot(a.x-x, a.y-y) < Math.hypot(b.x-x, b.y-y) ? a : b;
   }
 
   /** Hide far terrain past fog-relevant range while retaining full-rate chunk recycling. */
@@ -1648,6 +1738,13 @@ export class Terrain {
     this._clear(chunk);
     const z = this.zone;
     if (!z) return;
+    const chunkOrd = Math.abs(Math.round(chunk.userData.virtualZ / CHUNK_LEN));
+    const offset = chunkOrd - this._firstPass;
+    chunk.userData.pass = null;
+    if (offset >= 0 && offset % 3 === 0) {
+      this._buildPass(chunk, z, offset/3);
+      return;
+    }
     switch (z.terrain) {
       case 'ocean': this._popOcean(chunk, z); break;
       case 'gorge': this._popGorge(chunk, z); break;
@@ -1655,7 +1752,6 @@ export class Terrain {
       case 'dune': this._popDune(chunk, z); break;
     }
     this._routeMarkers(chunk, z);
-    const chunkOrd = Math.abs(Math.round(chunk.userData.virtualZ / CHUNK_LEN));
     // Revived medium-scale artificial 3D architecture right along & spanning the course
     // while strictly preserving a wide, passable central flight corridor!
     const hasSetpiece = (chunkOrd % 3) === this.stageVariant;
@@ -3339,7 +3435,7 @@ export class Terrain {
   }
 
   _groundStrip(chunk, width, amp, cShade, cLit, cMid = null, mat = rockMat) {
-    const segX = 96, segZ = 32;
+    const segX = 144, segZ = 48;
     const geo = new THREE.PlaneGeometry(width, CHUNK_LEN, segX, segZ);
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position;
@@ -3366,6 +3462,11 @@ export class Terrain {
         h += ripple * 0.13 * (0.18 + flatten * 0.82);
       }
       h = h * amp * (0.2 + 0.8 * flatten);
+      // Wind-carved secondary dunes and cooled lava ribs. Sink to the
+      // original floor in the flight lane to retain ground-unit contact.
+      const lip = clamp((Math.abs(x) - 205) / 120, 0, 1);
+      const ripple = Math.sin(zz*.043 + wind*.22 + x*.015);
+      h += lip * (dune ? 9.5 : 4.2) * Math.pow(.5+.5*ripple, 3);
       pos.setY(i, h - 1.5);
       const k = clamp(h / amp * 0.5 + 0.5, 0, 1);
       if (hasMid) {
