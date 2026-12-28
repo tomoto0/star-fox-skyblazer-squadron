@@ -23,6 +23,11 @@ for (let wave=1; wave<=16; wave++) {
   }
   const root = buildCourse(course,rock,new MeshBasicMaterial({vertexColors:true}));
   assert.equal(root.children.length,course.sections.length);
+  if (!course.metal) for (const p of course.sections) {
+    assert.ok(p.peaks.length);
+    const peak=p.peaks[0];
+    assert.ok(courseContact(course,peak.s,peak.x+p.dx,peak.y+p.dy+peak.h-.25,.6,contact));
+  }
   root.traverse(node=>{
     if (!node.isMesh) return;
     const g=node.geometry;

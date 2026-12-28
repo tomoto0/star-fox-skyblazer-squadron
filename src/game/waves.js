@@ -8,6 +8,8 @@ import { ZONES } from '../world/palettes.js';
  */
 function ev(t, kind, ...args) { return { t, kind, args }; }
 
+// The first air patrol of each wave follows world distance (intercepts.mjs).
+// Keep the remaining radio, supply, combat and boss beats on the wave clock.
 export const WAVES = [null,
 
   /* ============ ZONE 1 — AZURE SEA: learn the core loop ============ */
@@ -15,7 +17,6 @@ export const WAVES = [null,
     zone: ZONES.sea, length: 62, boss: null,
     events: [
       ev(0.5, 'say', 'REX', 'Bowie, bandits over the Azure Sea. Clean them up!', 3.2),
-      ev(2.0, 'form', 'drone', 5, 'line', { y: 16 }),                         // aim practice
       ev(4.8, 'form', 'drone', 5, 'vee', { y: 24, x: -24 }),                    // early crossfire follow-up
       ev(7.0, 'rings', 3, -12, 10, 12, 2),
       ev(10.0, 'form', 'drone', 5, 'sideSweep', { y: 24 }),                     // high-speed lateral cut-in!
@@ -37,7 +38,6 @@ export const WAVES = [null,
     zone: ZONES.sea, length: 70, boss: null,
     events: [
       ev(0.5, 'say', 'REX', 'Coastal AA batteries ahead. Keep moving!', 3.0),
-      ev(2.0, 'form', 'drone', 6, 'vee', { y: 20 }),
       ev(8.0, 'form', 'turret', 3, 'sides', { y: 2, noScale: true }),          // target priority
       ev(12.0, 'form', 'aabattery', 1, 'line', { y: 0, x: -108, noScale: true }), // first fixed AA lock, clear side placement
       ev(14.0, 'form', 'pod', 1, 'line', { y: 24, noScale: true }),
@@ -59,7 +59,6 @@ export const WAVES = [null,
     zone: ZONES.sea, length: 15, boss: 'TempestRay', bossAt: 14,
     events: [
       ev(0.5, 'say', 'REX', 'Massive signal rising from the deep…', 3.0),
-      ev(2.0, 'form', 'drone', 4, 'vee', { y: 20, noScale: true }),
       ev(4.5, 'form', 'kraken', 1, 'popup', { noScale: true }),                // surprise ocean kraken vanguard!
       ev(6.0, 'rings', 3, 0, 14, 0, 4),
       ev(10.5, 'alert', '⚠ TEMPEST RAY APPROACHING'),
@@ -72,7 +71,6 @@ export const WAVES = [null,
     zone: ZONES.gorge, length: 72, boss: null,
     events: [
       ev(0.5, 'say', 'REX', 'The gorge narrows ahead. Thread the falls, Bowie.', 3.2),
-      ev(3.0, 'form', 'scout', 2, 'sides', { y: 38, noScale: true }),          // new airborne spotter
       ev(8.0, 'form', 'drone', 5, 'skyDive', { y: 26 }),                       // plunging gorge dive squad!
       ev(14.0, 'form', 'ray', 3, 'rear', { y: 30 }),                           // rear canyon overtakers!
       ev(17.5, 'form', 'silo', 2, 'popup', { noScale: true }),                 // sudden gorge pop-up silos!
@@ -96,7 +94,6 @@ export const WAVES = [null,
       ev(0.5, 'say', 'JUNO', 'Fortress defenses are waking up. Pick targets fast!', 3.2),
       ev(2.0, 'form', 'turret', 2, 'sides', { y: 2, noScale: true }),
       ev(7.0, 'form', 'flak', 1, 'line', { y: 2, x: -84, noScale: true }),
-      ev(12.0, 'form', 'drone', 5, 'sidePincer', { y: 24 }),                   // gorge canyon flank pincer!
       ev(18.0, 'form', 'pod', 2, 'line', { y: 22, noScale: true }),
       ev(22.0, 'form', 'silo', 2, 'popup', { noScale: true }),                 // twin subterranean canyon silos!
       ev(25.0, 'form', 'lancer', 3, 'rear', { y: 22, noScale: true }),         // lancers blasting past from behind!
@@ -118,7 +115,6 @@ export const WAVES = [null,
       ev(0.5, 'say', 'REX', 'Enemy fortress dead ahead — it guards the falls!', 3.2),
       ev(2.0, 'form', 'turret', 2, 'sides', { y: 2, noScale: true }),
       ev(4.0, 'form', 'silo', 2, 'popup', { noScale: true }),                  // sudden flanking silos before Cascade Warden!
-      ev(5.0, 'form', 'drone', 3, 'vee', { y: 22, noScale: true }),
       ev(8.0, 'rings', 3, 0, 15, 0, 4),
       ev(10.5, 'alert', '⚠ CASCADE WARDEN AHEAD'),
     ],
@@ -129,7 +125,6 @@ export const WAVES = [null,
     zone: ZONES.ember, length: 76, boss: null,
     events: [
       ev(0.5, 'say', 'REX', 'Ember Canyon at dusk. Their ace squadron hunts here.', 3.4),
-      ev(3.0, 'form', 'strafer', 2, 'sideSweep', { y: 26, noScale: true }),    // lateral strafer blitz!
       ev(8.0, 'form', 'skytalon', 3, 'rearPincer', { y: 36, noScale: true }),  // ace skytalons overtaking from behind!
       ev(14.0, 'form', 'drone', 6, 'helixSurround', { y: 26 }),                // volcanic 3D spiral surround!
       ev(17.5, 'form', 'wyrm', 2, 'popup', { noScale: true }),                 // sudden volcanic drill-wyrm eruptions!
@@ -151,7 +146,6 @@ export const WAVES = [null,
     zone: ZONES.ember, length: 80, boss: null,
     events: [
       ev(0.5, 'say', 'JUNO', 'Heavy resistance! Hit hard and keep your line open.', 3.0),
-      ev(2.0, 'form', 'fighter', 3, 'rearPincer', { y: 28, noScale: true }),   // fighters bursting past from behind!
       ev(8.0, 'form', 'sniper', 1, 'line', { y: 72, x: 62, noScale: true }),
       ev(13.0, 'form', 'hovertank', 2, 'line', { y: 3, x: -52, noScale: true }),
       ev(19.0, 'form', 'pod', 2, 'line', { y: 24, noScale: true }),
@@ -174,7 +168,6 @@ export const WAVES = [null,
     zone: ZONES.ember, length: 15, boss: 'EmberSerpent', bossAt: 14,
     events: [
       ev(0.5, 'say', 'REX', 'Seismic readings… something big moves below the rock!', 3.4),
-      ev(2.0, 'form', 'ray', 3, 'sides', { y: 25, noScale: true }),
       ev(4.2, 'form', 'wyrm', 2, 'popup', { noScale: true }),                  // twin lava-wyrm eruptions heralding Ember Serpent!
       ev(5.5, 'form', 'lancer', 2, 'sides', { y: 20, noScale: true }),
       ev(8.0, 'rings', 3, 0, 14, 0, 5),
@@ -189,7 +182,6 @@ export const WAVES = [null,
       ev(0.5, 'say', 'REX', 'Final stretch — the Dune Sea. Their carrier is close.', 3.4),
       ev(3.0, 'form', 'quadtank', 1, 'line', { y: 3, x: -72, noScale: true }),
       ev(8.0, 'form', 'aabattery', 1, 'line', { y: 0, x: 116, noScale: true }), // dune AA base, readable on the outer mesa shelf
-      ev(13.0, 'form', 'fighter', 4, 'sidePincer', { y: 28, noScale: true }),  // desert flank pincer!
       ev(16.5, 'form', 'scorpion', 2, 'popup', { noScale: true }),             // sudden sand-vault scorpion ambush!
       ev(19.0, 'form', 'drone', 7, 'skyDive', { y: 24 }),                      // plunging desert dive wave!
       ev(25.0, 'form', 'mine', 6, 'vee', { y: 19, noScale: true }),
@@ -211,7 +203,6 @@ export const WAVES = [null,
     zone: ZONES.dune, length: 84, boss: null,
     events: [
       ev(0.5, 'say', 'JUNO', 'Their whole fleet is scrambling. This is it, Bowie!', 3.2),
-      ev(2.0, 'form', 'scout', 2, 'sides', { y: 54, noScale: true }),
       ev(7.0, 'form', 'fighter', 4, 'rearPincer', { y: 28, noScale: true }),
       ev(13.0, 'form', 'mech', 1, 'line', { y: 2, x: 56, noScale: true }),
       ev(19.0, 'form', 'relaydrone', 3, 'helixSurround', { y: 36, noScale: true }),
@@ -235,7 +226,6 @@ export const WAVES = [null,
     zone: ZONES.dune, length: 16, boss: 'DreadSovereign', bossAt: 15,
     events: [
       ev(0.5, 'say', 'REX', 'There it is — the Dread Sovereign. Break their vanguard, Bowie!', 3.4),
-      ev(2.0, 'form', 'drone', 4, 'vee', { y: 24, noScale: true }),
       ev(4.2, 'form', 'scorpion', 2, 'popup', { noScale: true }),              // sudden sand-scorpions guarding Dread Sovereign!
       ev(5.5, 'form', 'lancer', 2, 'sides', { y: 20, noScale: true }),
       ev(8.0, 'rings', 3, 0, 15, 0, 5),
@@ -249,7 +239,6 @@ export const WAVES = [null,
     zone: ZONES.ember, length: 82, boss: null,
     events: [
       ev(0.5, 'say', 'REX', 'Intercept confirms it: the Sovereign was only the vanguard. Command is still active!', 3.8),
-      ev(2.5, 'form', 'harrier', 4, 'rearPincer', { y: 42, noScale: true }),   // veteran rear pincer!
       ev(8.5, 'form', 'phantom', 3, 'sidePincer', { y: 48, noScale: true }),   // phantom flank pinch!
       ev(15.0, 'form', 'drone', 7, 'helixSurround', { y: 26 }),
       ev(18.5, 'form', 'wyrm', 3, 'popup', { noScale: true }),                 // triple volcanic drill-wyrm eruption!
@@ -272,7 +261,6 @@ export const WAVES = [null,
     zone: ZONES.ember, length: 16, boss: 'ObsidianMatriarch', bossAt: 15,
     events: [
       ev(0.5, 'say', 'THORNE', 'That carrier is running the whole resurgence. Gut its weapon rails!', 3.5),
-      ev(2.0, 'form', 'phantom', 2, 'sides', { y: 48, noScale: true }),
       ev(4.2, 'form', 'wyrm', 2, 'popup', { noScale: true }),                  // sudden twin magma wyrms before Obsidian Matriarch!
       ev(6.0, 'form', 'harrier', 2, 'vee', { y: 40, noScale: true }),
       ev(9.0, 'rings', 3, 0, 15, 0, 4),
@@ -286,7 +274,6 @@ export const WAVES = [null,
     events: [
       ev(0.5, 'say', 'REX', 'A relay citadel is opening above the Dune Sea. Stop it before it tears the route apart!', 3.8),
       ev(2.0, 'form', 'shorecannon', 2, 'sides', { y: 2, noScale: true }),
-      ev(8.0, 'form', 'harrier', 4, 'rearPincer', { y: 40, noScale: true }),   // rift rear twin-wing overtake!
       ev(15.0, 'form', 'phantom', 3, 'sideSweep', { y: 50, noScale: true }),
       ev(19.0, 'form', 'scorpion', 3, 'popup', { noScale: true }),             // triple sand-scorpion ambush!
       ev(22.0, 'form', 'mech', 1, 'line', { y: 3, x: 72, noScale: true }),
@@ -311,7 +298,6 @@ export const WAVES = [null,
     zone: ZONES.dune, length: 17, boss: 'RiftHarbinger', bossAt: 16,
     events: [
       ev(0.5, 'say', 'JUNO', 'The rift core is live! Take out the pylons, then hit the singularity!', 3.8),
-      ev(2.0, 'form', 'phantom', 2, 'sides', { y: 52, noScale: true }),
       ev(4.0, 'form', 'scorpion', 2, 'popup', { noScale: true }),              // sudden sand-scorpions before Rift Harbinger!
       ev(5.5, 'form', 'harrier', 3, 'vee', { y: 42, noScale: true }),
       ev(7.2, 'form', 'wyrm', 2, 'popup', { noScale: true }),                  // sudden drill-wyrms before final boss!

@@ -1,3 +1,4 @@
+import { briefings, radio } from '../core/radio.mjs';
 import { courseName } from '../world/course.mjs';
 import { killReward } from './balance.mjs';
 import { EndingMovie } from '../ui/endingMovie.js';
@@ -107,7 +108,7 @@ export class Game {
     this.debris = new Debris(this.scene);
     this.player = new Player(this.scene);
     this.proj = new Projectiles(this.scene);
-    this.enemies = new Enemies(this.scene);
+    this.enemies = new Enemies(this.scene,this.terrain);
     this.pickups = new Pickups(this.scene, this.terrain);
     this.wingmates = new Wingmates(this.scene, this);
     this.wingmates.setVisible(false);
@@ -453,6 +454,7 @@ export class Game {
     $('rank-entry-screen').setAttribute('aria-hidden', 'true');
     $('upgrade-screen')?.classList.add('hidden');
     $('upgrade-screen')?.setAttribute('aria-hidden', 'true');
+    this.hud.clearDialogue();
     this.hud.hide();
     this.input.setTouchEnabled(false);
     $('title-screen').classList.remove('hidden');
@@ -519,7 +521,7 @@ export class Game {
         }
       }
     }
-    if (pos) this.wingmates.onEnemyKilled(pos);
+    if (pos) this.wingmates.onEnemyKilled(pos,e);
   }
   _breakCombo() {
     if (this.combo >= 2) this.hud.setCombo(0);
@@ -611,11 +613,17 @@ export class Game {
     this._resetWeapons();
     this._breakCombo();
     this._applyZone(spec.zone, n === 1 ? 0 : 3, n);
+    for (const wing of this.wingmates.list) wing.formUp(this);
+    this.hud.clearDialogue();
     this.hud.setCourse(null);
     this.hud.banner(`WAVE ${n}`, courseName(n).toUpperCase());
     this.hud.hideBoss();
     this.input.setTouchEnabled(true);
-    if (n > 1) audio.comms('objectiveAchieved', 0.18);
+    const call=briefings[n];
+    this.hud.say(call.who,call.text,call.duration+.20);
+    if (n===FINAL_WAVE) for (const line of ['All clear!', 'Rift closed.', 'We did it!']) {
+      audio.prepareSpeech(radio.get(line));
+    }
     audio.playTrack(spec.zone.music);
     this.state = 'playing';
   }
@@ -673,7 +681,7 @@ export class Game {
   _applyZone(zone, blendDur, wave = this.wave) {
     this.zone = zone;
     this.sky.setZone(zone, blendDur);
-    this.sky.setStage?.(wave, zone);
+    this.sky.setStage(wave);
     this.terrain.setZone(zone);
     this.terrain.setStage(wave, zone, this.waveSpec);
     this.props.setZone(zone);
@@ -819,6 +827,7 @@ export class Game {
     if (this.state === 'options') { this._closeOptionsFromTitle(); return; }
     if (this.state !== 'playing' && !this.paused) return;
     this.paused = !this.paused;
+    audio.pauseSpeech(this.paused);
     this._applySettings();
     this._syncPauseModal(false);
     $('pause-screen').classList.toggle('hidden', !this.paused);
@@ -1190,8 +1199,8 @@ export class Game {
     // iconic first-hit coaching from a wingmate
     if (src === 'bullet' && !this._rollHinted) {
       this._rollHinted = true;
-      this.hud.callout('DO A BARREL ROLL!', '↻', '#8bffb0');
-      this.hud.say('KIT', 'Bowie, double-tap A/D or ←/→ (or Q/E) to barrel roll and deflect their fire!', 3.6);
+      this.hud.callout(this.input.touch.enabled ? 'BARREL ROLL!' : 'ROLL • DOUBLE-TAP A/D OR Q/E', '↻', '#8bffb0');
+      this.hud.say('KIT', 'Bowie, barrel roll to deflect their fire!', 3.6);
     }
     if (this.hp <= 0) this._loseLife();
   }
@@ -1738,7 +1747,11 @@ export class Game {
       if (!b.active || !b.targetWingmate) continue;
       const w = b.targetWingmate;
       if (w.hidden > 0 || !w.mesh.visible || w.hp <= 0) { b.targetWingmate = null; continue; }
-      if (b.mesh.position.distanceTo(w.mesh.position) < (b.radius ?? 0.9) + 3.4) {
+      // Sweep in the wingmate's moving frame, including both ends of a
+      // boost turn. A fast round can cross the entire ship in one tick.
+      const start=_v1.copy(b.previous).sub(w.previous);
+      const end=_v2.copy(b.mesh.position).sub(w.mesh.position);
+      if (sweptContact(start,end,_v3.set(0,0,0),(b.radius ?? .9)+3.4,_v3)) {
         b.active = false; b.mesh.visible = false; b.targetWingmate = null;
         const damage = b.radius > 1.5 ? 12 : 7;
         if (w.takeDamage(damage, this, b.btype)) {
@@ -1845,6 +1858,7 @@ export class Game {
   /* ================= all-range rival duel (2-tier escalating) ================= */
   startRivalDuel(afterWave, tier = 1) {
     this.terrain.endCourse();
+    this.hud.clearDialogue();
     this.hud.setCourse(null);
     this.input.setTouchEnabled(true);
     this._resetWeapons();
@@ -1912,7 +1926,7 @@ export class Game {
     if (spec.boss) {
       if (!this.bossSpawned && this.waveTimer >= spec.bossAt && !this.terrain.courseAt(PLAYER_Z,300)) this._spawnBoss(spec.boss);
       if (this.bossSpawned && this.boss && !this.boss.alive) this._bossDefeated();
-    } else if (this.waveTimer >= spec.length && this.enemies.aliveCount === 0) {
+    } else if (this.waveTimer >= spec.length && !this.enemies.queue.length && this.enemies.aliveCount === 0) {
       this._waveClear();
     }
   }
@@ -1968,6 +1982,7 @@ export class Game {
   _waveClear(bossBonus = 0) {
     if (this.state !== 'playing') return;
     this.state = 'waveclear';
+    this.hud.clearDialogue();
     this.hud.setCourse(null);
     this.input.setTouchEnabled(false);
     const ws = this.waveStats;
@@ -2133,8 +2148,8 @@ export class Game {
       this.addScore(1000);
       this.player.bombs = Math.min(this.build?.maxBombs ?? 5, this.player.bombs + 1);
       this.hud.callout('FLEET GUARDED +1000', '✚', '#8bffb0');
-      this.hud.say('KIT', 'Thanks for holding the line, Bowie! We owe you.', 2.8);
       this.loadWave(next);
+      this.hud.say('KIT', 'Thanks for holding the line, Bowie! We owe you.', 2.8);
     }
   }
 
@@ -2147,7 +2162,11 @@ export class Game {
     this.timeScale = 0.42;
     this.wingmates.setVisible(true);
     this.hud.flash(1, 260);
-    this.hud.say('BOWIE', 'Rift core collapsing! Everybody, break clear!', 2.8);
+    this.hud.clearDialogue();
+    this.hud.say('BOWIE', 'Break clear!', .76);
+    this.hud.say('VEGA', 'All clear!', 1.02);
+    this.hud.say('NOVA', 'Rift closed.', 1.02);
+    this.hud.say('KIT', 'We did it!', 1.25);
     let n = 0;
     const finaleBurst = setInterval(() => {
       if (!current()) { clearInterval(finaleBurst); return; }
@@ -2155,10 +2174,6 @@ export class Game {
       this.hud.flash(0.75, 115);
       if (++n >= 12) clearInterval(finaleBurst);
     }, 190);
-    setTimeout(() => { if (current()) this.hud.say('VEGA', 'Clear sky ahead! Squadron is in formation. I have Bowie on my wing.', 2.8); }, 720);
-    setTimeout(() => { if (current()) this.hud.say('NOVA', 'The rift is folding in on itself. I am recording a residual echo for command.', 3.1); }, 1420);
-    setTimeout(() => { if (current()) this.hud.say('KIT', 'Signal is gone. We did it! I knew that last pylon would crack.', 2.8); }, 2180);
-    setTimeout(() => { if (current()) this.hud.say('THORNE', 'Not bad, Bowie. Keep the formation tight — victory laps are still flying.', 3.0); }, 2940);
     setTimeout(() => { if (current()) this.hud.banner('RIFT CITADEL CLOSED', 'FORM UP FOR HOME'); }, 3460);
     setTimeout(() => { if (current()) this._victory(); }, 4700);
   }

@@ -1,3 +1,5 @@
+import { interceptPlan } from './intercepts.mjs';
+
 // Course coordinates are local to a 300-unit scrolling section. s increases
 // along the flight path (-Z). Each key is [centre X, centre Y, half-width,
 // half-height]. The same loft samples drive the mesh, steering and hit tests.
@@ -18,6 +20,17 @@ const routes = [null,
   ['Obsidian Cut', 'gates', [[-36,54,23,19],[21,26,22,17]]],
   ['Rift Spiral', 'tube', [[-18,29,31,22],[-25,55,25,18],[8,64,23,18],[28,40,23,17],[4,22,28,19]]],
   ['Crown Ascent', 'tube', [[18,22,31,22],[-14,42,26,20],[9,64,24,18]]],
+];
+
+// Mid-span doglegs in local right/up axes. A sin² envelope meets the
+// authored portals with zero slope. Different intervals tighten different
+// axes, so the exit of a turn can be below a shelf or above a rising sill.
+const doglegs = [null,
+  [], [[-4,6],[6,-3],[-3,4]], [[5,-3],[-6,4]],
+  [[-7,5],[3,-6],[8,4]], [[6,-4],[-5,5],[4,-7]], [],
+  [[-8,0],[9,-4],[-10,2]], [], [[7,5],[-6,3]],
+  [[4,-6],[7,4],[-6,5]], [], [[-5,3],[6,-5]],
+  [], [], [[-4,3],[1,4],[4,-1],[1,-4]], [[-3,4],[5,-4]],
 ];
 
 const clamp = (a, lo, hi) => Math.max(lo, Math.min(hi, a));
@@ -43,7 +56,8 @@ export function makeCourse(wave, sequence = 0, approach = false) {
   const invert = sequence % 2 ? -1 : 1;
   const keys = path.map(([x,y,w,h], i) => ({
     s:mix(start, end, i/(path.length-1)),
-    x:x*invert, y:y+(sequence%3===1 ? 6 : 0), w, h,
+    x:x*invert + (sequence ? 6*Math.sin(i*2.4+sequence) : 0),
+    y:y+(sequence ? 5+5*Math.cos(i*2.1+wave+sequence) : 0), w, h,
   }));
   const sections = [];
   const checks = [];
@@ -55,8 +69,12 @@ export function makeCourse(wave, sequence = 0, approach = false) {
       const u = keyIndex ?? clamp((s-start)/(end-start),0,1)*(keys.length-1);
       const j = Math.min(keys.length-2, Math.floor(u));
       const t = easing(u-j), left = keys[j], right = keys[j+1];
-      const x = mix(left.x,right.x,t), y = mix(left.y,right.y,t);
-      const w = mix(left.w,right.w,t), h = mix(left.h,right.h,t);
+      const bend=doglegs[wave][j];
+      const arc=bend ? Math.sin(Math.PI*(u-j))**2 : 0;
+      const x=mix(left.x,right.x,t)+(bend?.[0]??0)*invert*arc;
+      const y=mix(left.y,right.y,t)+(bend?.[1]??0)*arc;
+      const w=Math.max(20,mix(left.w,right.w,t)-arc*(j%2 ? 1:3));
+      const h=Math.max(16,mix(left.h,right.h,t)-arc*(j%2 ? 2:.5));
       const flare = !separate ? Math.max(0, 1-Math.min(s-a,b-s)/27) : 0;
       const ripple = Math.sin(.099*s+wave) + .44*Math.sin(.32*s+sequence);
       const edge = open ? 25+4*ripple : metal ? 8 : 14+2*ripple;
@@ -66,7 +84,7 @@ export function makeCourse(wave, sequence = 0, approach = false) {
         rim:open ? (kind==='steps' ? 75 : 104)+10*ripple : y+h+edge,
       });
     }
-    const section = {a,b,n,frames, dx:0,dy:0, open, metal, phase:sections.length*1.85, scraped:false};
+    const section = {a,b,n,frames, dx:0,dy:0, open, metal, peaks:[],lowestPeak:Infinity, phase:sections.length*1.85, scraped:false};
     sections.push(section);
     return section;
   }
@@ -76,14 +94,23 @@ export function makeCourse(wave, sequence = 0, approach = false) {
     const section=shell ?? addSection(key.s-11,key.s+11,i);
     checks.push({...key, section, passed:false, hit:false});
   }
-  const course = {name,kind,wave,sequence,metal,open,sections,checks,first:sections[0].a,
+  const course = {name,kind,wave,sequence,intercept:interceptPlan(wave,sequence),metal,open,sections,checks,first:sections[0].a,
     last:sections.at(-1).b,next:0,hits:0,scrapes:0,done:false,dirty:false};
   animateCourse(course,0);
   return course;
 }
 
 export function animateCourse(course, time) {
+  if (course.clock) course.clock.value=time;
   for (const p of course.sections) {
+    // Opposing gates sweep around the flight axis. Each panel, lamp,
+    // target and physical hit volume moves with the same transform.
+    if (course.wave===6) p.dy=5*Math.sin(time*1.1+p.phase);
+    if (course.wave===8) p.dy=6*Math.sin(time*1.28+p.phase);
+    if (course.wave===14) {
+      p.dx=7*Math.cos(time*1.35+p.phase);
+      p.dy=6*Math.sin(time*1.35+p.phase);
+    }
     if (course.kind==='lifts') p.dy = 9*Math.sin(1.45*time + p.phase);
     if (course.kind==='sliders') p.dx = 12*Math.sin(1.6*time + p.phase);
     if (p.group) p.group.position.set(p.dx,p.dy,0);
@@ -117,7 +144,27 @@ export function courseContact(course,s,x,y,pad,out) {
     const f=courseSlice(p,s,slice);
     const dx=x-f.x, sign=dx<0 ? -1:1, ax=Math.abs(dx);
     const outer=f.w+f.edge+pad;
-    if (ax>=outer || y>=f.rim+pad) continue;
+    if (ax>=outer || y>=f.rim+pad) {
+      // Tapered rocks can rise beyond the mathematical rim. Probe their
+      // narrow tops without extending the whole wall into open sky.
+      if (y>=p.lowestPeak+p.dy-pad) for (const peak of p.peaks) {
+        const height=y-p.dy-peak.y;
+        if (height < -pad || height >= peak.h+pad) continue;
+        const radius=peak.r*(1-.41*clamp((height/peak.h-.7)/.3,0,1))+pad;
+        const dz=s-peak.s, dx=x-peak.x-p.dx;
+        if (dx*dx+dz*dz>=radius*radius) continue;
+        const shift=Math.sqrt(radius*radius-dz*dz);
+        const climb=peak.h+pad-height;
+        if (climb<shift-Math.abs(dx) && y+climb<116) {
+          out.x=x; out.y=y+climb;
+        } else {
+          out.x=peak.x+p.dx+(dx<0?-shift:shift);out.y=y;
+        }
+        out.section=p;
+        return true;
+      }
+      continue;
+    }
     const inner=f.w-pad, low=f.floor+pad;
     let tx=x, ty=y;
     if (p.open) {
@@ -199,7 +246,7 @@ export function flightLine(course,s,out) {
       if (s>=p.a || p===prev) return courseSlice(p,s,out);
       courseSlice(prev,prev.b,out);
       courseSlice(p,p.a,next);
-      const k=(s-prev.b)/(p.a-prev.b);
+      const k=easing((s-prev.b)/(p.a-prev.b));
       out.x=mix(out.x,next.x,k);out.y=mix(out.y,next.y,k);
       out.w=Math.min(out.w,next.w);out.h=Math.min(out.h,next.h);
       return out;

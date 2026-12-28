@@ -1,0 +1,238 @@
+import * as THREE from 'three';
+
+// All trim is baked into the existing section buffers. These are ribs,
+// pipes, stone beds and inset lights, never extra per-rivet draw calls.
+const alloy=new THREE.Color(0x8babc2), iron=new THREE.Color(0x182937);
+const gold=new THREE.Color(0xc38c4e), joint=new THREE.Color(0x33495a);
+const white=new THREE.Color(0xeaffff), sand=new THREE.Color(0xffcb79);
+const lichen=new THREE.Color(0x649344), moss=new THREE.Color(0x254d32);
+const wet=new THREE.Color(0x2c6371), lava=new THREE.Color(0xff510b);
+const TAU=Math.PI*2;
+const accent=[0,0x40dfff,0x48fff6,0x65e6ff,0x78ffe0,0x92ffb2,0x63ffdc,
+  0xff6320,0xff9f40,0xff5135,0xffdc85,0xffd363,0xffab41,0xff5350,0xe06aff,0xbf88ff,0x65ddff];
+
+// Tubes that follow the sloping shell. A separate outside collar every
+// six frames catches different light as the pilot flies past.
+function tube(body,a,b,r,paint,n=8) {
+  const vertex=(p,i)=>[p[0]+Math.cos(i*TAU/n)*r,p[1]+Math.sin(i*TAU/n)*r,p[2]];
+  for (let j=0;j<n;j++) body.quad(vertex(a,j),vertex(a,j+1),vertex(b,j+1),vertex(b,j),
+    paint,.82+.18*Math.sin(TAU*j/n),j%4<2?1:2);
+}
+
+// An extruded polygon in the vertical plane of a wall. The local axes
+// are distance along the route and height, including the current bend.
+function plaque(surface,at,left,bottom,right,top,depth,face,edge=iron) {
+  const ring=d=>[at(left,bottom,d),at(right,bottom,d),at(right,top,d),at(left,top,d)];
+  const front=ring(depth),back=ring(.02);
+  surface.quad(...front,face,1,1);
+  for (let j=0;j<4;j++) {
+    const k=(j+1)%4;
+    surface.quad(back[j],back[k],front[k],front[j],edge,j===2?1.4:.83,1);
+  }
+}
+
+export function machineGallery(course,p,solid,lights) {
+  const glow=new THREE.Color(accent[course.wave]);
+  const warm=course.wave===11 || course.wave===8;
+  const ceramic=course.wave>=15 ? new THREE.Color(0x716b98) : warm ? gold : alloy;
+  for (let i=1;i<=p.n;i++) {
+    const a=p.frames[i-1],b=p.frames[i];
+    for (const side of [-1,1]) {
+      // Map each vent to its own loft segment to keep it flush with a turn.
+      const at=(u,v,d)=>{
+        const mix=k=>a[k]+(b[k]-a[k])*u;
+        return [mix('x')+side*(mix('w')-d),mix('y')+mix('h')*v,-mix('s')];
+      };
+      const seam=i%6===0;
+      for (const height of [-.46,.46]) {
+        tube(solid,at(0,height,.58),at(1,height,.58),seam?.64:.46,seam?gold:ceramic);
+        tube(solid,at(0,height*.83,.42),at(1,height*.83,.42),.24,joint,6);
+        if (seam) {
+          tube(solid,at(.68,height,.58),at(.93,height,.58),.76,iron);
+          tube(lights,at(.74,height,.58),at(.79,height,.58),.78,glow);
+        }
+      }
+      if (i%6===2 || i%6===3 || i%6===4) {
+        plaque(solid,at,.03,-.29,.97,.29,.24,iron,joint);
+        for (let k=0;k<7;k++) {
+          const v=-.245+k*.075;
+          solid.quad(at(.08,v,.31),at(.92,v,.31),at(.92,v+.039,.68),at(.08,v+.039,.68),ceramic,.84,1);
+        }
+      } else {
+        plaque(solid,at,.08,-.30,.92,.30,.48,joint,ceramic);
+        for (const y of [-.21,.21]) for (const u of [.22,.78])
+          plaque(solid,at,u-.045,y-.012,u+.045,y+.012,.60,alloy);
+        // Inset direction chevrons with a silhouette at speed.
+        for (const sign of [-1,1]) lights.quad(at(.21,.127*sign,.52),at(.41,.127*sign,.52),
+          at(.81,0,.52),at(.61,0,.52),glow,i%3===0?1.35:.64);
+      }
+      // Ceiling cable trays and a segmented luminous spine, offset from
+      // centre so the gunsight remains clear when climbing.
+      const ceil=(f,u,v)=>[f.x+side*u*f.w,f.y+f.h-v,-f.s];
+      solid.quad(ceil(a,.23,.35),ceil(a,.38,.35),ceil(b,.38,.35),ceil(b,.23,.35),iron,1,2);
+      if (!seam) lights.quad(ceil(a,.28,.39),ceil(a,.31,.39),ceil(b,.31,.39),ceil(b,.28,.39),glow,.77);
+      // Flush amber and cyan guide lights sunk into the floor.
+      const floor=(f,u)=>[f.x+side*u*f.w,f.y-f.h+.18,-f.s];
+      if (i%3) lights.quad(floor(a,.39),floor(a,.41),floor(b,.41),floor(b,.39),warm?white:glow,.96);
+    }
+  }
+  // Recessed turbine wells on either cheek of the entrance. The vanes,
+  // teeth and bright ceramic collars are part of the same two buffers.
+  const f=p.frames[0];
+  for (const side of [-1,1]) for (const y of [-.35,.35]) {
+    const center=f.x+side*(f.w+4);
+    const at=(angle,r,d)=>[center+r*Math.cos(angle),f.y+y*f.h+r*Math.sin(angle),-f.s+d];
+    for (let j=0;j<24;j++) {
+      const a=j*TAU/24,b=(j+1)*TAU/24;
+      for (const [r1,d1,r2,d2,col] of [[0,1.72,2.67,1.72,iron],[2.6,1.72,2.78,2.16,joint],
+        [2.78,2.16,3.05,2.16,ceramic],[3.05,2.16,3.34,1.18,iron],[.1,2.23,.7,2.21,glow]]) {
+        (col===glow?lights:solid).quad(at(a,r1,d1),at(b,r1,d1),at(b,r2,d2),at(a,r2,d2),col);
+      }
+      if (j%2) solid.quad(at(a,.6,2),at(b,.6,2),at(b+.32,2.55,2.06),at(a+.32,2.55,1.83),ceramic);
+      if (j%6) lights.quad(at(a,2.38,2.19),at(b,2.38,2.19),at(b,2.54,2.19),at(a,2.54,2.19),glow,1.32);
+    }
+  }
+}
+
+// Scalloped, tapered stacks. The upper lobes split into separate pinnacles
+// but share a broad foot embedded in the rock, avoiding floating props.
+function stack(p,solid,x,y,z,r,h,stone,cap,seed) {
+  p.peaks.push({x,y,s:-z,r,h});
+  p.lowestPeak=Math.min(p.lowestPeak,y);
+  const n=7;
+  const node=(j,v,k)=>{
+    const t=j*TAU/n+.33*seed+v*.14;
+    const radius=r*k*(1+.125*Math.cos(3*t+seed));
+    return [x+radius*Math.cos(t),y+h*v+Math.sin(t+seed)*r*.17,z+radius*Math.sin(t)];
+  };
+  const profile=[[0,1],[.60,.91],[.71,1.0],[.76,.9],[.95,.67],[1,.54],[1,0]];
+  for (let k=1;k<profile.length;k++) for (let j=0;j<n;j++) {
+    const p=profile[k-1],q=profile[k];
+    solid.quad(node(j,...p),node(j+1,...p),node(j+1,...q),node(j,...q),
+      k>=5?cap:stone,(k===2?.58:.86)+.15*Math.sin(j+seed),j%3?1:0);
+  }
+}
+
+// Vertical sheets are split into tapered filaments with a shared time
+// uniform. Their bottoms follow the exact floor even on a steep ramp.
+function cataract(flow,a,b,side,molten,open) {
+  const color=molten ? lava : new THREE.Color(0x74dfff);
+  const vert=(u,v)=>{
+    const mix=k=>a[k]+u*(b[k]-a[k]);
+    const top=open ? mix('rim')-.8:mix('y')+mix('h')*.48;
+    const base=Math.max(.3,mix('floor')+.18);
+    const dx=.66+.21*Math.cos(17*u+v)+.28*Math.sin(v*3.1)+.67*(1-v)**8;
+    return [mix('x')+side*(mix('w')-dx),base+(top-base)*v,-mix('s')];
+  };
+  for (let j=0;j<7;j++) {
+    const u=j/7,stop=(j+1)/7;
+    for (let h=0;h<8;h++) {
+      const v=h/8;
+      flow.quad(vert(u,v),vert(stop,v),vert(stop,v+.125),vert(u,v+.125),
+        h===0?(molten?sand:white):color,.85+.23*Math.sin(j*6.8+a.s),1);
+    }
+    const lip=vert(u,0), end=vert(stop,0);
+    for (let k=0;k<4;k++) {
+      const theta=j*2.17+k*5.2+a.s;
+      const r=.32+.26*Math.cos(theta*2);
+      const spray=(ang,d)=>[lip[0]-side*(.6+Math.sin(theta)+d),
+        lip[1]+.6+.55*Math.cos(theta)+r*Math.sin(ang),lip[2]+r*Math.cos(ang)];
+      flow.quad(spray(0,.1),spray(1.57,.2),spray(3.14,.1),spray(4.71,.18),molten?sand:white,1.3);
+    }
+    const fan=q=>[q[0]-side*(1.3+Math.sin(q[2]*3.1)),q[1]+.32,q[2]];
+    flow.quad(lip,end,fan(end),fan(lip),molten?sand:white,1.35,2);
+  }
+}
+
+export function geology(course,p,solid,lights,flow,rock) {
+  p.peaks=[];
+  p.lowestPeak=Infinity;
+  const wave=course.wave, glow=new THREE.Color(accent[wave]);
+  const basalt=wave===7 || wave===9;
+  const river=wave===4 || wave===5, sea=wave<=3;
+  const crown=river||wave===6?lichen:new THREE.Color(rock.rim);
+  const shade=new THREE.Color(rock.base), highlight=new THREE.Color(rock.top);
+  const tint=new THREE.Color();
+  for (let i=1;i<=p.n;i++) {
+    const a=p.frames[i-1],b=p.frames[i];
+    for (const side of [-1,1]) {
+      const sign=side===1?0:5;
+      if (p.open && i>1 && i<p.n-1 && (i+sign)%(wave===9?2:4)===0) {
+        const h=(wave===9?38:16)+Math.sin(a.s*3.1)*8;
+        const x=a.x+side*(a.w+a.edge*.48);
+        stack(p,solid,x,a.rim-7,-a.s,5.8,h,highlight,crown,i);
+        if (river || wave===9) stack(p,solid,x+side*3,a.rim-5,-a.s+4,3,h*1.45,shade,crown,i+3);
+      }
+      if ((river || basalt) && (i+sign*3)%32<4)
+        cataract(flow,a,b,side,basalt,p.open);
+      if (p.open) {
+        // Multi-level outcrops and erosion lines with an undercut shadow.
+        for (let j=1;j<=5;j++) {
+          const at=(f,k,d)=>{
+            const t=(j+.23*Math.sin(.072*f.s+j*2+side))/6;
+            return [f.x+side*(f.w-d),f.floor+(f.rim-f.floor)*t+k,-f.s];
+          };
+          const d=.05+.63*Math.cos(.19*a.s+3*j);
+          const e=.05+.63*Math.cos(.19*b.s+3*j);
+          tint.copy(highlight).lerp(crown,.41+.29*Math.cos(a.s*.18+j));
+          solid.quad(at(a,-.85,-2),at(b,-.85,-2),at(b,0,e),at(a,0,d),shade,.68,1);
+          solid.quad(at(a,0,d),at(b,0,e),at(b,.67,e),at(a,.67,d),tint,.95,1);
+          solid.quad(at(a,.67,d),at(b,.67,e),at(b,1.24,-3),at(a,1.24,-3),tint,1.08,2);
+          if (basalt && (i+j)%8<6) lights.quad(at(a,-.18,d+.08),at(b,-.18,e+.08),at(b,.01,e+.08),at(a,.01,d+.08),lava,1.52);
+        }
+        // Broken banks of foam and lava. The moving skin follows the
+        // rock bed, including the rise/fall between adjacent checkpoints.
+        if (river || basalt || sea) {
+          const surf=(f,d)=>[f.x+side*(f.w-d),Math.max(f.floor+.17,.35),-f.s];
+          const spread=f=>1.8+.64*Math.sin(f.s*.46+side)+.71*Math.cos(f.s*.22);
+          flow.quad(surf(a,-.2),surf(b,-.2),surf(b,spread(b)),surf(a,spread(a)),basalt?lava:white,.96,2);
+          if (basalt && i%6) {
+            const channel=f=>.58*f.w+Math.sin(f.s*.21+side)*2.4+2.8*Math.sin(f.s*1.89+side);
+            flow.quad(surf(a,channel(a)),surf(b,channel(b)),surf(b,channel(b)+.98+.46*Math.sin(b.s)),surf(a,channel(a)+.98+.46*Math.sin(a.s)),lava,1.65,2);
+          }
+        }
+      } else {
+        // Cambers in the stone gallery alternate with long recessed seams.
+        for (const v of [-.44,.39]) {
+          const q=(f,u,d)=>[f.x+side*(f.w-d),f.y+f.h*v+u,-f.s];
+          solid.quad(q(a,-.4,.03),q(b,-.4,.03),q(b,.85,.54),q(a,.85,.54),sea?wet:shade,.75,1);
+          if ((i+sign)%5<4) lights.quad(q(a,.25,.6),q(b,.25,.6),q(b,.67,.6),q(a,.67,.6),glow,.94);
+        }
+        if ((i+sign)%4===0) {
+          const x=a.x+side*(a.w*.51);
+          stack(p,solid,x,a.rim-3,-a.s,3.5,6+3*Math.sin(i),highlight,crown,i);
+        }
+        if (river || wave===6) {
+          // Small curved fronds root in a seam near the spring line.
+          for (let j=0;j<6;j++) {
+            const u=j/6, x=a.x+(b.x-a.x)*u+side*(a.w+(b.w-a.w)*u);
+            const y=a.y+(b.y-a.y)*u+a.h*.55;
+            const z=-a.s+(a.s-b.s)*u, len=2.5+2*Math.cos(11*j+a.s);
+            solid.quad([x,y,z],[x,y,z-.41],[x-side*1.3,y-len,z-.37],[x-side*1.4,y-len-.18,z],
+              j%2?lichen:moss,1,1);
+          }
+        }
+      }
+    }
+  }
+}
+
+export function flowMaterial(clock) {
+  const mat=new THREE.MeshBasicMaterial({side:THREE.DoubleSide,vertexColors:true,
+    transparent:true,opacity:.88,depthWrite:false,toneMapped:false});
+  mat.onBeforeCompile=shader=>{
+    shader.uniforms.riverTime=clock;
+    shader.vertexShader='varying vec3 streamP; varying float streamDepth;\n'+shader.vertexShader.replace(
+      '#include <project_vertex>','#include <project_vertex>\n streamP=position; streamDepth=-mvPosition.z;');
+    shader.fragmentShader='uniform float riverTime; varying vec3 streamP; varying float streamDepth;\n'+
+      shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+        if (streamDepth<23.) discard;
+        float stripe=streamP.z*5.+streamP.x*2.;
+        float fall=streamP.y*.8+riverTime*16.;
+        float sparkle=sin(fall+sin(stripe)*5.)*.17+sin(fall*1.63+stripe*2.)*.13;
+        diffuseColor.rgb*=1.04+sparkle;
+        diffuseColor.a*=.88+sparkle;
+      `);
+  };
+  return mat;
+}

@@ -1,3 +1,4 @@
+import { releaseInterceptor, attackOffset } from '../world/intercepts.mjs';
 import { enemyReloadRate, leadTime } from '../game/balance.mjs';
 import { BULLET } from './projectiles.js';
 import { refineEnemy } from '../refit/armor.js';
@@ -149,7 +150,10 @@ function markerProfile(type, ground = false) {
 }
 
 export class Enemies {
-  constructor(scene) {
+  constructor(scene,terrain) {
+    this.terrain=terrain;
+    this._line={};
+    this._offset={};
     this.scene = scene;
     this.list = [];
     this.queue = [];
@@ -191,6 +195,7 @@ export class Enemies {
     const hitRadius = st.r * (0.5 + 0.5 * sizeMul);
     const e = {
       type, mesh, alive: true, dying: false,
+      run:opts.run ?? null,
       tier: st.tier ?? 'small',
       hp: hpVal, maxHp: hpVal,
       radius: hitRadius, score: scaledScore,
@@ -336,6 +341,9 @@ export class Enemies {
         };
       }
     }
+    e.routeSide=e.mesh.position.x<0 ? -1:1;
+    if (e.run) attackOffset(e.run,0,e.mesh.position.z,this._offset);
+    this._routeEnemy(e);
     this._addMarker(e);
     this.list.push(e);
     return e;
@@ -570,6 +578,23 @@ export class Enemies {
       }
     }
 
+    const patrol=game.state==='playing' && !game.boss && !game.rival?.active &&
+      !game._pendingClear && game.waveTimer<game.waveSpec.length-(game.waveSpec.boss?0:6);
+    const corridor=patrol && this.terrain.courseAt(PLAYER_Z,200);
+    if (corridor) {
+      const course=corridor.userData.course;
+      const run=releaseInterceptor(course,corridor.position.z-PLAYER_Z);
+      if (run) {
+        const {plan,side,rank}=run;
+        if (!rank) {
+          plan.squadId=++this._squadSeq;
+          this._squads.set(plan.squadId,{type:plan.type,total:plan.count,killed:0,escaped:0,done:false});
+        }
+        this.spawn(plan.type,{run,side,rank,z:-218,x:side*34,y:28,
+          squadId:plan.squadId,fireCd:.74+.11*(rank%3)});
+      }
+    }
+
     // delayed spawns
     for (let i = this.queue.length - 1; i >= 0; i--) {
       const q = this.queue[i];
@@ -583,7 +608,7 @@ export class Enemies {
 
     // random elite / ground spawns (progressively denser in later stages)
     this.eliteTimer = (this.eliteTimer ?? 7) - dt;
-    if (this.eliteTimer <= 0 && game.state === 'playing' && !game.boss && !game.rival?.active && !game.waveSpec?.boss && (game.wave ?? 1) >= 2) {
+    if (this.eliteTimer <= 0 && patrol && !corridor && !game.boss && !game.rival?.active && !game.waveSpec?.boss && (game.wave ?? 1) >= 2) {
       const w = game.wave ?? 1;
       this.eliteTimer = Math.max(3.4, rand(8.6, 12.8) - Math.max(0, w - 2) * 0.36);
       const overWater = game.zone?.id === 'sea';
@@ -619,7 +644,7 @@ export class Enemies {
     }
 
     // Progressive multi-vector ambushes: water/surface breachers, sky dive-bombers, left/right raiders & edge missile salvos!
-    this._updateAmbushDirector(dt, player, proj, game);
+    if (patrol && !corridor) this._updateAmbushDirector(dt, player, proj, game);
 
     const wingmates = game.wingmates?.list ?? [];
     const earlyBarrage = this.difficultyWave <= 3;
@@ -659,6 +684,10 @@ export class Enemies {
       this._assignAllyTarget(e, player, wingmates, dt);
 
       // ---- Curved 3D multi-vector entry trajectory (rear overtake, lateral cut-in, sky dive, spiral surround) ----
+      if (e.run) {
+        this._flyIntercept(e,dt,scroll,player,proj,game);
+        continue;
+      }
       if (e.entryMode && e.entryStart && e.entryCtrl && e.entryEnd) {
         e.entryT += dt;
         const u = clamp(e.entryT / Math.max(0.25, e.entryDur), 0, 1);
@@ -717,6 +746,7 @@ export class Enemies {
           e.rollBurst = 0.38;
           e.rollDir = e.side || 1;
         }
+        this._routeEnemy(e);
         this._updateMarker(e, player, game);
         if (e.flash > 0) {
           e.flash -= dt;
@@ -2256,7 +2286,7 @@ export class Enemies {
         });
       }
 
-      game?.terrain?.avoidCourse(p,p.z,Math.min(e.radius,9),false,e.ground);
+      this._routeEnemy(e);
 
       // Apply physical hit recoil jolt (squash-pop + roll shudder + brief knockback!)
       if (e.recoil > 0) {
@@ -2283,6 +2313,60 @@ export class Enemies {
         this.remove(e);
       }
     }
+  }
+
+  _routeEnemy(e) {
+    const p=e.mesh.position;
+    const f=this.terrain?.enemyLine(p.z,this._line);
+    if (!f) return;
+    const pad=e.radius+2;
+    // Ships too large to bank in the aperture and ground units stay
+    // outside the outer wall. Never lift a tank onto the flight line.
+    if (e.ground || e.tier==='heavy' || ['breacher','wyrm','scorpion','kraken'].includes(e.type)) {
+      const side=e.routeSide;
+      const flank=f.x+side*(f.w+f.edge+pad);
+      p.x+=(flank-p.x)*f.weight*(side*(p.x-flank)<0 ? 1:0);
+    } else {
+      // Fit the whole silhouette, preserving room at the diagonal bevels.
+      const dx=Math.max(0,f.w-pad),dy=Math.max(0,f.h-pad);
+      const x=e.run ? this._offset.x : clamp((p.x-f.x)/Math.max(1,dx),-.83,.83);
+      const y=e.run ? this._offset.y : clamp((p.y-f.y)/Math.max(1,dy),-.66,.66);
+      p.x+=(f.x+dx*x-p.x)*f.weight;
+      p.y+=(f.y+dy*y-p.y)*f.weight;
+    }
+    this.terrain.avoidCourse(p,p.z,Math.min(e.radius,9),false,e.ground);
+  }
+
+  _flyIntercept(e,dt,scroll,player,proj,game) {
+    const p=e.mesh.position, x=p.x, y=p.y;
+    // The pilot has room to brake, aim and return fire. No unannounced
+    // point-blank shots when the aircraft emerges from behind a bend.
+    p.z+=dt*(scroll*.74+42+this.difficultyWave*1.2);
+    const offset=attackOffset(e.run,e.age,p.z,this._offset);
+    p.x=damp(p.x,player.x+offset.x*46,3.8,dt);
+    p.y=damp(p.y,clamp(player.y+8+offset.y*26,12,88),3.8,dt);
+    this._routeEnemy(e);
+    e.mesh.rotation.z=damp(e.mesh.rotation.z,clamp((x-p.x)*.012/Math.max(.001,dt),-.92,.92),7,dt);
+    e.mesh.rotation.x=damp(e.mesh.rotation.x,clamp((p.y-y)*.006/Math.max(.001,dt),-.55,.55),7,dt);
+    this._updateMarker(e,player,game);
+    const target=e.allyTarget?.mesh.visible ? e.allyTarget.mesh : player.mesh;
+    if (p.z>target.position.z-46 || this.terrain.traceCourse(p,target.position,1)) {
+      e.fireCd=Math.max(.38,e.fireCd);
+      e.telegraphFired=false;
+    } else {
+      e.fireCd-=dt;
+      if (!e.telegraphFired && e.fireCd<.33) {
+        e.telegraphFired=true;
+        game.particles.weaponTelegraph(p.x,p.y,p.z+3,0xff9942,.95);
+      }
+      if (e.fireCd<=0) {
+        e.fireCd=1.35-this.difficultyWave*.036;
+        e.telegraphFired=false;
+        this._aimedShot(e,player,proj,this.difficultyWave<4?'orb':'bolt',.86);
+      }
+    }
+    if (e.flash>0 && (e.flash-=dt)<=0) this._setFlash(e,false);
+    if (p.z>24) { this._noteSquadEscape(e); this.remove(e); }
   }
 
   /**
@@ -2559,14 +2643,21 @@ export class Enemies {
       e.allyTargetT = 0.25;
     } else {
       if (e.forcedWingmate && e.forcedWingmate.danger <= 0) e.forcedWingmate = null;
-      if (valid(e.allyTarget) && (e.allyTarget.targetedBy ?? 0) >= 1) e.allyTarget = null;
+      if (e.allyTarget && (!valid(e.allyTarget) || e.allyTarget.targetedBy>=1 ||
+          (e.run && e.mesh.position.z>e.allyTarget.z-46))) {
+        e.allyTarget=null;
+        e.allyTargetT=.48;
+      }
+      // A failed selection has a cooldown too. Rerolling every frame
+      // made the chance of a pilot being picked depend on refresh rate.
       e.allyTargetT -= dt;
-      if (!valid(e.allyTarget) || e.allyTargetT <= 0) {
+      if (e.allyTargetT <= 0) {
         e.allyTarget = null;
         e.allyTargetT = rand(0.85, 1.45);
         const inAttackBand = e.mesh.position.z > -275 && e.mesh.position.z < -26;
         const candidates = inAttackBand ? wingmates.filter((w) => valid(w)
           && w.danger <= 0 && (w.targetedBy ?? 0) < 1
+          && (!e.run || e.mesh.position.z<w.z-55)
           && Math.abs(w.z - e.mesh.position.z) < 220
           && Math.hypot(w.x - e.mesh.position.x, w.y - e.mesh.position.y) < 220) : [];
         const allyTargetChance = this.difficultyWave <= 3 ? .36 : .40;

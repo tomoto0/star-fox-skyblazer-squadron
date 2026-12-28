@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { machineGallery, geology, flowMaterial } from './passageDetail.mjs';
 import { bevel } from './course.mjs';
 
 // Build each surface in a single buffer. Only the moving lock assemblies and
@@ -36,14 +37,23 @@ const point=(a,b,k)=>a.map((u,i)=>u+(b[i]-u)*k);
 
 // Hide only the section between the chase camera and the tail. A bend or
 // a lintel behind the pilot should never fill the viewport for half a second.
-function cutaway(mat) {
+function cutaway(mat,clock) {
   mat.userData.shared=false;
   mat.side=THREE.DoubleSide;
+  mat.customProgramCacheKey=()=>clock?'passage-lights':'passage-shell';
   mat.onBeforeCompile = shader => {
     shader.vertexShader='varying float guideDepth;\n'+shader.vertexShader.replace(
       '#include <project_vertex>', '#include <project_vertex>\n guideDepth=-mvPosition.z;');
     shader.fragmentShader='varying float guideDepth;\n'+shader.fragmentShader.replace(
       '#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n if(guideDepth<23.) discard;');
+    if (clock) {
+      shader.uniforms.runwayTime=clock;
+      shader.fragmentShader='uniform float runwayTime;\n'+shader.fragmentShader.replace(
+        '#include <color_fragment>', `#include <color_fragment>
+          float chase=pow(max(0.,cos(guideDepth*.15+runwayTime*3.5)),6.);
+          diffuseColor.rgb*=.84+.48*chase;
+        `);
+    }
   };
   return mat;
 }
@@ -167,10 +177,11 @@ function vault(p,solid,lights,rock) {
 function canyon(p,solid,lights,rock) {
   const base=new THREE.Color(rock.base), top=new THREE.Color(rock.top);
   const crown=new THREE.Color(rock.moss ?? rock.rim),color=new THREE.Color();
-  const steps=20;
+  const steps=32;
   const edge=(f,side,j)=>{
     const v=j/steps, ledge=.5+.5*Math.cos(v*34+f.s*.045+side);
-    const depth=(.65+2.4*ledge+.85*Math.sin(f.s*.23+v*23))*Math.sin(v*Math.PI);
+    const fracture=Math.sin(j*41.7+Math.floor(f.s/8)*14.9+side);
+    const depth=(.52+2.9*ledge+.85*Math.sin(f.s*.23+v*23)+.46*fracture)*Math.sin(v*Math.PI);
     const x=f.x+side*(f.w+depth);
     const y=f.floor+(f.rim-f.floor)*v+Math.sin(v*Math.PI)*Math.sin(f.s*.063+side+v*12)*1.55;
     return [x,y,-f.s];
@@ -258,7 +269,9 @@ export function buildCourse(course,rock,stoneMaterial,armorTexture=null) {
   const mat=cutaway(course.metal ? new THREE.MeshStandardMaterial({
     vertexColors:true,map:armorTexture,metalness:.38,roughness:.45,emissive:0x0a1322,
   }) : stoneMaterial.clone());
-  const glow=cutaway(new THREE.MeshBasicMaterial({vertexColors:true,toneMapped:false}));
+  const clock=course.clock={value:0};
+  const glow=cutaway(new THREE.MeshBasicMaterial({vertexColors:true,toneMapped:false}),clock);
+  const flow=new Surface();
   for (const p of course.sections) {
     const body=new Surface(), lights=new Surface();
     p.group=new THREE.Group();
@@ -267,10 +280,13 @@ export function buildCourse(course,rock,stoneMaterial,armorTexture=null) {
     if (p.open) canyon(p,body,lights,rock);
     else if (p.metal) conduit(p,body,lights);
     else vault(p,body,lights,rock);
+    if (p.metal) machineGallery(course,p,body,lights);
+    else geology(course,p,body,lights,flow,rock);
     if (!p.open) plinth(p,body,lights,rock);
     body.attach(p.group,mat,'Passage');
     lights.attach(p.group,glow,'Runway lights');
   }
+  if (flow.xyz.length) flow.attach(course.sections[0].group,flowMaterial(clock),'Cascades and shoreline');
   for (const key of course.checks) marker(key);
   return root;
 }

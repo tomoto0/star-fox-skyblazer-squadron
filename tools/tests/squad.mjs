@@ -1,0 +1,75 @@
+import {strict as assert} from 'node:assert';
+import {readdirSync, readFileSync} from 'node:fs';
+import {radio, COMMS, briefings} from '../../src/core/radio.mjs';
+import {makeCourse, courseContact, flightLine, animateCourse} from '../../src/world/course.mjs';
+import {releaseInterceptor,attackOffset} from '../../src/world/intercepts.mjs';
+
+const assets=new URL('../../assets/audio/squad/',import.meta.url);
+const files=new Set(readdirSync(assets).filter(name=>name.endsWith('.mp3')));
+assert.equal(radio.size,99);
+for (const [text, cue] of radio) {
+  assert.equal(cue.text,text);
+  assert.ok(cue.duration>.4 && cue.duration<5);
+  assert.ok(cue.id.startsWith(cue.who.toLowerCase()+'-'));
+  const file=cue.id+'.mp3';
+  assert.ok(files.delete(file),file);
+  const bytes=readFileSync(new URL(file,assets));
+  assert.equal(bytes.toString('ascii',0,3),'ID3',file);
+  // 64 kbps mono, with encoder delay, metadata and last-frame padding.
+  assert.ok(Math.abs(bytes.length/8000-cue.duration)<.20,file);
+}
+assert.equal(files.size,0);
+for (const [pilot,special] of [['VEGA','barrage'],['NOVA','volley'],['KIT','loopbomb']]) {
+  for (const key of ['ambient','kill','bombRun','danger','rescued','retreat','rejoin',special]) {
+    const pool=COMMS[key][pilot];
+    assert.ok(pool.length>=3);
+    for (const text of pool) assert.equal(radio.get(text).who,pilot);
+  }
+}
+const game=readFileSync(new URL('../../src/game/game.js',import.meta.url),'utf8');
+for (const [,who,text] of game.matchAll(/\.say\('(VEGA|NOVA|KIT)', '([^']+)'/g))
+  assert.equal(radio.get(text)?.who,who,text);
+
+const tactics=new Set();
+let spawns=0,samples=0;
+for (let wave=1;wave<=16;wave++) {
+  assert.ok(briefings[wave].id.endsWith('-wave'+wave));
+  const boss=[3,6,9,12,14,16].includes(wave);
+  for (const sequence of (boss?[0]:[0,1,2])) {
+    for (const [fps,speed] of [[20,94.3],[30,46],[60,23]]) {
+      const c=makeCourse(wave,sequence,boss), plan=c.intercept;
+      tactics.add([plan.type,plan.motion,plan.gap,plan.lead].join('/'));
+      let s=boss?-138:-248, elapsed=0;
+      const airborne=[], offset={},f={},hit={};
+      while(s<c.last+30) {
+        s+=speed/fps;
+        elapsed+=1/fps;
+        animateCourse(c,elapsed);
+        const run=releaseInterceptor(c,s);
+        if (run) {
+          const trigger=c.first-plan.lead+plan.gap*run.rank;
+          assert.ok(s>=trigger && s-trigger<speed/fps+.001);
+          assert.equal(releaseInterceptor(c,s),null);
+          airborne.push({run,age:0,z:-218});
+          spawns++;
+        }
+        for (const e of airborne) {
+          e.age+=1/fps;
+          e.z+=(speed*.74+42+wave*1.2)/fps;
+          const d=s-20-e.z;
+          if (e.z>24 || d<c.first || d>c.last) continue;
+          flightLine(c,d,f);
+          attackOffset(e.run,e.age,e.z,offset);
+          const x=f.x+(f.w-11)*offset.x;
+          const y=f.y+(f.h-11)*offset.y;
+          assert.ok(!courseContact(c,d,x,y,9,hit),c.name+' blocked the patrol');
+          assert.ok(Number.isFinite(x+y));
+          samples++;
+        }
+      }
+      assert.equal(plan.released,plan.count);
+    }
+  }
+}
+assert.equal(tactics.size,16);
+console.log('Checked 99 radio clips, 16 briefings, '+spawns+' intercepts and '+samples+' flight positions.');

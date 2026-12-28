@@ -1251,6 +1251,7 @@ export class Terrain {
     this.stage = 1;
     this.stageVariant = 0;
     this._probe = {};
+    this._tip = new THREE.Vector3();
     this._scrollStep = 0;
     this._nextVirtual = 0;
 
@@ -1609,21 +1610,37 @@ export class Terrain {
 
   // One active section at a time. Check aircraft against actual aperture
   // profiles instead of enclosing the entire mouth in a box collider.
-  courseAt(z,lookAhead=0) {
+  courseAt(z,lookAhead=0,behind=6) {
     for (const chunk of this.chunks) {
       const c=chunk.userData.course;
       if (!c) continue;
       const s=chunk.position.z-z;
-      if (s>=c.first-lookAhead && s<=c.last+6) return chunk;
+      if (s>=c.first-lookAhead && s<=c.last+behind) return chunk;
     }
     return null;
   }
 
   avoidCourse(craft,z,pad,player=false,ground=false) {
-    const chunk=this.courseAt(z,pad);
+    const anchors=craft.mesh?.userData;
+    const chunk=this.courseAt(z,anchors ? 18 : pad,anchors ? 12 : Math.max(6,pad));
     if (!chunk) return null;
     const c=chunk.userData.course, hit=this._probe;
-    if (!courseContact(c,chunk.position.z-z,craft.x,craft.y,pad,hit)) return null;
+    if (!courseContact(c,chunk.position.z-z,craft.x,craft.y,pad,hit)) {
+      if (!anchors?.tipL) return null;
+      // The centre stays on the rail. Probe the real, animated wing and
+      // nose anchors at their own depths for banked or boosted flybys.
+      let contact=false;
+      for (let i=0;i<3;i++) {
+        const anchor=i===0 ? anchors.tipL : i===1 ? anchors.tipR : anchors.noseAnchor;
+        const tip=anchor.getWorldPosition(this._tip);
+        if (!courseContact(c,chunk.position.z-tip.z,tip.x,tip.y,1.15,hit)) continue;
+        hit.x=craft.x+(hit.x-tip.x);
+        hit.y=craft.y+(hit.y-tip.y);
+        contact=true;
+        break;
+      }
+      if (!contact) return null;
+    }
     if (ground && hit.y!==craft.y) {
       const frame=flightLine(c,chunk.position.z-z,this._probe);
       hit.x=frame.x+(craft.x<frame.x?-1:1)*(frame.w+frame.edge+pad+1);
@@ -1647,10 +1664,30 @@ export class Terrain {
     return course ? flightLine(course,chunk.position.z-z,out) : null;
   }
 
-  wingLine(z,out) {
-    const chunk=this.courseAt(z,94);
+  // Ease back to the ordinary AI outside each end of the solid shell.
+  // Include both directions: head-on fighters and rear flybys travel in
+  // opposite directions relative to a scrolling tunnel.
+  enemyLine(z,out) {
+    for (const chunk of this.chunks) {
+      const c=chunk.userData.course;
+      if (!c) continue;
+      const s=chunk.position.z-z;
+      const distance=Math.max(c.first-s,s-c.last);
+      if (distance>=72) continue;
+      flightLine(c,s,out);
+      const k=clamp((72-distance)/58,0,1);
+      out.weight=k*k*(3-2*k);
+      return out;
+    }
+    return null;
+  }
+
+  wingLine(z,out,lead=0) {
+    const chunk=this.courseAt(z,152);
     if (!chunk) return null;
-    return flightLine(chunk.userData.course,chunk.position.z-z+18,out);
+    const course=chunk.userData.course;
+    // The guide must lead by seconds, even when braking or boosting.
+    return flightLine(course,chunk.position.z-z+lead,out);
   }
 
   // Sample in the scrolling frame. Fast bolts cannot skip a gate in a

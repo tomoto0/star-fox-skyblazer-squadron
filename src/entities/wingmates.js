@@ -1,3 +1,4 @@
+import { COMMS } from '../core/radio.mjs';
 import * as THREE from 'three';
 import { buildArwing } from './shipFactory.js';
 import { flightRoute } from '../world/terrain.js';
@@ -76,73 +77,13 @@ function squadBadge(name, color) {
   return sprite;
 }
 
-const COMMS = {
-  ambient: {
-    VEGA: [
-      "I've got the left side. Keep your nose on the lead ship.",
-      "Breaking high. I'll cut them off.",
-      "Stay with me, Bowie — I've got a clean angle.",
-      "They're trying to box us in. Not happening.",
-    ],
-    NOVA: [
-      'Your six is clear for now.',
-      "Formation's holding. Keep the pressure up.",
-      "I've got the center lane covered.",
-      "Easy does it. We're still in control.",
-    ],
-    KIT: [
-      "I'm taking the high road — try to keep up!",
-      'See that gap? Mine.',
-      "I'll swing wide and meet you on the other side.",
-      'That was close. Great flying, everyone.',
-    ],
-  },
-  kill: {
-    VEGA: ['Splash one. Who\'s next?', "That one's off your tail.", 'Clean hit — keep moving!', 'Bandit down. Stay on them.'],
-    NOVA: ['Target neutralized. Your path is clear.', 'One less problem in the air.', 'Confirmed down. Stay on the route.', 'That threat is handled.'],
-    KIT: ['Got one! That was a fun angle.', "Nice and tidy. Let's find another.", "He's gone. Did you catch that turn?", 'All clear on my side!'],
-  },
-  bombRun: {
-    VEGA: ['Making a run. Clear the front!', 'Bomb out. Keep your distance.', "I'm cracking the formation open!"],
-    NOVA: ['Dropping ordnance on the cluster. Give it room.', 'Marking the pack. Bomb away.', 'Opening a safe lane now.'],
-    KIT: ['Big delivery coming through! Give me some space.', 'Looping in with a present.', "Heads up — this one's going to be loud!"],
-  },
-  barrage: {
-    VEGA: ['Covering fire going out. Push through!', "I'm pinning them down — take the opening!", 'Barrage on the lead formation!'],
-  },
-  volley: {
-    NOVA: ["I'm fanning the lane. Use the opening!", 'Screening fire out. Keep your line.', 'Cover volley deployed. Move while they scatter.'],
-  },
-  loopbomb: {
-    KIT: ["Rolling over the top. Bomb's on the way!", 'Looping in now — keep clear below!', 'High pass, clean drop. Here we go!'],
-  },
-  danger: {
-    VEGA: ["Bowie, I've got one glued to my tail!", "I'm tied up back here — shake this lancer!", 'Need a hand! Bandit on my six!'],
-    NOVA: ["I'm taking fire. I need that pursuer cleared.", 'Hostile on my tail. Requesting cover.', 'I can hold for a moment — not much longer.'],
-    KIT: ["Hey, I've got company back here!", "Can someone peel this guy off me?", "I'm dodging, but I could really use a hand!"],
-  },
-  rescued: {
-    VEGA: ['Nice shot, Bowie. I owe you one.', 'That was close. You got there in time.', 'Tail is clear. Back in the fight!'],
-    NOVA: ['Thank you. Rejoining formation now.', 'Pursuer destroyed. I am clear.', 'Good work. I have the lane again.'],
-    KIT: ['Phew! Perfect timing!', 'You saved my paint job. Thanks!', "That's what I call teamwork!"],
-  },
-  retreat: {
-    VEGA: ["I'm hit — breaking off before I lose the ship!", 'Taking damage. I am peeling away!', 'Too hot back here. I need a repair pass.'],
-    NOVA: ["I'm losing power. Falling back to regroup.", 'Damage is climbing. I am withdrawing.', 'I need repairs. Cover the route without me.'],
-    KIT: ["Okay, that's enough sparks for one day! Pulling back!", "I'm hurt — taking a quick repair loop.", "I'm heading out for a patch-up. Save some targets for me!"],
-  },
-  rejoin: {
-    VEGA: ['Repairs are green. I am back in it!', 'I am rearmed and angry. Rejoining!', 'Back on your wing, Bowie.'],
-    NOVA: ['Systems restored. Returning to formation.', 'Repairs complete. I have your flank again.', 'Back in position. Let us finish this.'],
-    KIT: ['Fresh paint, full throttle — I am back!', 'All patched up! What did I miss?', 'Back in the sky. Let us make it count!'],
-  },
-};
-
 class Wingmate {
   constructor(scene, def) {
     this.scene = scene;
     this.def = def;
     this._courseLine = {};
+    this.previous = new THREE.Vector3();
+    this.station = def.role==='point' ? -79 : def.role==='escort' ? -52 : -105;
     this.name = def.name;
     this.color = def.color;
     this.mesh = buildArwing({ wing: def.wing, darkWing: def.darkWing, engine: def.engine, variant: def.variant });
@@ -246,12 +187,16 @@ class Wingmate {
   get pos() { return this.mesh.position; }
 
   comms(game, category, dur = 2.4) {
+    if (game.state!=='playing') return '';
+    // Never queue stale combat chatter over a rescue or a route hint.
+    const urgent=['danger','rescued','retreat','rejoin'].includes(category);
+    if (!urgent && game.hud.radioBusy) return '';
     const options = COMMS[category]?.[this.name] ?? [];
     if (!options.length) return '';
     const fresh = options.filter((line) => line !== this.lastComms);
     const text = pick(fresh.length ? fresh : options);
     this.lastComms = text;
-    game.hud.say(this.name, text, dur);
+    game.hud.say(this.name, text, dur, urgent);
     return text;
   }
 
@@ -280,7 +225,7 @@ class Wingmate {
     return true;
   }
 
-  _target(enemies) {
+  _target(enemies, game) {
     let best = null, bd = this.def.role === 'cover' ? 280 : 230;
     for (const e of enemies.list) {
       if (e.dying) continue;
@@ -288,12 +233,13 @@ class Wingmate {
       if (ez > this.z + 6 || ez < -360) continue;
       if (this.def.role === 'cover' && e.mesh.position.y < 18) continue;
       const d = Math.hypot(e.mesh.position.x - this.x, e.mesh.position.y - this.y) + Math.abs(ez - this.z) * 0.45;
-      if (d < bd) { bd = d; best = e; }
+      if (d < bd && !game.terrain.traceCourse(this.mesh.position,e.mesh.position)) { bd = d; best = e; }
     }
     return best;
   }
 
   update(dt, player, enemies, proj, game) {
+    this.previous.set(this.x,this.y,this.z);
     // Pause-safe queued wingmate laser bursts
     for (let i = this._burstQueue.length - 1; i >= 0; i--) {
       const q = this._burstQueue[i];
@@ -312,11 +258,15 @@ class Wingmate {
       this.hidden -= dt;
       this.mesh.visible = false;
       this._setTrailsVisible(false);
-      if (this.hidden <= 0) { this.mesh.visible = true; this.comms(game, 'rejoin', 2.4); }
-      return;
+      if (this.hidden > 0) return;
+      // A repair may finish inside a different tunnel. Rejoin at a safe
+      // station before showing the aircraft or restarting the trail.
+      this.formUp(game);
+      this._setTrailsVisible(true);
+      this.comms(game, 'rejoin', 2.4);
     }
     this.mesh.visible = true;
-    const t = performance.now() * 0.001;
+    const t = game.terrain.time;
     const d = this.def;
 
     if (this.state === 'form') {
@@ -324,7 +274,7 @@ class Wingmate {
       if (this.engageT <= 0) {
         this.engageT = rand(1.3, 3.0);
         if (this.danger <= 0 && Math.random() < d.engageChance) {
-          this.engaged = this._target(enemies);
+          this.engaged = this._target(enemies, game);
           if (this.engaged) { this.state = 'engage'; this.engageDur = rand(2.2, 3.8); }
         }
       }
@@ -387,21 +337,40 @@ class Wingmate {
     avoidX = clamp(avoidX, -145, 145);
     avoidY = clamp(avoidY, -46, 84);
 
-    const line=game.terrain.wingLine(this.z,this._courseLine);
+    const closing = clamp(game.terrain._scrollStep/Math.max(dt,.001)-this.vz,0,130);
+    const line=game.terrain.wingLine(this.z,this._courseLine,closing*.12);
     if (line) {
+      // Compress to a staggered flight at the mouth. Leave wingtip and
+      // banking room at the tightest bend, then resume the pilot's patrol.
       const side=d.role==='cover' ? 0 : d.role==='point' ? -1 : 1;
-      tx=line.x + side*line.w*.42;
-      ty=line.y + (side ? -.16 : .46)*line.h;
-      lag=6;
+      tx=line.x + side*Math.min(16,(line.w-13)*.50);
+      ty=line.y + (side ? -.11 : .24)*line.h;
+      tz=this.station;
+      lag=10;
       avoidWeight=1;
+    } else {
+      // Keep separation during converging attacks outside the corridor.
+      for (const other of game.wingmates.list) {
+        if (other===this || other.hidden>0) continue;
+        if (Math.abs(this.x-other.x)<32 && Math.abs(this.y-other.y)<14 &&
+            Math.abs(this.z-other.z)<23) {
+          tz=this.station;
+          ty+=Math.sign(other.station-this.station)*9;
+          lag=Math.max(lag,5);
+        }
+      }
     }
     const baseMaxV = (52 + d.pace * 16) * (this.state === 'engage' ? 1.12 : 1);
     const maxV = baseMaxV * (1 + avoidWeight * 0.52);
-    const resp = 5 + avoidWeight * 8.5;
+    const resp = line ? 23 : 5 + avoidWeight * 8.5;
     this.vx = damp(this.vx, clamp((tx - this.x) * lag + avoidX * 1.45, -maxV, maxV), resp, dt);
     this.vy = damp(this.vy, clamp((ty - this.y) * lag + avoidY * 1.45, -maxV * 0.82, maxV * 0.85), resp, dt);
-    this.vz = damp(this.vz, clamp((tz - this.z) * lag, -baseMaxV * 0.6, baseMaxV * 0.6), 5, dt);
-    this.x += this.vx * dt; this.y += this.vy * dt; this.z += this.vz * dt;
+    // Each pilot gets depth to surge or brake without entering a peer's
+    // tail during a crossing. Lateral and altitude patrols remain independent.
+    tz=clamp(tz,this.station-7,this.station+7);
+    this.vz = damp(this.vz, clamp((tz - this.z) * lag, -baseMaxV * 0.6, baseMaxV * 0.6), 12, dt);
+    this.x += this.vx * dt; this.y += this.vy * dt;
+    this.z=clamp(this.z+this.vz*dt,this.station-7,this.station+7);
 
     // ---- Hard non-penetration safety net: allies NEVER clip through cliffs, rocks, ground or structures ----
     if (game?.forEachWorldObstacle) {
@@ -425,7 +394,6 @@ class Wingmate {
         }
       });
     }
-    game.terrain.avoidCourse(this,this.z,4);
     this.x = clamp(this.x, -188, 188);
     this.y = clamp(this.y, floorMin, 96);
     this.mesh.position.set(this.x, this.y, this.z);
@@ -436,6 +404,8 @@ class Wingmate {
     const loop = this._loopT > 0 ? (1 - this._loopT / 0.9) * TAU : (d.role === 'cover' ? Math.sin(t * 0.4 + this.phase) * 0.35 : 0);
     this.mesh.rotation.set(clamp(this.vy * 0.0048, -0.48, 0.48), 0, bank + loop, 'ZYX');
 
+    game.terrain.avoidCourse(this,this.z,8);
+    this.mesh.position.set(this.x,this.y,this.z);
     const ud = this.mesh.userData;
     const gg = ud.engineGlow;
     if (gg) for (const flare of gg.children) flare.scale.setScalar(flare.userData.glowSize * (0.88 + Math.sin(t * 8 + this.phase) * 0.1 + (this.state === 'engage' ? 0.14 : 0)));
@@ -474,8 +444,8 @@ class Wingmate {
 
     this.fireCd -= dt;
     if (this.fireCd <= 0) {
-      const tgt = this.engaged && this.engaged.alive && !this.engaged.dying ? this.engaged : this._target(enemies);
-      if (tgt) {
+      const tgt = this.engaged && this.engaged.alive && !this.engaged.dying ? this.engaged : this._target(enemies, game);
+      if (tgt && !game.terrain.traceCourse(this.mesh.position,tgt.mesh.position)) {
         if (Math.random() < d.burstChance) {
           this.fireCd = rand(1.6, 2.5);
           this._burst(tgt.mesh.position, proj, 4 + (Math.random() * 3 | 0), game);
@@ -492,7 +462,7 @@ class Wingmate {
     this.bombCd -= dt;
     if (this.bombCd <= 0) {
       const cluster = this._cluster(enemies);
-      if (cluster) {
+      if (cluster && !game.terrain.traceCourse(this.mesh.position,cluster,2)) {
         this.bombCd = rand(d.bombCd[0], d.bombCd[1]);
         this.comms(game, 'bombRun', 2.0);
         game.allyBomb(cluster);
@@ -523,6 +493,27 @@ class Wingmate {
     }
     this.badge.visible = !game.terrain.traceCourse(player.mesh.position,this.mesh.position);
     this.badge.material.opacity = this.damageFlash > 0 || this.danger > 0 ? 1 : 0.78;
+  }
+
+  formUp(game) {
+    this.z=this.station;
+    this.x=this.def.role==='point' ? -23 : this.def.role==='escort' ? 23 : 0;
+    this.y=this.def.role==='cover' ? 39 : 21;
+    const line=game.terrain.wingLine(this.z,this._courseLine);
+    if (line) { this.x=line.x; this.y=line.y; }
+    this.danger=0;
+    this.targetedBy=0;
+    this.marker.material.opacity=0;
+    this.wp.set(this.x,this.y,this.z);
+    this.wpT=.35;
+    this.vx=this.vy=this.vz=0;
+    this._loopT=0;
+    this.engaged=null;
+    this.state='form';
+    this._burstQueue.length=0;
+    this.previous.set(this.x,this.y,this.z);
+    this.mesh.position.copy(this.previous);
+    for (const tr of this.trails) tr.hist.length=0;
   }
 
   _pickWaypoint(player, game) {
@@ -562,7 +553,7 @@ class Wingmate {
     if (this.specialCd > 0 || this.danger > 0 || this.hidden > 0) return;
     const d = this.def;
     if (d.special === 'barrage') {
-      if (!this._target(enemies)) { this.specialCd = 2.5; return; }
+      if (!this._target(enemies, game)) { this.specialCd = 2.5; return; }
       this.specialCd = rand(d.specialCd[0], d.specialCd[1]);
       this.comms(game, 'barrage', 2.2);
       for (let k = 0; k < 10; k++) {
@@ -579,7 +570,6 @@ class Wingmate {
     } else if (d.special === 'volley') {
       this.specialCd = rand(d.specialCd[0], d.specialCd[1]);
       this.comms(game, 'volley', 2.2);
-      audio.comms('targetEngaged', 0.18);
       for (let k = -3; k <= 3; k++) {
         _v1.set(this.mesh.position.x + k * 22, this.mesh.position.y + 6, this.mesh.position.z - 110);
         if (proj.fireAlly(this.mesh.position, _v1, this.color)) this.gunKick = 1;
@@ -589,6 +579,7 @@ class Wingmate {
     } else if (d.special === 'loopbomb') {
       const cluster = this._cluster(enemies);
       const tgt = cluster || _v1.set(player.x, player.y + 6, PLAYER_Z - 85).clone();
+      if (game.terrain.traceCourse(this.mesh.position,tgt,2)) { this.specialCd=.7;return; }
       this.specialCd = rand(d.specialCd[0], d.specialCd[1]);
       this._loopT = 0.9;
       this.comms(game, 'loopbomb', 2.2);
@@ -614,11 +605,11 @@ export class Wingmates {
     this.scene = scene;
     this.game = game;
     this.list = TEAM.map((d) => new Wingmate(scene, d));
-    this._killLineT = 0;
     this.reset();
   }
 
   reset() {
+    this._killLineT=0;
     this.chatTimer = rand(5, 9);
     this.eventTimer = rand(9, 14);
     for (const w of this.list) {
@@ -639,7 +630,6 @@ export class Wingmates {
   }
 
   reportKill() {
-    this._killLineT -= 0.016;
     if (this._killLineT <= 0 && Math.random() < 0.5) {
       this._killLineT = rand(3, 6);
       const available = this.list.filter((w) => w.hidden <= 0 && w.danger <= 0);
@@ -647,16 +637,17 @@ export class Wingmates {
     }
   }
 
-  onEnemyKilled(pos) {
+  onEnemyKilled(pos,enemy) {
     for (const w of this.list) {
-      if (w.danger > 0 && w.hidden <= 0 && Math.hypot(pos.x - w.x, pos.y - w.y) < 48 && Math.abs(pos.z - w.z) < 75) {
+      if (w.danger<=0 || w.hidden>0) continue;
+      const nearby=Math.hypot(pos.x-w.x,pos.y-w.y)<48 && Math.abs(pos.z-w.z)<75;
+      if (enemy?.forcedWingmate===w || (nearby && !this.game.terrain.traceCourse(pos,w.mesh.position))) {
         w.danger = 0;
         w.hp = Math.max(w.hp, 62);
         w.marker.material.opacity = 0;
         this.game.addScore(300);
         this.game.hud.callout('WINGMATE SAVED', '✈', '#8bffb0');
         w.comms(this.game, 'rescued', 2.8);
-        audio.comms('targetDestroyed', 0.26);
         return;
       }
     }
@@ -669,6 +660,8 @@ export class Wingmates {
       ? this.list.map((w) => ({ name: w.name, color: w.color, hp: w.hp, maxHp: w.maxHp, state: w.statusState, targetedBy: w.targetedBy }))
       : null);
 
+    if (this.game.state!=='playing') return;
+    this._killLineT=Math.max(0,this._killLineT-dt);
     this.chatTimer -= dt;
     if (this.chatTimer <= 0) {
       this.chatTimer = rand(10, 17);
@@ -677,7 +670,9 @@ export class Wingmates {
     }
 
     this.eventTimer -= dt;
-    if (this.eventTimer <= 0 && this.game.state === 'playing' && !this.game.boss && !this.game.rival?.active) {
+    const remaining=this.game.waveSpec.length-this.game.waveTimer;
+    if (this.eventTimer<=0 && remaining>9 && !this.game.boss &&
+        !this.game.rival?.active && !this.game.terrain.courseAt(PLAYER_Z,150)) {
       this.eventTimer = rand(10, 16);
       const avail = this.list.filter((w) => w.danger <= 0 && w.hidden <= 0);
       if (avail.length) {
@@ -694,7 +689,6 @@ export class Wingmates {
           pursuer.allyTargetT = 9.0;
         }
         w.comms(this.game, 'danger', 3.0);
-        audio.comms(Math.random() < 0.5 ? 'watchMyBack' : 'coverMe', 0.28);
         this.game.hud.alert('⚠ WINGMATE IN DANGER', 1.6);
       }
     }

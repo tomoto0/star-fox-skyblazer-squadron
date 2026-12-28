@@ -135,6 +135,8 @@ export class AudioEngine {
     this._primed = false;
     this._movie = false;
     this._engine = null;
+    this._voices = new Map();
+    this._speech = null;
   }
 
   init() {
@@ -213,6 +215,7 @@ export class AudioEngine {
   setMovie(active) {
     this._movie = active;
     if (active) {
+      this.stopSpeech();
       this.stopMusic();
       this.updateEngine(1, 0, false, false);
     }
@@ -298,6 +301,71 @@ export class AudioEngine {
     }
   }
 
+  // Load a line as soon as it enters the subtitle queue. Retain only
+  // a few seconds of decoded dialogue on mobile, even after 16 waves.
+  prepareSpeech(cue) {
+    if (!cue || !this.ctx || !this.enabled || this._movie) return;
+    if (!this._voices.has(cue.id)) {
+      if (this._voices.size>=12) this._voices.delete(this._voices.keys().next().value);
+      const pending=this._fetchBuffer('./assets/audio/squad/'+cue.id+'.mp3');
+      this._voices.set(cue.id,pending);
+      pending.then(b=>{
+        if (!b && this._voices.get(cue.id)===pending) this._voices.delete(cue.id);
+      });
+    }
+    return this._voices.get(cue.id);
+  }
+
+  async speak(line, offset=0) {
+    this.stopSpeech();
+    const pending=this.prepareSpeech(line.cue);
+    if (!pending) return;
+    const play=this._speech={line, offset, source:null};
+    const buffer=await pending;
+    // A load may complete after a retry, skip, pause or ending movie.
+    if (this._speech!==play || play.paused || !buffer || !this.enabled ||
+        this._movie || offset>=buffer.duration) return;
+    const c=this.ctx;
+    const source=play.source=c.createBufferSource();
+    source.buffer=buffer;
+    const level=c.createGain();
+    level.gain.value=1.35;
+    source.connect(level).connect(this.master);
+    play.start=c.currentTime;
+    line.dur=Math.max(line.dur,line.elapsed+buffer.duration-offset+.08);
+    const gain=this.radioDuck.gain;
+    gain.cancelScheduledValues(play.start);
+    gain.setTargetAtTime(.38,play.start,.025);
+    this.sfxBus.gain.setTargetAtTime(.56,play.start,.025);
+    source.onended=()=>{
+      source.disconnect();
+      level.disconnect();
+      if (this._speech===play) this.stopSpeech();
+    };
+    source.start(0,offset);
+  }
+
+  pauseSpeech(paused) {
+    const play=this._speech;
+    if (!play || !!play.paused===paused) return;
+    if (paused) {
+      if (play.source) play.offset+=Math.max(0,this.ctx.currentTime-play.start);
+      this.stopSpeech();
+      this._speech={line:play.line,offset:play.offset,paused:true};
+    } else this.speak(play.line,play.offset);
+  }
+
+  stopSpeech() {
+    const play=this._speech;
+    this._speech=null;
+    if (!play?.source) return;
+    play.source.stop();
+    const now=this.ctx.currentTime;
+    this.radioDuck.gain.cancelScheduledValues(now);
+    this.radioDuck.gain.setTargetAtTime(1,now,.075);
+    this.sfxBus.gain.setTargetAtTime(.9,now,.075);
+  }
+
   async _loadExternalAudio() {
     const ogg = new Audio().canPlayType('audio/ogg; codecs="vorbis"');
     await Promise.all(Object.entries(SFX_FILES).map(async ([name, url]) => {
@@ -354,7 +422,7 @@ export class AudioEngine {
   comms(name, gain = 0.28) {
     if (!this.ctx || !this.enabled) return;
     const now = this.ctx.currentTime;
-    if (now < (this._radioFreeAt ?? 0)) return;
+    if (this._speech || now < (this._radioFreeAt ?? 0)) return;
     const key = {
       watchMyBack: 'commsWatchMyBack', coverMe: 'commsCoverMe',
       targetEngaged: 'commsTargetEngaged', targetDestroyed: 'commsTargetDestroyed',

@@ -8,6 +8,27 @@ import { rand, TAU } from '../core/util.js';
  * distant ringed Lylat-style planet silhouette, subtle mountain horizon band,
  * and luminous rim-lit cel-shaded cumulus clouds.
  */
+// Changing altitude, weather fronts and orbital angle over a sortie.
+// Zenith, horizon, mist tint, planet azimuth, mountain relief, aurora.
+const vistas=[null,
+  [0x243d82,0xffb26e,0xfab790,.40,.88,0],
+  [0x145497,0x8eeae6,0x93dbea,-.47,1.12,0],
+  [0x192855,0xe68d8c,0x828bc8,.19,1.24,.12],
+  [0x165ab7,0xb7efff,0xa2eeeb,-.36,1.32,0],
+  [0x30549d,0x8bddce,0x5bbcca,.56,1.56,0],
+  [0x214787,0xffcd84,0xffae88,.27,1.68,.10],
+  [0x3e1d56,0xffad56,0xff8437,.52,1.16,0],
+  [0x241d50,0xe95543,0xeb7160,-.31,1.42,.09],
+  [0x180f32,0xff6642,0xb94268,.38,1.85,.26],
+  [0x006cb8,0xffedab,0xffc584,-.51,.95,0],
+  [0x2c669f,0xffb058,0xffcc68,.36,1.21,0],
+  [0x142450,0xeb8682,0xab76b5,-.23,1.47,.18],
+  [0x111f51,0xfe8757,0xa45bbe,-.46,1.27,.31],
+  [0x160f35,0xec5363,0xfe4878,.28,1.68,.45],
+  [0x281651,0xe4a3ec,0xac62df,.44,1.34,.64],
+  [0x060f30,0x51bada,0x8087ff,-.32,1.82,.90],
+];
+
 export class Sky {
   constructor(scene) {
     this.scene = scene;
@@ -19,6 +40,7 @@ export class Sky {
       uSunColor: { value: new THREE.Color(0xfff6cf) },
       uSunGlow: { value: new THREE.Color(0xffa64d) },
       uSunSize: { value: 0.056 },
+      uAurora: { value: 0 }, uDrift: { value: 0 },
       uSunDir: { value: new THREE.Vector3(0.14, 0.13, -1).normalize() },
     };
     this._target = null; this._from = null; this._blend = 1;
@@ -38,7 +60,7 @@ export class Sky {
         }`,
       fragmentShader: /* glsl */`
         uniform vec3 uTop, uMid, uHorizon, uSunColor, uSunGlow;
-        uniform float uSunSize;
+        uniform float uSunSize, uAurora, uDrift;
         uniform vec3 uSunDir;
         varying vec3 vDir;
         void main() {
@@ -63,6 +85,14 @@ export class Sky {
             col = mix(col, uSunGlow, halo * 0.35);
           }
 
+          if (uAurora>0. && h>0.) {
+            float a=atan(dir.x,-dir.z);
+            float crest=.23+.081*sin(a*5.+uDrift)+.031*cos(a*11.-uDrift);
+            float dy=h-crest;
+            float sheet=smoothstep(-.028,.01,dy)*exp(-max(0.,dy)*7.);
+            float rays=.71+.18*sin(a*162.+sin(a*17.)*7.+uDrift)+.11*cos(a*81.-uDrift);
+            col+=mix(vec3(.1,.9,.93),vec3(.62,.22,.99),smoothstep(0.,.16,dy))*uAurora*sheet*rays;
+          }
           // Subtle painterly grain so smooth gradients never band
           col += (fract(sin(dot(dir.xy, vec2(12.9898,78.233))) * 43758.5453) - 0.5) * 0.009;
           gl_FragColor = vec4(col, 1.0);
@@ -343,13 +373,38 @@ export class Sky {
     if (zone.skyImage) this.setPhoto(zone.skyImage, dur <= 0 ? 0.4 : dur, zone.photoOpacity ?? 0.2);
   }
 
+  setStage(wave) {
+    const [zenith,horizon,mist,azimuth,relief,aurora]=vistas[wave]??vistas[1];
+    const target=this._target;
+    const overcast=new THREE.Color(mist);
+    const dusk=wave>=13 || wave===12 || wave===9;
+    target.top.setHex(zenith);
+    target.horizon.setHex(horizon);
+    target.mid.lerp(new THREE.Color(zenith),dusk ? .84 : .29);
+    target.cloudTint.lerp(overcast,dusk ? .57 : .3);
+    target.horizonRidge.lerp(overcast,.42);
+    target.planet.lerp(overcast,.45);
+    target.glow.lerp(overcast,.46);
+    target.size*=dusk ? .58 : 1;
+    target.aurora=aurora;
+    const root=this.giant.root;
+    root.position.set(1340*Math.sin(azimuth),390+76*Math.cos(wave*1.7),-1340*Math.cos(azimuth));
+    root.lookAt(this.skyDecor.position);
+    root.scale.setScalar(.84+.055*(wave%5));
+    for (const [index,range] of this.mountainRanges.entries()) {
+      range.mesh.scale.y=relief*(1-index*.04);
+      range.mesh.rotation.y=.06*Math.sin(wave+index);
+    }
+    if (this._blend===1) this._apply(target);
+  }
+
   _snapshot() {
     const u = this.uniforms;
     const mu = this.mountainUniforms;
     return {
       top: u.uTop.value.clone(), mid: u.uMid.value.clone(), horizon: u.uHorizon.value.clone(),
       sun: u.uSunColor.value.clone(), glow: u.uSunGlow.value.clone(), size: u.uSunSize.value,
-      dir: u.uSunDir.value.clone(),
+      dir: u.uSunDir.value.clone(), aurora:u.uAurora.value,
       cloudTint: this.weather.tint.clone(), cloudOp: this.weather.alpha.value,
       planet: this.giant.planet.clone(),
       planetRing: this.giant.belt.clone(),
@@ -370,6 +425,7 @@ export class Sky {
     u.uSunColor.value.copy(f ? mix(f.sun, t.sun) : t.sun);
     u.uSunGlow.value.copy(f ? mix(f.glow, t.glow) : t.glow);
     u.uSunSize.value = f ? f.size + (t.size - f.size) * k : t.size;
+    u.uAurora.value=f ? f.aurora+((t.aurora??0)-f.aurora)*k : t.aurora??0;
     u.uSunDir.value.copy(f ? mix(f.dir, t.dir).normalize() : t.dir);
     this.giant.planet.copy(f ? mix(f.planet, t.planet) : t.planet);
     this.giant.belt.copy(f ? mix(f.planetRing, t.planetRing) : t.planetRing);
@@ -401,6 +457,7 @@ export class Sky {
       this._blend = Math.min(1, this._blend + dt / this._dur);
       this._apply(this._target, this._from, this._blend * this._blend * (3 - 2 * this._blend));
     }
+    this.uniforms.uDrift.value+=dt*.19;
     this.dome.position.copy(camera.position);
     this.skyDecor.position.set(camera.position.x, camera.position.y * 0.15, camera.position.z);
     this.giant.world.rotation.y += dt * .018;

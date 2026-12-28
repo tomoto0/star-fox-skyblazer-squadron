@@ -1,3 +1,4 @@
+import { radio } from '../core/radio.mjs';
 import { audio } from '../core/audio.js';
 import { clamp } from '../core/util.js';
 
@@ -410,10 +411,18 @@ export class Hud {
   }
 
   /* ---- dialogue ---- */
-  say(who, text, dur = 3.4) {
-    this._dlgQueue.push({ who, text, dur });
+  get radioBusy() { return !!this._dlgActive || this._dlgQueue.length>0; }
+  say(who, text, dur = 3.4, urgent = false) {
+    const cue=radio.get(text)?.who===who ? radio.get(text) : null;
+    audio.prepareSpeech(cue);
+    const line={who,text,cue,elapsed:0,dur:cue ? Math.max(dur,cue.duration+.10) : dur};
+    if (urgent) {
+      this._dlgQueue=this._dlgQueue.filter(q=>!q.cue || q.who!==who);
+      this._dlgQueue.unshift(line);
+    } else this._dlgQueue.push(line);
   }
   clearDialogue() {
+    audio.stopSpeech();
     this._dlgQueue.length = 0;
     this._dlgActive = null;
     this.el.dlg.classList.add('hidden');
@@ -502,6 +511,7 @@ export class Hud {
     if (!this._dlgActive && this._dlgQueue.length) {
       this._dlgActive = this._dlgQueue.shift();
       this._dlgChar = 0; this._dlgTimer = 0;
+      if (this._dlgActive.cue) audio.speak(this._dlgActive);
       this.el.dlg.dataset.pilot = this._dlgActive.who;
       this.el.dlgImg.alt = this._dlgActive.who;
       this.el.dlgImg.src = PORTRAITS[this._dlgActive.who] ?? PORTRAITS.REX;
@@ -512,13 +522,15 @@ export class Hud {
     }
     if (this._dlgActive) {
       this._dlgTimer += dt;
-      const want = Math.min(this._dlgActive.text.length, Math.floor(this._dlgTimer * 42));
+      this._dlgActive.elapsed=this._dlgTimer;
+      const want = this._dlgActive.cue ? this._dlgActive.text.length : Math.min(this._dlgActive.text.length, Math.floor(this._dlgTimer * 42));
       if (want > this._dlgChar) {
         this._dlgChar = want;
         this.el.dlgText.textContent = this._dlgActive.text.slice(0, want);
-        if (want % 3 === 0) audio.blip();
+        if (!this._dlgActive.cue && want % 3 === 0) audio.blip();
       }
       if (this._dlgTimer > this._dlgActive.dur) {
+        if (this._dlgActive.cue) audio.stopSpeech();
         this._dlgActive = null;
         if (!this._dlgQueue.length) this.el.dlg.classList.add('hidden');
       }
