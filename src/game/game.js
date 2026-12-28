@@ -1,5 +1,6 @@
 import { intercepts, wallTime } from './ordnance.mjs';
 import { briefings, radio, lessons, lessonHint } from '../core/radio.mjs';
+import { FlightRadio } from '../core/flightRadio.mjs';
 import { courseName } from '../world/course.mjs';
 import { killReward } from './balance.mjs';
 import { EndingMovie } from '../ui/endingMovie.js';
@@ -117,6 +118,8 @@ export class Game {
     this.wingmates.setVisible(false);
     this.rival = new RivalDuel(this.scene, this);
     this.hud = new Hud();
+    this.flightRadio=new FlightRadio(this,cue=>audio.prepareSpeech(cue));
+    this.hud.onTransmissionEnd=cue=>this.flightRadio.heard(cue);
     this.settings = this._loadSettings();
     this.movie = new EndingMovie(this.settings, () => this._toggleMute());
     this._applySettings();
@@ -506,6 +509,7 @@ export class Game {
   /** register a scored kill: build the combo chain + bonus + Vampire shield siphon */
   _onKill(pos, e = null) {
     this.combo++;
+    if (this.combo===5) this.flightRadio.signal('streak');
     this.comboTimer = this.build?.comboDur ?? 2.6;
     this.maxCombo = Math.max(this.maxCombo, this.combo);
     if (this.combo >= 2) {
@@ -624,6 +628,7 @@ export class Game {
     this.input.setTouchEnabled(true);
     this.lessonIndex=0;
     this.chatterAt=0;
+    this.flightRadio.begin();
     if (lessons[n]) this._flightLesson();
     else {
       const call=briefings[n];
@@ -1233,6 +1238,7 @@ export class Game {
     }
     this.hp = this.maxHp ?? 100;
     this.player.invuln = 2.6;
+    this.flightRadio.respawn();
     this.player.laserLevel = Math.max(1, this.player.laserLevel - 1);
     this.hud.say('JUNO', 'Bowie! Pull up — shields restored. Go get them!', 2.8);
   }
@@ -1242,6 +1248,7 @@ export class Game {
   bossPhase(text) {
     this.hud.alert(text, 2.4);
     this._bossPhaseNum = (this._bossPhaseNum ?? 1) + 1;
+    this.flightRadio.signal(this._bossPhaseNum===2 ? 'open' : 'last');
     this.hud.setBossPhase(this._bossPhaseNum);
     this.hud.flash(0.35, 90);
     this.shake = Math.min(this.shake + 0.8, 1.8);
@@ -1734,6 +1741,7 @@ export class Game {
       const d = Math.hypot(x + dx*t, y + dy*t, z + dz*t);
       if (P.rolling && d < 9.5 * (this.build?.reflectRadMul ?? 1)) {
         b.deflected = true; b.wall=0;
+        this.flightRadio.signal('reflect');
         b.targetWingmate = null;
         // Aim reflected shot back toward the nearest enemy ahead for true Star Fox counters!
         const bp = b.mesh.position;
@@ -1855,6 +1863,7 @@ export class Game {
       if (!struck || dmg > struck.dmg) struck = { cx, cy, dmg, isStructure };
     });
     if (struck) {
+      if (P.invuln<=0 && this.terrain.courseAt(PLAYER_Z)) this.flightRadio.signal('scrape');
       if (struck.isStructure) this.particles.structureHit(P.x, P.y, PLAYER_Z, 1.35);
       else this.particles.terrainChip(P.x, P.y, PLAYER_Z, this.zone?.id, 1.25);
       if (P.invuln <= 0) {
@@ -1944,10 +1953,9 @@ export class Game {
   }
 
   allowChatter() {
-    const plan=lessons[this.wave];
-    if (!plan) return true;
-    const next=plan[this.lessonIndex];
-    if (this.waveTimer<this.chatterAt || (next && next.at-this.waveTimer<4.5)) return false;
+    if (!this.flightRadio.canChat()) return false;
+    if (!lessons[this.wave]) return true;
+    if (this.waveTimer<this.chatterAt) return false;
     this.chatterAt=this.waveTimer+12;
     return true;
   }
@@ -1967,12 +1975,19 @@ export class Game {
     } else if (this.waveTimer >= spec.length && !this.enemies.queue.length && this.enemies.aliveCount === 0) {
       this._waveClear();
     }
+    this.flightRadio.update();
   }
 
   _runEvent(e) {
     switch (e.kind) {
-      case 'form': this.enemies.formation(...e.args); break;
-      case 'taskforce': this.enemies.taskForce(...e.args, this); break;
+      case 'form':
+        this.enemies.formation(...e.args);
+        this.flightRadio.contact(e.args[0],e.args[2]);
+        break;
+      case 'taskforce':
+        this.enemies.taskForce(...e.args, this);
+        this.flightRadio.contact(e.args[0]);
+        break;
       case 'rings': this.pickups.ringLine(...e.args); break;
       case 'pick': this.pickups.spawn(...e.args); break;
       case 'say': this.hud.say(...e.args); break;
@@ -1989,6 +2004,7 @@ export class Game {
     this.boss.arsenal=new BossArsenal(this.boss,this.wave,toonGradient());
     this.boss.group.traverse((o) => o.layers.enable(1));   // enemy-only fill light
     this._bossPhaseNum = 1;
+    this.flightRadio.signal('boss');
     this.hud.showBoss(this.boss.name, this.boss.phaseCount ?? 2);
     this.hud.setBossPhase(1);
     audio.playTrack('boss');
@@ -2402,6 +2418,7 @@ export class Game {
           if (reward) {
             this.addScore(reward.points);
             if (reward.clean) {
+              this.flightRadio.signal('clean');
               this.player.meter=Math.min(100,this.player.meter+20);
               this.hud.callout('CLEAN RUN +300  •  BOOST','✦','#70ffe8');
               this.particles.boostRing(this.player.x,this.player.y,PLAYER_Z-4,0x50ffe6,1.2);
@@ -2479,7 +2496,8 @@ export class Game {
         P.laserLevel++;
         const lbl = P.laserLevel >= 4 ? 'PLASMA LV.4 ONLINE!' : P.laserLevel === 3 ? 'HYPER LASER!' : 'LASER UP!';
         this.hud.callout(lbl, '◆', P.laserLevel >= 4 ? '#ffe066' : '#ffd36b');
-        this.hud.say('JUNO', P.laserLevel >= 4 ? 'Overcharge Plasma LV.4 active — tear straight through them!' : P.laserLevel >= 3 ? 'Hyper lasers online!' : 'Twin lasers online!', 2.2);
+        if (!this.hud.radioBusy && this.flightRadio.canChat() && !lessons[this.wave])
+          this.hud.say('JUNO', P.laserLevel >= 4 ? 'Overcharge Plasma LV.4 active — tear straight through them!' : P.laserLevel >= 3 ? 'Hyper lasers online!' : 'Twin lasers online!', 2.2);
       } else {
         this.addScore(Math.round(300 * (this.build?.scoreMul ?? 1)));
         this.overdriveT = Math.max(this.overdriveT, 3.8);

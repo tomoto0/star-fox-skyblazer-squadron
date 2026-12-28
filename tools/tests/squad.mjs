@@ -6,7 +6,7 @@ import {releaseInterceptor,attackOffset} from '../../src/world/intercepts.mjs';
 
 const assets=new URL('../../assets/audio/squad/',import.meta.url);
 const files=new Set(readdirSync(assets).filter(name=>name.endsWith('.mp3')));
-assert.equal(radio.size,114);
+assert.equal(radio.size,198);
 for(const w of [1,2]){
   const plan=lessons[w];
   assert.equal(plan[0].at,0);
@@ -85,4 +85,4 @@ for (let wave=1;wave<=16;wave++) {
   }
 }
 assert.equal(tactics.size,16);
-console.log('Checked 114 radio clips, 15 control lessons, 16 briefings, '+spawns+' intercepts and '+samples+' flight positions.');
+console.log('Checked '+radio.size+' radio clips, 15 control lessons, 16 briefings, '+spawns+' intercepts and '+samples+' flight positions.');

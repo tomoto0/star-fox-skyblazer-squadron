@@ -109,7 +109,7 @@ class Wingmate {
     this._buildTrails();
 
     this.phase = rand(TAU);
-    this.danger = 0; this.hidden = 0;
+    this.danger = 0; this.hidden = 0; this.requestedCover=false;
     this.state = 'form'; this.engageT = 0; this.fireCd = rand(0.4, 1.1);
     this.x = rand(-65, 65);
     this.y = clamp((def.yBand[0] + def.yBand[1]) / 2, 10, 72);
@@ -124,7 +124,7 @@ class Wingmate {
     this.damageFlash = 0;
     this.targetedBy = 0;
     this.lastDamage = '';
-    this.lastComms = '';
+    this.lastComms = {};
     this.vx = 0; this.vy = 0; this.vz = 0;
     this._avoidBank = 0;
     this._burstQueue = [];
@@ -196,9 +196,9 @@ class Wingmate {
     if (!urgent && (game.hud.radioBusy || !game.allowChatter())) return '';
     const options = COMMS[category]?.[this.name] ?? [];
     if (!options.length) return '';
-    const fresh = options.filter((line) => line !== this.lastComms);
+    const fresh = options.filter((line) => line !== this.lastComms[category]);
     const text = pick(fresh.length ? fresh : options);
-    this.lastComms = text;
+    this.lastComms[category] = text;
     game.hud.say(this.name, text, dur, urgent);
     return text;
   }
@@ -220,11 +220,13 @@ class Wingmate {
 
   takeDamage(amount, game, source = 'enemy') {
     if (this.hidden > 0 || this.damageCooldown > 0 || this.hp <= 0) return false;
+    const wasHealthy=this.hp>this.maxHp*.35;
     this.hp = Math.max(0, this.hp - Math.max(1, amount));
     this.damageCooldown = 0.22;
     this.damageFlash = 0.28;
     this.lastDamage = source;
     if (this.hp <= 0) this.shotDown(game);
+    else if (wasHealthy && this.hp<=this.maxHp*.35) game.flightRadio.signal('wounded',this.name);
     return true;
   }
 
@@ -531,6 +533,12 @@ class Wingmate {
 
     if (this.danger > 0) {
       this.danger -= dt;
+      // The HUD marks a pursuer instantly. Ask for help only if it
+      // survives the first pass. Never queue a call behind a long briefing.
+      if (!this.requestedCover && this.danger<7.45 && this.danger>2.6 &&
+          !game.hud.radioBusy && (this.danger<5 || game.flightRadio.canChat())) {
+        this.requestedCover=!!this.comms(game,'danger',3);
+      }
       this.marker.material.color.setHex(0xff3b52);
       this.marker.material.opacity = 0.65 + Math.sin(performance.now() * 0.02) * 0.35;
       if (this.danger <= 0) {
@@ -672,7 +680,7 @@ export class Wingmates {
     this.eventTimer = rand(9, 14);
     for (const w of this.list) {
       w.danger = 0; w.hidden = 0; w.hp = w.maxHp; w._burstQueue.length = 0;
-      w.damageCooldown = 0; w.damageFlash = 0; w.targetedBy = 0; w.lastDamage = ''; w.lastComms = '';
+      w.damageCooldown = 0; w.damageFlash = 0; w.targetedBy = 0; w.lastDamage = ''; w.lastComms = {};
       w.marker.material.opacity = 0; w.mesh.visible = true; w.state = 'form'; w.engaged = null;
       w._setTrailsVisible(true);
     }
@@ -705,7 +713,7 @@ export class Wingmates {
         w.marker.material.opacity = 0;
         this.game.addScore(300);
         this.game.hud.callout('WINGMATE SAVED', '✈', '#8bffb0');
-        w.comms(this.game, 'rescued', 2.8);
+        if (w.requestedCover) w.comms(this.game, 'rescued', 2.8);
         return;
       }
     }
@@ -746,7 +754,7 @@ export class Wingmates {
           pursuer.allyTarget = w;
           pursuer.allyTargetT = 9.0;
         }
-        w.comms(this.game, 'danger', 3.0);
+        w.requestedCover=false;
         this.game.hud.alert('⚠ WINGMATE IN DANGER', 1.6);
       }
     }

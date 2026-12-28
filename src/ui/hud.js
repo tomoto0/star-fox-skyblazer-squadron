@@ -550,8 +550,10 @@ export class Hud {
         if (!this._dlgActive.cue && want % 3 === 0) audio.blip();
       }
       if (this._dlgTimer > this._dlgActive.dur) {
-        if (this._dlgActive.cue) audio.stopSpeech();
+        const cue=this._dlgActive.cue;
+        if (cue) audio.stopSpeech();
         this._dlgActive = null;
+        if (cue) this.onTransmissionEnd?.(cue);
         if (!this._dlgQueue.length) this.el.dlg.classList.add('hidden');
       }
     }

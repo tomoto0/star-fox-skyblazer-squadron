@@ -1,3 +1,5 @@
+import { flightLines } from './flightLines.mjs';
+
 // Original English transmissions. Keep clip ID, subtitle and measured
 // duration together so the HUD and the Web Audio player cannot drift apart.
 const lines = [
@@ -113,6 +115,7 @@ for (const [who,id,duration,text] of lines) {
     briefings[Number(name.slice(4))]=cue;
   } else if (/\d$/.test(name)) {
     const category=name.slice(0,-1).replace('bombrun','bombRun');
+    cue.event=category;
     const group=COMMS[category]??={};
     (group[who]??=[]).push(text);
   }
@@ -157,4 +160,15 @@ for (const [wave,at,action,who,id,duration,text] of [
   const cue={who,id,duration,text,lesson:action,at};
   lessons[wave].push(cue);
   radio.set(text,cue);
+}
+
+export const waveCalls = Array.from({length:17},()=>({}));
+export const reactions = {};
+for (const [wave,event,who,duration,text] of flightLines) {
+  const prefix=wave ? String(wave).padStart(2,'0')+'-' : '';
+  const id=who.toLowerCase()+'-live-'+prefix+event;
+  const cue={wave,event,who,id,duration,text};
+  radio.set(text,cue);
+  if (wave) waveCalls[wave][event]=cue;
+  else (reactions[event]??={})[who]=cue;
 }
