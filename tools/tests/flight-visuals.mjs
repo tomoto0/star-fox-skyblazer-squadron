@@ -7,6 +7,7 @@ import { stoneSpan } from '../../src/world/stoneSpan.mjs';
 import { ChargeWake } from '../../src/refit/chargeWake.mjs';
 import { passPlan, carvePass, courseBeacon, crossPass, surf } from '../../src/world/passes.mjs';
 import { basin } from '../../src/world/basin.mjs';
+import { controlBlock, radarDish, shieldBattery } from '../../src/world/relay.mjs';
 import { cloudBank } from '../../src/world/skyMeshes.mjs';
 import { BlastVolume, lanceShell } from '../../src/refit/energy.mjs';
 import { gunTube, stationVents } from '../../src/refit/artillery.mjs';
@@ -89,6 +90,22 @@ for (const [width, length, lava] of [[60, 338, true], [12, 124, true], [52, 115,
   checkGeometry(shore, 400);
   for (let i = 0; i < surface.attributes.normal.count; i++) assert.ok(surface.attributes.normal.getY(i) > 0);
 }
+for (const create of [controlBlock, radarDish, shieldBattery]) {
+  const obj=create(), other=create();
+  assert(obj.children.length<=3);
+  for (const [i,part] of obj.children.entries()) {
+    assert(part.geometry.userData.shared && part.material.userData.shared);
+    assert.equal(part.geometry,other.children[i].geometry);
+    assert.notEqual(part,other.children[i]);
+    checkGeometry(part.geometry,30);
+  }
+}
+const bowl=radarDish().getObjectByName('Segmented parabolic reflector');
+const vertices=bowl.geometry.attributes.position;
+for(let i=0;i<vertices.count;i++) {
+  assert(Math.abs(vertices.getZ(i)*9-vertices.getX(i)**2-vertices.getY(i)**2)<1e-5);
+}
+
 for (const seed of [0, 1, 2, 3]) checkGeometry(cloudBank(seed), 3000);
 checkGeometry(gunTube(7, .94), 400);
 const shutters = stationVents();

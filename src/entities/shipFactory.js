@@ -1,3 +1,4 @@
+import { radarDish } from '../world/relay.mjs';
 import { combatPlates } from '../refit/frontierFleet.mjs';
 import { buildThrusterPlume } from '../refit/plume.js';
 import { fitting } from '../refit/fittings.js';
@@ -1889,10 +1890,10 @@ export function buildAABattery() {
   const radar = new THREE.Group(); radar.position.set(0, 5.0, 1.55); head.add(radar);
   const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.44, 5.7, 7), armourLight);
   mast.position.y = 2.85; radar.add(mast);
-  const dish = new THREE.Mesh(new THREE.TorusGeometry(3.1, 0.30, 5, 14), warning);
-  dish.rotation.x = Math.PI / 2; dish.position.y = 5.7; radar.add(dish);
-  const dishCore = new THREE.Mesh(new THREE.CircleGeometry(2.35, 12), sensorMat);
-  dishCore.position.set(0, 5.7, -0.1); radar.add(dishCore);
+  const dish = radarDish();
+  dish.position.y = 5.7;
+  dish.scale.setScalar(.91);
+  radar.add(dish);
 
   for (const side of [-1, 1]) {
     const cell = new THREE.Mesh(new THREE.BoxGeometry(3.1, 4.3, 3.8), dark);

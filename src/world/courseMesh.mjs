@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { machineGallery, geology, flowMaterial, finalGallery } from './passageDetail.mjs';
 import { polarGallery } from './polar.mjs';
-import { bevel } from './course.mjs';
+import { bevel, bluffWidth } from './course.mjs';
 
 // Build each surface in a single buffer. Only the moving lock assemblies and
 // the individual checkpoint lights need separate transforms at runtime.
@@ -126,18 +126,33 @@ function conduit(p,solid,lights) {
 function vault(p,solid,lights,rock) {
   const low=new THREE.Color(rock.base), high=new THREE.Color(rock.top);
   const rim=new THREE.Color(rock.rim), tint=new THREE.Color();
+  const rockEdge=f=>contour(f,f.edge).map(([x,y,z],j)=>[
+    x+1.66*Math.sin(j*3.1+f.s*.39)+.88*Math.cos(f.s*.71),
+    y+1.47*Math.sin(j*5.06+f.s*.32),z]);
+  // Keep the precise inner aperture. Veins in the outer stone continue
+  // around the corners and down the length of the arch.
+  const countFor=j=>j%2?7:15;
+  const margin=(f,loop,j,t)=>{
+    const pt=point(loop[j],loop[(j+1)%8],t);
+    const a=(j+t)*Math.PI/4;
+    const stratum=.92*Math.cos(19*a+f.s*.21)+.53*Math.sin(43*a-f.s*.25);
+    const erosion=(stratum+.83*Math.sin(a*7+.13*f.s))*Math.sin(t*Math.PI);
+    pt[0]+=(pt[0]-f.x)*erosion/(f.w+f.edge);
+    pt[1]+=(pt[1]-f.y)*erosion/(f.h+f.edge);
+    return pt;
+  };
   const points=(f,j,t)=>point(contour(f)[j],contour(f)[(j+1)%8],t);
   for (let i=0;i<=p.n;i++) {
-    const f=p.frames[i],outer=contour(f,f.edge);
+    const f=p.frames[i],outer=rockEdge(f);
     if (i===0 || i===p.n) {
       const sign=i===0 ? 1:-1;
       for (let j=0;j<8;j++) {
-        const k=(j+1)%8, count=j%2?5:10;
+        const count=countFor(j);
         for (let b=0;b<count;b++) {
           const t=b/count,u=(b+1)/count;
           const a=points(f,j,t), c=points(f,j,u);
-          const x=point(outer[j],outer[k],t), y=point(outer[j],outer[k],u);
-          const depth=sign*(.7+.58*Math.cos(b*5+j*31));
+          const x=margin(f,outer,j,t), y=margin(f,outer,j,u);
+          const depth=sign*(1.07+.94*Math.cos(b*5+j*31+f.s));
           const at=(a,b,r)=>{const q=point(a,b,r);q[2]+=depth;return q;};
           const s=at(a,x,.18),e=at(c,y,.18),h=at(a,x,.76),l=at(c,y,.76);
           tint.copy(low).lerp(high,.65+.24*Math.sin(j+b*3.3));
@@ -152,7 +167,16 @@ function vault(p,solid,lights,rock) {
     }
     if (!i) continue;
     const prev=p.frames[i-1];
-    band(solid,contour(prev,prev.edge),outer,high,.83,true);
+    const prior=rockEdge(prev);
+    for (let j=0;j<8;j++) {
+      const cuts=countFor(j);
+      for(let q=0;q<cuts;q++){
+        const t=q/cuts,u=(q+1)/cuts;
+        const stain=.78+.13*Math.cos(t*18+f.s*.11)+.1*Math.sin(t*45+f.s*.33);
+        solid.quad(margin(prev,prior,j,t),margin(prev,prior,j,u),margin(f,outer,j,u),
+          margin(f,outer,j,t),high,stain,j%4===0?2:1);
+      }
+    }
     for (let j=0;j<8;j++) {
       const k=(j+1)%8, count=j%2 ? 3:7;
       const node=(frame,v)=>{
@@ -175,15 +199,16 @@ function vault(p,solid,lights,rock) {
 }
 
 // Open slot canyon with sediment shelves, a cut floor and a scalloped rim.
-function canyon(p,solid,lights,rock,frontier) {
+function canyon(p,solid,lights,rock) {
   const base=new THREE.Color(rock.base), top=new THREE.Color(rock.top);
   const crown=new THREE.Color(rock.moss ?? rock.rim),color=new THREE.Color();
-  const steps=32;
+  const steps=42;
   const edge=(f,side,j)=>{
     const v=j/steps, ledge=.5+.5*Math.cos(v*34+f.s*.045+side);
     const fracture=Math.sin(j*41.7+Math.floor(f.s/8)*14.9+side);
     const depth=(.52+2.9*ledge+.85*Math.sin(f.s*.23+v*23)+.46*fracture)*Math.sin(v*Math.PI);
-    const x=f.x+side*(f.w+depth);
+    const wash=.41*Math.cos(f.s*.12+side)+.31*Math.sin(f.s*.34-side);
+    const x=f.x+side*(f.w+Math.max(0,depth+wash));
     const y=f.floor+(f.rim-f.floor)*v+Math.sin(v*Math.PI)*Math.sin(f.s*.063+side+v*12)*1.55;
     return [x,y,-f.s];
   };
@@ -202,28 +227,33 @@ function canyon(p,solid,lights,rock,frontier) {
       solid.quad(a,b,[b[0],-6,b[2]],[a[0],-6,a[2]],base,1.35);
     }
     for (const side of [-1,1]) {
-      const back=(q,j)=>[q.x+side*(q.w+q.edge),-6+(q.rim+6)*j/steps,-q.s];
+      const back=(q,j)=>{
+        const y=-6+(q.rim+6)*j/steps;
+        return [q.x+side*(q.w+bluffWidth(q,side,y)),y,-q.s];
+      };
       for (let j=0;j<steps;j++) {
         const v=j/steps;
         color.copy(base).lerp(top,.14+.79*v);
         if (j>=steps-2) color.lerp(crown,.38);
         if (!i || i===p.n) {
-          if (frontier) {
-            // Lipped sediment and splitting basalt across the canyon face.
-            // Keep the inner and outer edges on the collision boundary.
-            const pointAt=(k,u)=>{
-              const pt=point(edge(f,side,k),back(f,k),u);
-              const lip=Math.sin(u*Math.PI);
-              pt[1]+=lip*(1.44*Math.sin(k*.32+side)+1.53*Math.cos(8*u+k*.25));
-              pt[2]+=(i?-1:1)*lip*(1.07+.4*Math.cos(k*.94)+.45*Math.sin(u*27+side));
-              return pt;
-            };
-            for(let q=0;q<10;q++){
-              const u=q/10,w=(q+1)/10;
-              const shade=.86+.21*Math.cos(34*v)+.17*Math.sin(q*4.2+side)-.2*(j%6===1);
-              solid.quad(pointAt(j,u),pointAt(j+1,u),pointAt(j+1,w),pointAt(j,w),color,shade);
-            }
-          } else solid.quad(edge(f,side,j),edge(f,side,j+1),back(f,j+1),back(f,j),color,.9+.22*Math.cos(34*v));
+          // Weathered end-grain: a rounded nose, fluted buttresses and
+          // ledges that wrap into the banks. Join both contours exactly.
+          const pointAt=(k,u)=>{
+            const pt=point(edge(f,side,k),back(f,k),u);
+            const lip=Math.sin(u*Math.PI), t=k/steps, phase=f.s*.21+side*6;
+            const cleft=Math.sin(21*u+1.3*Math.sin(9*t+phase));
+            const bed=Math.sin(57*t+phase+Math.cos(u*8));
+            pt[1]+=lip*(1.37*Math.sin(8*u+t*9+phase)+.54*bed)*Math.sin(t*Math.PI);
+            pt[2]+=(i?-1:1)*lip*(1.12+1.24*cleft+.91*bed+.51*Math.cos(k*2.64+u*15));
+            return pt;
+          };
+          const cuts=15;
+          for (let q=0;q<cuts;q++){
+            const u=q/cuts,w=(q+1)/cuts;
+            const fold=.5+.5*Math.sin(29*u+v*8+side);
+            const shade=(.68+.27*fold+.16*Math.cos(39*v+u*2.5)-.14*(j%6===1))*(.69+.31*Math.min(1,v*5));
+            solid.quad(pointAt(j,u),pointAt(j+1,u),pointAt(j+1,w),pointAt(j,w),color,shade);
+          }
         }
         if (!i) continue;
         solid.quad(edge(prev,side,j),edge(prev,side,j+1),edge(f,side,j+1),edge(f,side,j),
@@ -325,7 +355,7 @@ export function buildCourse(course,rock,stoneMaterial,armorTexture=null) {
     p.group=new THREE.Group();
     p.group.position.set(p.dx,p.dy,0);
     root.add(p.group);
-    if (p.open) canyon(p,body,lights,rock,course.wave>=22);
+    if (p.open) canyon(p,body,lights,rock);
     else if (p.metal) conduit(p,body,lights);
     else vault(p,body,lights,rock);
     if (p.metal) machineGallery(course,p,body,lights);

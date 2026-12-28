@@ -1,3 +1,4 @@
+import { pursuitDepth } from '../game/drive.mjs';
 import { releaseInterceptor, attackOffset } from '../world/intercepts.mjs';
 import { enemyReloadRate, leadTime } from '../game/balance.mjs';
 import { clearRailWindow } from '../world/hazardPath.mjs';
@@ -1215,8 +1216,9 @@ export class Enemies {
           const prevX = p.x;
           p.x = damp(p.x, e.wp.x, acc, dt);
           p.y = damp(p.y, e.wp.y, acc, dt);
-          p.z = damp(p.z, e.wp.z, acc * 1.15, dt);
-          e.mesh.lookAt(_v1.copy(e.wp));
+          const depth = pursuitDepth(e.wp.z, player);
+          p.z = damp(p.z, depth, acc * 1.15, dt);
+          e.mesh.lookAt(_v1.set(e.wp.x, e.wp.y, depth));
           e.mesh.rotation.z += clamp((prevX - p.x) * 2.2, -0.95, 0.95);
           e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && e.aiState === 'dive' && p.z > -240 && p.z < -30) {
@@ -1249,7 +1251,9 @@ export class Enemies {
           const moveSpd = tooClose ? 3.2 : locking ? 0.45 : 2.3;
           p.x = damp(p.x, e.wp.x, moveSpd, dt);
           p.y = damp(p.y, e.wp.y, moveSpd, dt);
-          p.z = damp(p.z, e.wp.z, tooClose ? 3.2 : 1.6, dt);
+          // Stay outside the retreat trigger so boost cannot force a
+          // new random lock point on every frame.
+          p.z = damp(p.z, pursuitDepth(e.wp.z, player, PLAYER_Z - 67), tooClose ? 3.2 : 1.6, dt);
           if (e.mesh.userData.ring) e.mesh.userData.ring.rotation.z += dt * (locking ? 6.8 : 1.9);
           e.mesh.lookAt(this._targetPosition(e, player, _v1));
           e.fireCd -= reloadDt;
@@ -1376,7 +1380,7 @@ export class Enemies {
             const pitch = clamp(Math.atan2(_v1.y, Math.hypot(_v1.x, _v1.z)) * 0.42, -0.26, 0.28);
             head.rotation.x = damp(head.rotation.x, pitch, 2.8, dt);
           }
-          if (radar) radar.rotation.z += dt * (1.35 + (e.fireCd < 0.48 ? 3.8 : 0));
+          if (radar) radar.rotation.y += dt * (1.35 + (e.fireCd < 0.48 ? 3.8 : 0));
           if (sensorMat?.emissive) sensorMat.emissiveIntensity = e.fireCd < 0.48 ? 2.35 : 1.25 + Math.sin(e.age * 3.2) * 0.16;
           e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -290 && p.z < -30) {
@@ -1462,7 +1466,7 @@ export class Enemies {
           const prevX = p.x, prevY = p.y;
           p.x = damp(p.x, e.wp.x, 2.85, dt);
           p.y = damp(p.y, e.wp.y, 2.65, dt);
-          p.z = damp(p.z, e.wp.z, 2.1, dt);
+          p.z = damp(p.z, pursuitDepth(e.wp.z, player), 2.1, dt);
           e.mesh.rotation.y += dt * 3.2;
           e.mesh.rotation.z = clamp((prevX - p.x) * 1.8, -0.45, 0.45);
           e.mesh.rotation.x = clamp((p.y - prevY) * 1.1, -0.32, 0.32);

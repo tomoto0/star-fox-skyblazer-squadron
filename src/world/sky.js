@@ -1,12 +1,9 @@
-import { cumulus, gasGiant } from './skyMeshes.mjs';
+import { cumulus, gasGiant, skyNoise } from './skyMeshes.mjs';
 import * as THREE from 'three';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
-import { rand, TAU } from '../core/util.js';
 
 /**
- * Painterly Star Fox sky dome with blazing sun disc + atmospheric glow,
- * distant ringed Lylat-style planet silhouette, subtle mountain horizon band,
- * and luminous rim-lit cel-shaded cumulus clouds.
+ * Scattering, cirrus, cumulus, orbital planets and the eclipse sky.
  */
 // Changing altitude, weather fronts and orbital angle over a sortie.
 // Zenith, horizon, mist tint, planet azimuth, mountain relief, aurora.
@@ -73,46 +70,46 @@ export class Sky {
         uniform float uSunSize, uAurora, uDrift, uOrbit;
         uniform vec3 uSunDir;
         varying vec3 vDir;
-        float hash21(vec2 p){
-          vec3 s=fract(p.xyx*vec3(.1031,.103,.0973));
-          s+=dot(s,s.yzx+33.33);
-          return fract((s.x+s.y)*s.z);
-        }
-        float noise2(vec2 p) {
-          vec2 id=floor(p),f=fract(p);f=f*f*(3.-2.*f);
-          return mix(mix(hash21(id),hash21(id+vec2(1,0)),f.x),
-                     mix(hash21(id+vec2(0,1)),hash21(id+1.),f.x),f.y);
-        }
-        float cloudField(vec2 p) {
-          float v=0.,w=.55;
-          for(int k=0;k<4;k++) {
-            v+=noise2(p)*w;
-            p=mat2(1.24,1.72,-1.72,1.24)*p;w*=.5;
-          }
-          return v;
+        ${skyNoise}
+        // Point spread in angular coordinates. Each magnitude class has
+        // different density, colour temperatures and subpixel falloff.
+        vec3 starlight(vec2 p,float density,float threshold) {
+          vec2 cell=p*density;
+          vec2 id=floor(cell);
+          float mag=hash21(id);
+          vec2 uv=fract(cell)-.22-.56*vec2(hash21(id+32.),hash21(id-8.));
+          float r2=dot(uv,uv);
+          float bright=clamp((mag-threshold)/(1.-threshold),0.,1.);
+          float width=max(.051,density*.00112);
+          float core=exp(-r2/(width*width));
+          float bloom=exp(-r2/.021);
+          vec3 temp=mix(vec3(.49,.72,1.),vec3(1.,.96,.84),hash21(id+8.6));
+          return temp*bright*(core*(.58+bright)+.15*bloom);
         }
         vec3 orbitalSky(vec3 d) {
           vec2 p=vec2(atan(d.x,-d.z),asin(clamp(d.y,-1.,1.)));
-          vec2 q=vec2(p.x,p.y-.35*p.x);
-          float chaff=cloudField(q*vec2(5.,12.)+.012*uDrift);
-          float haze=exp(-5.*abs(q.y-.24+.53*(chaff-.5)));
-          vec3 gas=mix(vec3(.013,.07,.24),vec3(.53,.08,.35),chaff);
-          vec3 col=vec3(.006,.012,.06)+haze*gas*(.13+1.33*chaff*chaff);
-          for(int i=0;i<2;i++){
-            vec2 cell=p*(i==0?153.:54.);
-            float n=hash21(floor(cell));
-            float r=length(fract(cell)-.5);
-            col+=step(i==0?.95:.94,n)*vec3(.71,.85,1.)*exp(-r*(i==0?9.:14.))*(.83+.17*sin(n*4100.+uDrift*2.));
-          }
+          vec2 q=vec2(p.x,p.y-.34*p.x-.22);
+          float cloud=cloudField(q*vec2(4.,9.)+.002*uDrift);
+          vec2 dustPos=q*vec2(7.,14.)+1.7*cloud;
+          float dust=cloudField(dustPos*1.8+cloudField(dustPos));
+          float haze=exp(-6.2*abs(q.y+.39*(cloud-.52)));
+          float filaments=smoothstep(.25,.76,dust*cloud*1.73);
+          vec3 nebula=mix(vec3(.07,.17,.52),vec3(.56,.135,.32),smoothstep(.37,.74,cloud));
+          vec3 col=vec3(.003,.007,.029)+haze*nebula*(.1+filaments*.44);
+          col+=mix(vec3(.15,.31,.63),vec3(.74,.52,.42),cloud)*pow(haze,3.)*dust*dust*.64;
+          col*=1.-.66*haze*smoothstep(.54,.82,dust);
+          col+=starlight(p,47.,.917)+starlight(p,141.,.960)*(.57+.69*haze);
           bool eclipse=uOrbit>1.5;
           vec2 center=eclipse?vec2(.14,.21):vec2(-.17,-.53);
           float radius=eclipse?.138:.671;
           vec2 disk=(p-center)/radius;
-          float r=length(disk),a=atan(disk.y,disk.x);
+          float r=length(disk);
           if(eclipse){
-            float ray=noise2(vec2(a*26.+uDrift*.11,r*2.-uDrift));
+            vec2 arc=disk/max(r,.001);
+            float ray=cloudField(arc*37.+uDrift*.04+disk*1.1);
             float radial=abs(r-1.);
-            float spikes=pow(max(0.,sin(8.*a+.27)),8.)*.17+.04;
+            float spikes=.05+.26*pow(abs(arc.x),7.)*ray+.07*noise2(arc*8.);
+            col+=vec3(.28,.15,.23)*exp(-radial*2.4)*ray;
             vec3 rim=vec3(1.,.34,.087)*(1.1+1.55*ray);
             col+=rim*exp(-radial/(spikes+.14*ray));
             col+=vec3(1.,.82,.54)*exp(-radial*53.);
@@ -121,12 +118,26 @@ export class Sky {
           } else {
             float rim=abs(r-1.);
             if(r<1.){
-              vec2 uv=disk*vec2(12.,26.)+vec2(.018*uDrift,0.);
-              float n=cloudField(uv+3.*cloudField(uv*.46));
-              float land=smoothstep(.4,.64,n);
-              col=mix(vec3(.013,.073,.194),vec3(.09,.43,.57),land);
-              col+=vec3(.61,.85,.99)*smoothstep(.53,.75,cloudField(uv*2.+3.*n));
-              col*=.38+smoothstep(-.6,.53,disk.x);
+              // Map the ocean, the rotating cloud deck and the terminator
+              // over one sphere so surface features compress at the limb.
+              vec3 n=vec3(disk,sqrt(max(0.,1.-r*r)));
+              vec2 uv=vec2(atan(n.x,n.z),asin(n.y))*vec2(5.,6.);
+              uv.x+=.011*uDrift;
+              float landField=cloudField(uv+1.28*cloudField(uv*1.8));
+              float land=smoothstep(.51,.56,landField);
+              vec3 ground=mix(vec3(.009,.064,.18),vec3(.033,.21,.32),landField);
+              ground=mix(ground,mix(vec3(.14,.38,.29),vec3(.64,.56,.33),smoothstep(.54,.86,landField)),land);
+              float coast=1.-smoothstep(.0,.046,abs(landField-.505));
+              ground+=coast*vec3(.04,.22,.21);
+              float day=smoothstep(-.18,.64,dot(n,normalize(vec3(.82,-.31,.55))));
+              vec2 wind=uv*1.38+vec2(.019*uDrift,0.);
+              float cloudCover=cloudField(wind*.64);
+              float storm=cloudField(wind*3.+cloudCover*4.);
+              float vapour=smoothstep(.42,.74,storm*.61+cloudCover*.39);
+              vec3 air=mix(ground*(1.-.35*vapour),vec3(.78,.89,1.),vapour);
+              col=air*(.045+.92*day)+vec3(.026,.081,.22)*(1.-n.z);
+              col+=vec3(.12,.39,.77)*pow(1.-n.z,2.);
+              col+=vec3(1.,.54,.23)*coast*step(.97,hash21(floor(uv*46.)))*(1.-day)*.73;
             }
             col+=vec3(.17,.56,1.)*(.54*exp(-rim*31.)+1.2*exp(-rim*158.));
           }
@@ -134,12 +145,16 @@ export class Sky {
         }
         void main() {
           vec3 dir = normalize(vDir);
+          if (uOrbit>.5) {
+            gl_FragColor=vec4(orbitalSky(dir),1.);
+            return;
+          }
           float h = clamp(dir.y, -0.14, 1.0);
           vec3 col = mix(uHorizon, uMid, smoothstep(-0.02, 0.24, h));
           col = mix(col, uTop, smoothstep(0.18, 0.72, h));
 
           // Radiant atmospheric horizon scatter band
-          float horizonBand = exp(-pow((h - 0.02) * 9.0, 2.0));
+          float horizonBand = exp(-81.0*(h-.02)*(h-.02));
           col = mix(col, uSunGlow, horizonBand * 0.22);
 
           float d = distance(dir, uSunDir);
@@ -168,13 +183,21 @@ export class Sky {
             float t=h-.15-.06*sin(fold*6.+uDrift*.55);
             float curtain=smoothstep(-.01,.012,t)*exp(-max(0.,t)*12.);
             float strand=.70+.21*sin(fold*171.+4.*h)+.09*cos(fold*370.-uDrift);
-            vec2 stars=vec2(a*126.,h*134.);
-            float star=step(.994,fract(sin(dot(floor(stars),vec2(31.61,7.18)))*7149.36));
-            col+=smoothstep(1.,1.3,uAurora)*(
-              vec3(.02,.72,.48)*curtain*strand+
-              vec3(.72,.9,1.)*star*(1.-smoothstep(.02,.20,length(fract(stars)-.5)))*smoothstep(.11,.33,h));
+            col+=smoothstep(1.,1.3,uAurora)*vec3(.02,.72,.48)*curtain*strand;
           }
-          if(uOrbit>.5)col=orbitalSky(dir);
+          if(h>.015) {
+            // Wind stretches the upper cirrus over the lower cloud banks.
+            vec2 p=vec2(atan(dir.x,-dir.z),h);
+            float dark=1.-smoothstep(.035,.31,dot(uTop,vec3(.21,.72,.07)));
+            col+=starlight(p,93.,.964)*dark*smoothstep(.05,.32,h)*.81;
+            vec2 wind=dir.xz/(h+.11)*vec2(1.78,4.8)+vec2(.041*uDrift,0.);
+            float w=cloudField(wind*.51);
+            float lace=cloudField(wind+vec2(w,w*.6)*2.45);
+            float cover=smoothstep(.39,.76,.65*lace+.35*w);
+            vec3 cirrus=mix(uMid*.41,uSunGlow*.77+vec3(.36),.42+.51*lace);
+            col=mix(col,cirrus,cover*(.6-.33*dark)*smoothstep(.015,.12,h));
+            col+=uSunGlow*exp(-d*5.4)*(.29+.5*cover);
+          }
           // Subtle painterly grain so smooth gradients never band
           col += (fract(sin(dot(dir.xy, vec2(12.9898,78.233))) * 43758.5453) - 0.5) * 0.009;
           gl_FragColor = vec4(col, 1.0);
@@ -238,27 +261,6 @@ export class Sky {
     this._moonAngle = .5;
     this.giant = gasGiant(this.uniforms);
     this.skyDecor.add(this.giant.root);
-
-    // High-altitude zenith starfield (subtly glints in daylight, shines vividly in Ember & Dune twilight!)
-    const starN = 240;
-    const starPos = new Float32Array(starN * 3);
-    for (let i = 0; i < starN; i++) {
-      const theta = rand(0, TAU);
-      const phi = rand(0.18, Math.PI * 0.48); // upper sky hemisphere
-      const r = 1480;
-      starPos[i * 3] = Math.cos(theta) * Math.cos(phi) * r;
-      starPos[i * 3 + 1] = Math.sin(phi) * r;
-      starPos[i * 3 + 2] = Math.sin(theta) * Math.cos(phi) * r;
-    }
-    const starGeo = new THREE.BufferGeometry();
-    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
-    this.starMat = new THREE.PointsMaterial({
-      color: 0xe8f4ff, size: 5.5, sizeAttenuation: true, transparent: true, opacity: 0.34,
-      depthWrite: false, fog: false, blending: THREE.AdditiveBlending,
-    });
-    this.stars = new THREE.Points(starGeo, this.starMat);
-    this.stars.renderOrder = -97;
-    this.skyDecor.add(this.stars);
 
     // Distant high-altitude starship armada convoy silhouetted across the far horizon sky!
     this.fleetGroup = new THREE.Group();
@@ -476,7 +478,7 @@ export class Sky {
     target.aurora=aurora;
     const root=this.giant.root;
     root.position.set(1340*Math.sin(azimuth),390+76*Math.cos(wave*1.7),-1340*Math.cos(azimuth));
-    root.lookAt(this.skyDecor.position);
+    root.lookAt(0,0,0);
     root.scale.setScalar(.84+.055*(wave%5));
     for (const [index,range] of this.mountainRanges.entries()) {
       range.mesh.scale.y=relief*(1-index*.04);
@@ -530,11 +532,6 @@ export class Sky {
       mu.uSnowLine.value = f ? f.snowLine + (t.snowLine - f.snowLine) * k : t.snowLine;
     }
     if (this.fleetMat) this.fleetMat.color.copy(hr).multiplyScalar(0.85);
-    if (this.starMat) {
-      // Stars gleam brighter under darker twilight skies (Ember/Dune) and subtly in daylight
-      const skyLum = u.uTop.value.r * 0.3 + u.uTop.value.g * 0.59 + u.uTop.value.b * 0.11;
-      this.starMat.opacity = Math.max(0.18, Math.min(0.68, 0.72 - skyLum * 1.1));
-    }
     this.weather.tint.copy(f ? mix(f.cloudTint, t.cloudTint) : t.cloudTint);
     this.weather.alpha.value = f ? f.cloudOp + (t.cloudOp - f.cloudOp) * k : t.cloudOp;
   }
@@ -550,6 +547,8 @@ export class Sky {
     this.giant.world.rotation.y += dt * .018;
     this.giant.orbit.children[0].position.set(-429 * Math.cos(this._moonAngle),
       429 * Math.sin(this._moonAngle), 14);
+    // At superior conjunction the planet occults the moon.
+    this.giant.orbit.children[0].visible=Math.sin(this._moonAngle)>0 || Math.abs(Math.cos(this._moonAngle))>.42;
     this._moonAngle += dt * .013;
     if (this.fleetGroup) {
       this.fleetGroup.position.x += dt * 3.8;

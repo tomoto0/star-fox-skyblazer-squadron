@@ -127,13 +127,13 @@ for (const [who,id,duration,text] of lines) {
   }
 }
 
-// The recording is device-independent. Bind its short control label when
-// the transmission starts, so switching to a gamepad preserves the lesson.
+// Choose the recording and button label together when the lesson starts.
 const controls = {
   move:   ['WASD / ARROWS', 'DRAG STICK', 'LEFT STICK'],
   fire:   ['HOLD SPACE', 'HOLD FIRE', 'HOLD A / RT'],
   aim:    ['MAGNETIC LASERS', 'MAGNETIC LASERS', 'MAGNETIC LASERS'],
   charge: ['HOLD C · RELEASE', 'HOLD LOCK · RELEASE', 'HOLD X / LT · RELEASE'],
+  double: ['← ←  /  → →', 'TAP ROLL', 'LB / RB · ROLL'],
   roll:   ['Q / E · ROLL', 'TAP ROLL', 'LB / RB · ROLL'],
   brake:  ['HOLD ⌥ OPTION', 'HOLD BRAKE', 'L3 / R3 · BRAKE'],
   boost:  ['HOLD ⌘ COMMAND', 'HOLD BOOST', 'HOLD Y'],
@@ -141,8 +141,14 @@ const controls = {
   bomb:   ['B · B AGAIN', 'BOMB · TAP AGAIN', 'B · B AGAIN'],
 };
 
+const device = input => input.gamepad?.connected ? 2 : input.touch?.enabled ? 1 : 0;
+
 export function lessonHint(action,input) {
-  return controls[action][input.gamepad?.connected ? 2 : input.touch?.enabled ? 1 : 0];
+  return controls[action][device(input)];
+}
+
+export function lessonCue(cue,input) {
+  return cue?.lesson==='double' ? rollCalls[device(input)] : cue;
 }
 
 export const lessons = [null, [], []];
@@ -161,12 +167,20 @@ for (const [wave,at,action,who,id,duration,text] of [
   [2, 30, 'bomb', 'NOVA', 'nova-coach-bomb', 3.495, "Launch a bomb! Hit the button again to blow it midair!"],
   [2, 41, 'bomb', 'KIT', 'kit-coach-bombers', 3.227, "Wait till they bunch up, then drop a bomb!"],
   [2, 48, 'move', 'VEGA', 'vega-coach-evade', 3.033, "Break sideways when you see the targeting lines!"],
+  [2, 54, 'double', 'VEGA', 'vega-coach-double', 4.56, "Use a barrel roll! Double-tap the left or right arrow to deflect their fire!"],
   [2, 61, 'fire', 'NOVA', 'nova-coach-vent', 3.772, "Watch for the boss to vent! Hit the glowing weak points!"],
 ]) {
   const cue={who,id,duration,text,lesson:action,at};
   lessons[wave].push(cue);
   radio.set(text,cue);
 }
+
+const rollLesson=lessons[2].find(cue=>cue.lesson==='double');
+const rollCalls=[rollLesson,
+  {...rollLesson,id:'vega-coach-touch',duration:3.46,text:"Use a barrel roll! Tap Roll to deflect their fire!"},
+  {...rollLesson,id:'vega-coach-pad',duration:4.1,text:"Use a barrel roll! Hit either bumper to deflect their fire!"},
+];
+for (const cue of rollCalls) radio.set(cue.text,cue);
 
 export const waveCalls = Array.from({length:27},()=>({}));
 export const reactions = {};
@@ -196,7 +210,10 @@ for (const [wave,calls] of [
 
 // Keep the clip, HUD subtitle and event as one record. Feedback is
 // triggered by play, not by a timer in the mission script.
-export const feedback = {};
+export const feedback = {
+  swarm:{who:'KIT',id:'kit-live-swarm',event:'swarm',duration:1.71,text:'Too many enemies!'},
+};
+radio.set(feedback.swarm.text,feedback.swarm);
 const polar = [
   ['drift', 'VEGA', 2.592, "Quit flying straight! Break left or right!"],
   ['3-armor', 'VEGA', 3.282, "Stop pounding the hull! Shoot the wing pods!"],

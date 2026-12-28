@@ -1,3 +1,4 @@
+import { radarDish, controlBlock, shieldBattery } from './relay.mjs';
 import { makeCourse, sectionType, courseContact, advanceCourse, animateCourse, markScrape, flightLine } from './course.mjs';
 import { buildFrontier, frontierFloor, vistaMaterial, distantLandmarks } from './frontier.mjs';
 import { polarFloor, iceBank } from './polar.mjs';
@@ -56,7 +57,6 @@ const _tc1 = new THREE.Color();
 const _tc2 = new THREE.Color();
 const _tc3 = new THREE.Color();
 const _tcOut = new THREE.Color();
-const _sparkTint = new THREE.Color(0xffedbe);
 const markShared = (m) => { if (m) { m.userData = m.userData || {}; m.userData.shared = true; } return m; };
 
 /* ---------------- seamless procedural geological textures + Sobel normal maps ---------------- */
@@ -307,15 +307,57 @@ const rockMat = CLIFF_MATS.sea;
 // Shared waterline layers for sea stacks & Cascade Gorge river rocks (STAR_FOX_1 & STAR_FOX_4)
 const seaWetMat = markShared(toonMat(0x163c58, { emissive: 0x20688c, emissiveIntensity: 0.26, flat: true }));
 const seaSaltMat = markShared(toonMat(0xb6e8f2, { emissive: 0xdffbff, emissiveIntensity: 0.34, flat: true }));
-const seaFoamMat = markShared(new THREE.MeshBasicMaterial({
-  color: 0xe6fbff, transparent: true, opacity: 0.62, side: THREE.DoubleSide,
-  depthWrite: false, fog: true,
-}));
 const gorgeWetMat = markShared(toonMat(0x3a3228, { emissive: 0x16384c, emissiveIntensity: 0.22, flat: true }));
-const gorgeFoamMat = markShared(new THREE.MeshBasicMaterial({
-  color: 0xf0fcff, transparent: true, opacity: 0.78, side: THREE.DoubleSide,
-  depthWrite: false, fog: true,
+const surfTime={value:0};
+const foamMat=markShared(new THREE.ShaderMaterial({
+  transparent:true, side:THREE.DoubleSide, depthWrite:false,
+  uniforms:{time:surfTime},
+  vertexShader:`
+    varying vec2 shore;
+    varying float distanceToEye;
+    uniform float time;
+    void main(){
+      shore=uv;
+      vec4 world=modelMatrix*vec4(position,1.);
+      // Swash follows the coast even on a reef scaled into the sea floor.
+      world.y=.58+.29*sin(time*1.93+position.x*.53+position.y*.25);
+      vec4 mv=viewMatrix*world;
+      distanceToEye=-mv.z;
+      gl_Position=projectionMatrix*mv;
+    }`,
+  fragmentShader:`
+    varying vec2 shore;
+    varying float distanceToEye;
+    uniform float time;
+    void main(){
+      float a=shore.x*6.2831853;
+      float u=shore.y;
+      float swirl=sin(9.*a+time*.68)+.48*cos(26.*a+time*1.14);
+      float wash=sin(18.*u+swirl*2.-time*2.45);
+      float spume=.5+.5*sin(a*63.+wash*2.8+swirl*7.+sin(46.*u+a*32.));
+      float fade=smoothstep(0.,.35,u)*(1.-smoothstep(.46,.99,u));
+      float foam=clamp(.19+.33*wash+.43*spume+.22*swirl,0.,1.);
+      vec3 c=mix(vec3(.043,.53,.52),vec3(.88,1.,1.),foam);
+      gl_FragColor=vec4(c,fade*(.16+.63*foam)*(1.-smoothstep(190.,720.,distanceToEye)));
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
 }));
+
+function shoreFoam(inner,outer) {
+  const g=new THREE.RingGeometry(inner,outer,48,2);
+  const {position,uv}=g.attributes;
+  for(let i=0;i<position.count;i++) {
+    const u=(i%49)/48, t=Math.floor(i/49)*.5, a=u*TAU;
+    const r=1+.081*Math.cos(a*5+inner)+.06*Math.sin(a*9+outer)+.036*Math.sin(17*a+t);
+    uv.setXY(i,u,t);
+    position.setXY(i,position.getX(i)*r,position.getY(i)*r);
+  }
+  const m=new THREE.Mesh(g,foamMat);
+  m.userData.noCollide=true;
+  m.rotation.x=-Math.PI/2;
+  return m;
+}
 
 // Monumental gate and tunnel geometry must remain legible while browser texture
 // decoding is in flight. This map-free material retains the same per-vertex zone
@@ -356,6 +398,8 @@ function makeWaterMaterial(opts) {
         uScroll: { value: 0 },
         uSunDir: { value: new THREE.Vector3(0.14, 0.28, -1).normalize() },
         uMode: { value: opts.mode ?? 0 },
+        uHorizon:{value:new THREE.Color(0xe4f5ff)},
+        uSky:{value:new THREE.Color(0x508bc7)},
         uDeep: { value: new THREE.Color(opts.deep) },
         uShallow: { value: new THREE.Color(opts.shallow) },
         uFoamColor: { value: new THREE.Color(opts.foam) },
@@ -376,11 +420,23 @@ function makeWaterMaterial(opts) {
       varying vec3 vWorldPos;
       varying vec3 vWorldNormal;
       #include <fog_pars_vertex>
+      uniform float uMode,uTime,uScroll;
       void main() {
         vec4 world = modelMatrix * vec4(position, 1.0);
+        vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        if (uMode<1.5) {
+          vec2 p=world.xz-vec2(0.,uScroll);
+          float sea=uMode<.5?1.:.47;
+          float a=dot(p,vec2(.031,.067))-uTime*1.19;
+          float b=dot(p,vec2(-.056,.028))+uTime*.97;
+          float c=dot(p,vec2(.078,.103))-uTime*1.61;
+          float fade=1.-smoothstep(160.,510.,-world.z);
+          world.y+=sea*fade*(.59*sin(a)+.32*sin(b)+.18*sin(c));
+          vec2 grad=sea*fade*(vec2(.0183,.0395)*cos(a)+vec2(-.0179,.009)*cos(b)+vec2(.014,.0185)*cos(c));
+          vWorldNormal=normalize(vec3(-grad.x,1.,-grad.y));
+        }
         vec4 mvPosition = viewMatrix * world;
         vWorldPos = world.xyz;
-        vWorldNormal = normalize(mat3(modelMatrix) * normal);
         #include <fog_vertex>
         gl_Position = projectionMatrix * mvPosition;
       }
@@ -390,6 +446,7 @@ function makeWaterMaterial(opts) {
       uniform float uScroll;
       uniform vec3 uSunDir;
       uniform float uMode;
+      uniform vec3 uSky, uHorizon;
       uniform vec3 uDeep;
       uniform vec3 uShallow;
       uniform vec3 uFoamColor;
@@ -508,7 +565,7 @@ function makeWaterMaterial(opts) {
         // View-dependent Fresnel sky reflection + dynamic sun-disc wave sparkle aligned to uSunDir
         vec3 V = normalize(cameraPosition - vWorldPos);
         float facing = 1.0 - max(dot(N, V), 0.0);
-        float fresnel = pow(max(facing, 0.0001), 2.5) * uFresnel;
+        float fresnel = .023+.977*pow(facing,5.);
         vec3 L = normalize(uSunDir);
         vec3 R = reflect(-V, N);
         float specBroad = pow(max(dot(R, L), 0.0), 20.0);
@@ -523,7 +580,20 @@ function makeWaterMaterial(opts) {
         }
         col = mix(col, uFoamColor, clamp(foam * 0.64,0.,1.));
         float glint = specBroad * (.052 + crest * .12) + specSparkle * (.09 + .80 * detail * flecks);
-        col += uSpecular * (fresnel * .12 + glint);
+        if(uMode<1.5 || uMode>2.5) {
+          // The reflected horizon and sun track the actual sky transition.
+          // Vary the roughness along the wind for broken specular streaks.
+          vec3 sky=mix(uHorizon,uSky,smoothstep(.0,.56,abs(R.y)));
+          float gust=smoothstep(.26,.81,swell*.62+chop*.38);
+          float shimmer=pow(max(dot(R,L),0.),mix(340.,105.,gust));
+          float broken=smoothstep(.28,.76,.55*flecks+.45*chop);
+          float sheet=smoothstep(.52,.79,.46*flecks+.35*chop+.19*swell);
+          float cap=sheet*smoothstep(.48,.83,hNorm)*detail;
+          float glimmer=shimmer*mix(.13,1.9,broken)*(.4+.6*detail);
+          vec3 scatter=uShallow*(.18+gust*.24)*smoothstep(.1,.86,hNorm);
+          col=mix(col*(.61+.19*gust)+scatter,sky,.09+uFresnel*fresnel*.91);
+          col+=uSpecular*(.67*glint+glimmer)+uFoamColor*cap*.62;
+        } else col+=uSpecular*(fresnel*uFresnel*.12+glint);
         if (uMode < 1.5) {
           col += uFoamColor * uGlow * (0.12 + crest * 0.28);
         }
@@ -639,8 +709,8 @@ function vertexColoredRock(radius, height, baseColor, topColor, sides = 7) {
   // buttresses. This replaces the earlier sparse cylinder silhouette while staying
   // far below the cost of a scanned cliff for the many recycled world chunks.
   const minor = radius < 10 && height < 18;
-  const radial = minor ? 8 : clamp(sides + (height > 54 ? 12 : 4), 10, 24);
-  const vertical = minor ? 3 : clamp(Math.round(height / 8), 4, 20);
+  const radial = minor ? 9 : clamp(sides + (height > 54 ? 16 : 7), 12, 28);
+  const vertical = minor ? 4 : clamp(Math.round(height / 5), 6, 26);
   const geo = new THREE.CylinderGeometry(radius * rand(0.46, 0.72), radius, height, radial, vertical, false);
   const pos = geo.attributes.position;
   _tc1.set(baseColor); _tc2.set(topColor);
@@ -662,7 +732,11 @@ function vertexColoredRock(radius, height, baseColor, topColor, sides = 7) {
     const erosion = 1 + fluting + broad + chip + strataWave * 0.045 + shelf;
     pos.setX(i, x0 * erosion);
     pos.setZ(i, z0 * erosion * (0.90 + noise(Math.sin(theta) * .8 + phase, yn) * 0.08));
-    pos.setY(i, y + noise2(Math.cos(theta) * 1.2 + phase, yn * 4.6) * height * 0.045);
+    // A chipped, sloping crest replaces the flat cylinder cap. All cap and
+    // side vertices use the same field so the rim stays watertight.
+    const ridge=(.68*Math.sin(theta*2+phase)+.32*Math.sin(theta*5-phase))*Math.hypot(x0,z0);
+    const relief=clamp(ridge*.13,-height*.12,height*.12)*yn**3;
+    pos.setY(i, y+relief+noise2(Math.cos(theta)*1.2+phase,yn*4.6)*height*.045);
     const strata = 0.5 + 0.5 * Math.sin(yn * Math.PI * bedding + noise(Math.sin(theta) + phase, yn * 2) * 2.8);
     // Geological multi-band vertex shading: wet/grounded base AO, recessed rock crevices,
     // alternating sedimentary strata contrast, overhang shelf highlights & sunlit summit crown!
@@ -867,17 +941,10 @@ function seaStack(radius, height, base, top) {
   wetShelf.position.y = Math.max(0.55, height * 0.12); wetShelf.scale.z = 1.12; g.add(wetShelf);
   const saltLine = new THREE.Mesh(new THREE.TorusGeometry(radius * 1.06, Math.max(0.22, radius * 0.03), 5, 14), seaSaltMat);
   saltLine.rotation.x = Math.PI / 2; saltLine.position.y = Math.max(0.92, height * 0.155); saltLine.scale.z = 1.08; g.add(saltLine);
-  // Dual concentric shoreline surf collars where ocean swells break against the sea stack
-  const surfRing = new THREE.Mesh(new THREE.RingGeometry(radius * 1.24, radius * 1.66, 18), seaFoamMat);
-  surfRing.rotation.x = -Math.PI / 2;
-  surfRing.position.y = 1.95;
-  surfRing.scale.set(1.0, 1.16, 1);
+  const surfRing=shoreFoam(radius*.98,radius*1.86);
+  surfRing.scale.set(1,1.16,1);
   g.add(surfRing);
-  const outerSwell = new THREE.Mesh(new THREE.RingGeometry(radius * 1.76, radius * 2.02, 18), seaFoamMat);
-  outerSwell.rotation.x = -Math.PI / 2;
-  outerSwell.position.y = 1.65;
-  outerSwell.scale.set(1.06, 1.18, 1);
-  g.add(outerSwell);
+  g.userData.breakers=true;
 
   for (let i = 0; i < cluster; i++) {
     const a = (i / cluster) * TAU + rand(-0.45, 0.45);
@@ -1258,7 +1325,6 @@ export class Terrain {
     this._ambientAccumulator = 0;
     this._ambientInterval = 1 / 30;
     this._drawDistance = 1500;
-    this._waterCpuEnabled = true;
     this.stage = 1;
     this.stageVariant = 0;
     this._probe = {};
@@ -1267,7 +1333,6 @@ export class Terrain {
     this._nextVirtual = 0;
 
     this._buildWater();
-    this._buildSunGlint();
     this._buildUnderlay();
     this._buildImpactMarks();
 
@@ -1284,90 +1349,32 @@ export class Terrain {
 
   /* ---------- global water plane (sea + gorge) ---------- */
   _buildWater() {
-    // The water is viewed at speed and through fog; a 56×32 mesh preserves its
-    // silhouette while reducing animated vertices by about 37%.
-    const geo = new THREE.PlaneGeometry(4200, 2600, 56, 32);
-    geo.rotateX(-Math.PI / 2);
-    this._waterFrame = 0;
-    this._waterNormalFrame = 0;
-    const colors = new Float32Array(geo.attributes.position.count * 3);
-    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    // Concentrate vertices by the flight path. The GPU displaces the grid
+    // continuously in rail coordinates, including on the low power preset.
+    this.waterGrids=[false,true].map(fine=>{
+      const g=new THREE.PlaneGeometry(2,2,fine?160:80,fine?126:62);
+      const pos=g.attributes.position;
+      for (let i=0;i<pos.count;i++) {
+        const x=pos.getX(i), t=.5+.5*pos.getY(i);
+        pos.setXYZ(i,x*(224+1876*x*x),0,1010-2310*(.058*t+.942*t**2.84));
+      }
+      g.computeVertexNormals();
+      return g;
+    });
     this.waterMat = WATER_MATS.sea;
-    this.water = new THREE.Mesh(geo, this.waterMat);
+    this.water = new THREE.Mesh(this.waterGrids[1], this.waterMat);
     this.water.position.set(0, 0, -900);
     this.scene.add(this.water);
-    this._waterDeep = new THREE.Color(0x123055);
-    this._waterShallow = new THREE.Color(0x1d4a7e);
   }
 
-  /** soft sun-glitter mask: a narrow bright wedge at the horizon that widens and
-   *  breaks into flecks toward the viewer, with fully feathered edges — without
-   *  this falloff the glint plane reads as a hard beige road on the water */
-  _glintTexture() {
-    const W = 64, H = 256;
-    const c = document.createElement('canvas');
-    c.width = W; c.height = H;
-    const ctx = c.getContext('2d');
-    const img = ctx.createImageData(W, H);
-    for (let y = 0; y < H; y++) {
-      const t = 1 - y / (H - 1);                       // 1 = far (sun), 0 = near
-      const along = Math.pow(t, 2.0) * (1 - Math.pow(1 - t, 12));  // fade out both ends
-      const spread = 0.16 + (1 - t) * 0.8;             // tight at the sun, wide up close
-      for (let x = 0; x < W; x++) {
-        const u = (x / (W - 1)) * 2 - 1;
-        const across = Math.exp(-(u * u) / (2 * spread * spread));
-        // glitter breaks into flecks the closer it gets to the viewer
-        const n = 0.5 + 0.5 * Math.sin(y * 1.9 + Math.sin(x * 2.7) * 3.3);
-        const speck = 1 - (1 - n) * (1 - t) * 0.85;
-        const a = along * across * speck;
-        const i = (y * W + x) * 4;
-        img.data[i] = 255; img.data[i + 1] = 228; img.data[i + 2] = 184;
-        img.data[i + 3] = Math.max(0, Math.min(255, a * 255));
-      }
+  reflectSky(sky) {
+    for (const mat of FLUID_MATS) {
+      mat.uniforms.uSky=sky.uMid;
+      mat.uniforms.uHorizon=sky.uHorizon;
+      mat.uniforms.uSunDir=sky.uSunDir;
     }
-    ctx.putImageData(img, 0, 0);
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    return tex;
   }
 
-  _buildSunGlint() {
-    const geo = new THREE.PlaneGeometry(170, 1700);
-    geo.rotateX(-Math.PI / 2);
-    const mat = new THREE.MeshBasicMaterial({
-      map: this._glintTexture(), color: 0xffa040, transparent: true, opacity: 0.0,
-      blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
-    });
-    this.glint = new THREE.Mesh(geo, mat);
-    this.glint.position.set(30, 0.4, -1000);
-    this.scene.add(this.glint);
-
-    // twinkling sun-sparkles on the water surface
-    const N = 90;
-    const pos = new Float32Array(N * 3);
-    this._sparklePhase = new Float32Array(N);
-    for (let i = 0; i < N; i++) {
-      pos[i * 3] = 30 + (Math.random() - 0.5) * 120;
-      pos[i * 3 + 1] = 0.6;
-      pos[i * 3 + 2] = -200 - Math.random() * 1500;
-      this._sparklePhase[i] = Math.random() * Math.PI * 2;
-    }
-    const sg = new THREE.BufferGeometry();
-    sg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const alpha = new Float32Array(N); sg.setAttribute('aA', new THREE.BufferAttribute(alpha, 1));
-    this._sparkleMat = new THREE.ShaderMaterial({
-      uniforms: { uTex: { value: dotTexture() }, uColor: { value: new THREE.Color(0xfff0c0) } },
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
-      vertexShader: `attribute float aA; varying float vA; void main(){ vA=aA; vec4 mv=modelViewMatrix*vec4(position,1.0); gl_PointSize=90.0/-mv.z*aA; gl_Position=projectionMatrix*mv; }`,
-      fragmentShader: `uniform sampler2D uTex; uniform vec3 uColor; varying float vA; void main(){ gl_FragColor=vec4(uColor,1.0)*texture2D(uTex,gl_PointCoord)*vA; }`,
-    });
-    this.sparkles = new THREE.Points(sg, this._sparkleMat);
-    this.sparkles.frustumCulled = false;
-    this.sparkles.visible = false;
-    this.scene.add(this.sparkles);
-  }
-
-  /** flat backstop plane so chunk gaps never show sky below the horizon */
   _buildUnderlay() {
     const geo = new THREE.PlaneGeometry(4400, 3000);
     geo.rotateX(-Math.PI / 2);
@@ -1426,71 +1433,19 @@ export class Terrain {
       base, kind: id, op: p.opacity, emberPulse: id === 'ember', pulseOff: rand(TAU),
     };
 
-    if (id === 'sea') {
-      this.sparkles.visible = true;
-    }
     return mark;
   }
 
   _updateWater(dt, scrollSpeed = 46) {
     if (!this.zone) return;
     this.waterScroll += scrollSpeed * dt;
+    surfTime.value=this.time;
     // All liquid surfaces share a compact, time- and flight-scroll-driven shader.
     for (const mat of FLUID_MATS) {
       mat.uniforms.uTime.value = this.time;
       mat.uniforms.uScroll.value = this.waterScroll;
     }
-    const vis = !!this.zone.water;
-    this.water.visible = vis;
-    this.glint.visible = vis && this.zone.id === 'sea';
-    if (!vis) return;
-    // Animated water is a background surface. In lightweight modes we skip the
-    // 1,881-vertex CPU wave loop and let the GPU shader animate ripples at zero CPU cost.
-    if (this._waterCpuEnabled) {
-      this._waterFrame = (this._waterFrame + 1) % 3;
-      if (this._waterFrame === 0) {
-        const posAttr = this.water.geometry.attributes.position;
-        const colAttr = this.water.geometry.attributes.color;
-        const pos = posAttr.array, col = colAttr.array;
-        const t = this.time;
-        const cd = this._waterDeep, cs = this._waterShallow;
-        const dr = cs.r - cd.r, dg = cs.g - cd.g, db = cs.b - cd.b;
-        const zOffset = this.water.position.z;
-        const wScroll = this.waterScroll;
-        for (let i = 0, j = 0; i < pos.length; i += 3, j += 3) {
-          const x = pos[i], z = pos[i + 2] - zOffset - wScroll;
-          const h = Math.sin(x * 0.045 + t * 1.4) * 0.7 + Math.sin(z * 0.05 - t * 0.9 + x * 0.02) * 0.8
-            + Math.sin((x + z) * 0.021 - t * 0.6) * 0.5;
-          pos[i + 1] = h;
-          const k = clamp(h * 0.38 + 0.5, 0, 1);
-          col[j] = cd.r + dr * k; col[j + 1] = cd.g + dg * k; col[j + 2] = cd.b + db * k;
-        }
-        posAttr.needsUpdate = true;
-        colAttr.needsUpdate = true;
-        this._waterNormalFrame = (this._waterNormalFrame + 1) % 6;
-        if (this._waterNormalFrame === 0) this.water.geometry.computeVertexNormals();
-      }
-    }
-    // Luminous golden sunset reflection path on Azure Sea water (STAR_FOX_4.jpeg)
-    this.glint.material.opacity = this.zone.id === 'sea' ? 0.28 + Math.sin(this.time * 2.2) * 0.04 : 0;
-
-    // twinkle + scroll the sparkles, only in the sea zone
-    const showSpark = this.zone.id === 'sea';
-    this.sparkles.visible = showSpark;
-    if (showSpark) {
-      const sp = this.sparkles.geometry.attributes.position.array;
-      const sa = this.sparkles.geometry.attributes.aA.array;
-      const N = sa.length;
-      for (let i = 0; i < N; i++) {
-        sp[i * 3 + 2] += 46 * dt;                 // drift toward camera like the water
-        if (sp[i * 3 + 2] > 40) { sp[i * 3 + 2] -= 1600; sp[i * 3] = 30 + (Math.random() - 0.5) * 120; }
-        const tw = Math.sin(this.time * 7 + this._sparklePhase[i]);
-        sa[i] = Math.max(0, tw) ** 3;             // sharp twinkle
-      }
-      this.sparkles.geometry.attributes.position.needsUpdate = true;
-      this.sparkles.geometry.attributes.aA.needsUpdate = true;
-      this._sparkleMat.uniforms.uColor.value.copy(this._waterShallow).lerp(_sparkTint, 0.48);
-    }
+    this.water.visible = !!this.zone.water;
   }
 
   /* ---------- zone switching ---------- */
@@ -1498,22 +1453,11 @@ export class Terrain {
     const prev = this.zone;
     this.zone = zone;
     if (zone.water) {
-      this._waterDeep.set(zone.water.deep);
-      this._waterShallow.set(zone.water.shallow);
       this.waterMat = WATER_MATS[zone.id] ?? WATER_MATS.sea;
       this.water.material = this.waterMat;
-      // Match the shader surface to the authored zone palette as well as the
-      // low-frequency vertex-water colours, so shallow water reads turquoise
-      // instead of a generic pale overlay.
       this.waterMat.uniforms.uDeep.value.set(zone.water.deep);
       this.waterMat.uniforms.uShallow.value.set(zone.water.shallow);
-      if (zone.water.glint) this.glint.material.color.set(zone.water.glint);
-    }
-    if (zone.sun?.pos) {
-      const sp = zone.sun.pos;
-      const sx = sp[0], sy = Math.max(0.14, sp[1]), sz = sp[2];
-      const inv = 1 / Math.hypot(sx, sy, sz);
-      for (const mat of FLUID_MATS) mat.uniforms.uSunDir.value.set(sx * inv, sy * inv, sz * inv);
+      if (zone.water.glint) this.waterMat.uniforms.uSpecular.value.set(zone.water.glint);
     }
     this.floorMaterial = FLOOR_MATS[zone.id] ?? null;
     this.underlay.visible = !zone.water && !zone.frontier;
@@ -1773,9 +1717,8 @@ export class Terrain {
     this._ambientInterval = 1 / clamp(hz, 10, 60);
   }
 
-  /** Toggle CPU vertex-wave mutation (FAST/LITE modes rely purely on the GPU water shader). */
-  setWaterCpuEnabled(enabled) {
-    this._waterCpuEnabled = !!enabled;
+  setWaterDetail(fine) {
+    this.water.geometry=this.waterGrids[fine?1:0];
   }
 
   // The pads include the extent of the scenery or the ring chain in Z.
@@ -1837,7 +1780,11 @@ export class Terrain {
     for (const o of chunk.children) {
       if (o.userData.noCollide || o.userData.collide) continue;
       if (Math.abs(o.position.x) > COLLIDE_REACH) continue; // far background only
-      _box.setFromObject(o);
+      if (o.userData.breakers) {
+        // Foamy shallows are safe to skim. Only solid rock sets the radius.
+        _box.makeEmpty();
+        for (const child of o.children) if (!child.userData.noCollide) _box.expandByObject(child);
+      } else _box.setFromObject(o);
       if (_box.isEmpty()) continue;
       _box.getCenter(_bc); _box.getSize(_bs);
       o.userData.collide = {
@@ -2173,8 +2120,11 @@ export class Terrain {
         rib.position.set(Math.cos(a) * 4.5, 47, Math.sin(a) * 4.5); rib.rotation.y = -a; g.add(rib);
       }
       for (let i = 0; i < 3; i++) {
-        const dish = new THREE.Mesh(new THREE.ConeGeometry(9.5 - i, 3.0, 12, 1, true), metal(0x547d95, 0x6bdcff, 0.40));
-        dish.position.set(side * (4.5 + i * 3), 40 + i * 9.5, 0); dish.rotation.z = side * 0.78; g.add(dish);
+        const dish = radarDish();
+        dish.position.set(side*5.4, 40+i*11.4, 1.4);
+        dish.rotation.set(-.41,side*(.81+.14*i),0,'YXZ');
+        dish.scale.setScalar(1.8-i*.18);
+        g.add(dish);
       }
       const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.25, 36, 6), metal(0x1c3042));
       mast.position.y = 85; g.add(mast);
@@ -2382,11 +2332,17 @@ export class Terrain {
     const relayVisor = new THREE.Mesh(new THREE.BoxGeometry(9.6, 1.2, 0.32), metal(0x141e2a, accent, 1.45, { plain: true }));
     relayVisor.position.set(0, 6.5, 19.6); g.add(relayVisor);
     const dishRotor = new THREE.Group();
-    dishRotor.position.set(3.4, 11.4, 24);
-    const relayDish = new THREE.Mesh(new THREE.ConeGeometry(3.2, 1.6, 10, 1, true), metal(0x5a6e82, accent, 0.42, { plain: true }));
-    relayDish.rotation.x = 0.52; dishRotor.add(relayDish);
-    const dishFeed = new THREE.Mesh(new THREE.SphereGeometry(0.65, 6, 5), metal(0x161b23, 0xffca62, 1.5, { plain: true }));
-    dishFeed.position.set(0, 0.8, 1.2); dishRotor.add(dishFeed);
+    dishRotor.position.set(3.4, 12.1, 24);
+    addSolid(3.4,12.1,24,3.1,3.2,14);
+    dishRotor.add(radarDish());
+    for (const flank of [-1,1]) {
+      const gun=shieldBattery();
+      gun.position.set(13*flank,4.9,11);
+      gun.rotation.y=flank*.33;
+      gun.scale.setScalar(1.32);
+      g.add(gun);
+      addSolid(13*flank,5.1,12,5.1,2.8,15);
+    }
     g.add(dishRotor);
     this.rotors.push({ chunk, obj: dishRotor, speed: 0.72 * side });
     const relayCore = new THREE.Mesh(new THREE.SphereGeometry(1.5, 8, 6), metal(0x161b23, accent, 1.3, { plain: true }));
@@ -2515,8 +2471,9 @@ export class Terrain {
       const x = side * rand(235, 395);
       const stack = buttressedCliff(rand(32, 54), rand(82, 165), z.rock.base, z.rock.top, { layers: 3, material: this.cliffMaterial });
       stack.position.set(x, -2.2, -rand(0, CHUNK_LEN));
-      const foam = new THREE.Mesh(new THREE.RingGeometry(42, 64, 18), seaFoamMat);
-      foam.rotation.x = -Math.PI / 2; foam.position.y = 2.6; stack.add(foam);
+      const foam = shoreFoam(36,65);
+      stack.add(foam);
+      stack.userData.breakers=true;
       chunk.add(stack);
     }
     for (let i = 0; i < 2; i++) {
@@ -2578,8 +2535,7 @@ export class Terrain {
         rock.position.set(x, 0, -zz);
         chunk.add(rock);
         // Bright shoreline river-foam collar hugging canyon cliffs without expanding cliff colliders (STAR_FOX_1.jpeg!)
-        const cliffFoam = new THREE.Mesh(new THREE.RingGeometry(w * 1.18, w * 1.54, 18), gorgeFoamMat);
-        cliffFoam.rotation.x = -Math.PI / 2;
+        const cliffFoam = shoreFoam(.86*w,1.6*w);
         cliffFoam.position.set(x, 1.45, -zz);
         cliffFoam.userData.noCollide = true;
         chunk.add(cliffFoam);
@@ -2609,13 +2565,7 @@ export class Terrain {
           fall.rotation.y = side > 0 ? -Math.PI / 2 * 0.92 : Math.PI / 2 * 0.92;
           fall.userData.noCollide = true;
           chunk.add(fall);
-          const foam = new THREE.Mesh(new THREE.CylinderGeometry(fw * 0.84, fw * 1.22, 2.2, 14),
-            toonMat(0xf0fdff, { transparent: true, opacity: 0.90, emissive: 0xaef4ff, emissiveIntensity: 0.34, flat: true }));
-          foam.position.set(fall.position.x - side * 2.5, 1.2, -zz);
-          foam.userData.noCollide = true;
-          chunk.add(foam);
-          const splashRing = new THREE.Mesh(new THREE.RingGeometry(fw * 1.12, fw * 1.68, 16), gorgeFoamMat);
-          splashRing.rotation.x = -Math.PI / 2;
+          const splashRing = shoreFoam(.09*fw,1.69*fw);
           splashRing.position.set(fall.position.x - side * 2.5, 1.55, -zz);
           splashRing.userData.noCollide = true;
           chunk.add(splashRing);
@@ -2662,8 +2612,7 @@ export class Terrain {
         wetBase.position.set(x, 1.4, cz);
         wetBase.userData.noCollide = true;
         chunk.add(wetBase);
-        const pillarFoam = new THREE.Mesh(new THREE.RingGeometry(w * 1.06, w * 1.42, 16), gorgeFoamMat);
-        pillarFoam.rotation.x = -Math.PI / 2;
+        const pillarFoam = shoreFoam(.86*w,1.57*w);
         pillarFoam.position.set(x, 1.35, cz);
         pillarFoam.userData.noCollide = true;
         chunk.add(pillarFoam);
@@ -2965,8 +2914,8 @@ export class Terrain {
       // Solid pier collider anchoring both arch legs into the ground/sea
       this._addCollider(chunk, cx + side * R * 1.02, R * 0.24, zpos, tube * 1.62, R * 0.28, 18, false);
       if (z.id === 'sea') {
-        const foam = new THREE.Mesh(new THREE.RingGeometry(tube * 2.1, tube * 3.1, 16), seaFoamMat);
-        foam.rotation.x = -Math.PI / 2; foam.position.set(cx + side * R * 1.02, 1.9, zpos);
+        const foam = shoreFoam(1.22*tube,2.83*tube);
+        foam.position.set(cx + side * R * 1.02, 1.9, zpos);
         root.add(foam);
         // Coastal arch pier navigation strobe light
         const bMat = toonMat(0x16222c, { emissive: 0x7be8ff, emissiveIntensity: 1.5, flat: true });
@@ -3314,12 +3263,14 @@ export class Terrain {
         blk.rotation.y = -a;
         blk.userData.noCollide = true;
         chunk.add(blk);
-        const gunTip = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.55, 5.2, 6), darkArmor);
-        gunTip.rotation.z = Math.PI / 2;
-        gunTip.position.set(x + Math.cos(a) * (r * 1.04 + bw * 0.55), blk.position.y + 1.2, cz + Math.sin(a) * (r * 1.04 + bw * 0.55));
-        gunTip.rotation.y = -a;
-        gunTip.userData.noCollide = true;
-        chunk.add(gunTip);
+        const gun=shieldBattery();
+        gun.rotation.y=Math.PI/2-a;
+        gun.position.copy(blk.position);
+        gun.position.y+=bw*.29;
+        gun.scale.setScalar(bw*.115);
+        gun.userData.noCollide=true;
+        chunk.add(gun);
+        this._addCollider(chunk,gun.position.x,blk.position.y,gun.position.z,bw*.55,bw*.34,16,true);
       }
       // stepped armoured ring collar between tiers
       const band = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.10, r * 1.15, 3.0, 8), darkArmor);
@@ -3337,13 +3288,14 @@ export class Terrain {
     const radarRotor = new THREE.Group();
     radarRotor.position.set(x, baseY + mastH * 0.58, cz);
     radarRotor.userData.noCollide = true;
-    const dishMat = toonMat(0x5e768c, { emissive: accent, emissiveIntensity: 0.42, flat: true, side: THREE.DoubleSide });
-    for (const ds of [-1, 1]) {
-      const dish = new THREE.Mesh(new THREE.ConeGeometry(5.6, 2.2, 10, 1, true), dishMat);
-      dish.position.set(ds * 3.8, 0, 0);
-      dish.rotation.z = ds * -0.95;
+    for (const ds of [-1,1]) {
+      const dish=radarDish();
+      dish.scale.setScalar(1.45);
+      dish.position.x=ds*3.8;
+      dish.rotation.set(-.51,ds*Math.PI/2,0,'YXZ');
       radarRotor.add(dish);
     }
+    this._addCollider(chunk,x,radarRotor.position.y,cz,7.5,4.4,14,true);
     const bar = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.9, 0.9), darkArmor);
     radarRotor.add(bar);
     chunk.add(radarRotor);
@@ -3486,8 +3438,10 @@ export class Terrain {
     keep.position.set(-side * 1.4, deckY + 1.1 + keepH * 0.5, 0); g.add(keep);
     const roof = new THREE.Mesh(new THREE.BoxGeometry(10.8, 1.4, 9.8), darkMat);
     roof.position.set(-side * 1.4, deckY + 1.4 + keepH, 0); g.add(roof);
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(9.9, 1.35, 1.8), glowMat);
-    visor.position.set(-side * 1.4, deckY + keepH * 0.78, 3.8); g.add(visor);
+    const cladding=controlBlock();
+    cladding.position.set(-side*1.4,deckY,0);
+    cladding.scale.y=(keepH+1.4)/17.36;
+    g.add(cladding);
 
     // Zone-specific sculptural accent (crane / cooling stack / shield coil / hydro conduit)
     if (z.id === 'ember') {
@@ -3514,18 +3468,19 @@ export class Terrain {
       lamp.position.set(-side * 4.5, deckY + 17.8, 2.2); g.add(lamp);
     }
 
-    // Animated rotating radar bar atop the control roof
+    // The receiver and dish pivot together, clear of the bridge windows.
     const rotor = new THREE.Group();
-    rotor.position.set(-side * 1.4, deckY + 3.4 + keepH, 0);
-    rotor.add(new THREE.Mesh(new THREE.BoxGeometry(7.2, 1.2, 0.65), armorMat));
-    rotor.add(new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.42, 0.85), glowMat));
+    rotor.position.set(-side*1.4,deckY+4.6+keepH,0);
+    rotor.add(radarDish());
+    this._addCollider(chunk,x+rotor.position.x,rotor.position.y,cz,3.12,3.3,14,true);
     g.add(rotor);
     this.rotors.push({ chunk, obj: rotor, speed: 1.05 * side });
 
     chunk.add(g);
     // Tight solid cylinder colliders matching lower deck + upper control tower
     this._addCollider(chunk, x, deckY * 0.55 + 1.0, cz, 12.2, deckY * 0.55 + 1.6, 16, true);
-    this._addCollider(chunk, x, deckY + keepH * 0.52 + 1.2, cz, 8.2, keepH * 0.52 + 1.2, 16, true);
+    this._addCollider(chunk, x-side*1.4, deckY + keepH * 0.52 + 1.2, cz, 7.2, keepH * 0.52 + 1.2, 16, true);
+    this._addCollider(chunk,x+side*5.6,deckY+8,cz,3.6,9.5,14,true);
   }
 
   /**

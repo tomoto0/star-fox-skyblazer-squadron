@@ -1,3 +1,4 @@
+import { resetDrive } from '../game/drive.mjs';
 import * as THREE from 'three';
 import { buildArwing } from './shipFactory.js';
 import { audio } from '../core/audio.js';
@@ -27,8 +28,7 @@ export class Player {
 
     // boost & weapon feel
     this.meter = 100;
-    this.speedFactor = 1;
-    this.zShift = 0;
+    resetDrive(this);
     this.recoilT = 0;
     this._deflectFlashT = 0;
     this._damageShieldT = 0;
@@ -367,14 +367,6 @@ export class Player {
       this.rollAngle = this.rollDir * k * Math.PI * 2;
     } else this.rollAngle = 0;
 
-    /* ---- boost / brake ---- */
-    let target = 1;
-    const regenMul = game?.build?.boostRegenMul ?? 1;
-    if (input.boosting && this.meter > 2) { target = 2.05; this.meter -= 30 * dt; }
-    else if (input.braking && this.meter > 2) { target = 0.50; this.meter -= 23 * dt; }
-    else this.meter = Math.min(100, this.meter + 28 * regenMul * dt);
-    this.meter = Math.max(0, this.meter);
-    this.speedFactor = damp(this.speedFactor, target, 7, dt);
     this.zShift = damp(this.zShift, (this.speedFactor - 1) * -6.0, 5.5, dt);
 
     if (this.invuln > 0) this.invuln -= dt;

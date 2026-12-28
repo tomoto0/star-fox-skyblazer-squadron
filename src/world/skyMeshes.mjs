@@ -40,6 +40,27 @@ export function cloudBank(seed, resolution = 32) {
   return g;
 }
 
+export const skyNoise = `
+        float hash21(vec2 p){
+          vec3 s=fract(p.xyx*vec3(.1031,.103,.0973));
+          s+=dot(s,s.yzx+33.33);
+          return fract((s.x+s.y)*s.z);
+        }
+        float noise2(vec2 p) {
+          vec2 id=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+          return mix(mix(hash21(id),hash21(id+vec2(1,0)),f.x),
+                     mix(hash21(id+vec2(0,1)),hash21(id+1.),f.x),f.y);
+        }
+        float cloudField(vec2 p) {
+          float v=0.,w=.55;
+          for(int k=0;k<4;k++) {
+            v+=noise2(p)*w;
+            p=mat2(1.24,1.72,-1.72,1.24)*p;w*=.5;
+          }
+          return v;
+        }
+`;
+
 const output = `
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -51,32 +72,42 @@ export function cumulus(uniforms) {
   const mat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false,
     uniforms: { tint: { value: tint }, sun: uniforms.uSunDir, horizon: uniforms.uHorizon,
-      sky: uniforms.uTop, glow: uniforms.uSunGlow, alpha },
+      sky: uniforms.uTop, glow: uniforms.uSunGlow, drift:uniforms.uDrift, alpha },
     vertexShader: `
       varying vec3 n, viewDir;
-      varying float height;
+      varying vec3 local;
       void main() {
         vec4 mv = modelViewMatrix*vec4(position,1.);
         n = normalize(normalMatrix*normal);
         viewDir = -mv.xyz;
-        height = position.y;
+        local = position;
         gl_Position = projectionMatrix*mv;
       }`,
     fragmentShader: `
       uniform vec3 tint, sun, horizon, sky, glow;
-      uniform float alpha;
+      uniform float alpha, drift;
+      ${skyNoise}
       varying vec3 n, viewDir;
-      varying float height;
+      varying vec3 local;
       void main() {
         vec3 N = normalize(n), V = normalize(viewDir);
         vec3 S = normalize(mat3(viewMatrix)*normalize(sun + vec3(0.,.58,0.)));
         float edge = 1.-clamp(dot(N,V),0.,1.);
-        float light = smoothstep(-.64,.66,dot(N,S)*.64 + .72*height + .15);
+        vec2 pos=vec2(local.x+.39*local.z,local.y-.14*local.z);
+        vec2 wind=pos*4.8+vec2(.043*drift,0.);
+        float roll=cloudField(wind);
+        float tuft=cloudField(wind*3.9+roll*2.);
+        float depth=roll*.68+tuft*.32;
+        float height=local.y+.4*(depth-.51);
+        float light=smoothstep(-.52,.77,dot(N,S)*.61+height+.13+.31*(tuft-.48));
         vec3 shade = mix(sky,horizon,.28)*.39 + vec3(.035,.037,.075);
         vec3 col = mix(shade,tint*1.13,light*light);
-        col += glow * (edge*edge*.48 + smoothstep(.18,.6,height)*.28);
+        float scatter=smoothstep(-.55,.72,dot(V,-S));
+        col+=glow*(edge*edge*scatter*(.25+.42*tuft)+smoothstep(.18,.6,height)*.31);
+        col*=.68+.62*depth;
+        float opacity=smoothstep(.06,.69,depth+.34-.41*edge);
         float mist = smoothstep(600.,1740.,length(viewDir));
-        gl_FragColor = vec4(mix(col,horizon,.26*mist),alpha*(1.08-.35*mist)*(1.-edge*edge*.36));
+        gl_FragColor = vec4(mix(col,horizon,.26*mist),alpha*(1.15-.29*mist)*opacity);
         ${output}
       }`,
   });
@@ -120,19 +151,33 @@ export function gasGiant(uniforms) {
         }`,
       fragmentShader: `
         uniform vec3 tint, light, sky;
+        ${skyNoise}
         varying vec3 local, eye, N;
         void main(){
           vec3 p=normalize(local), n=normalize(N);
           float rim=pow(1.-clamp(dot(n,normalize(eye)),0.,1.),2.);
-          float sun=smoothstep(-.35,.78,dot(n,normalize(vec3(-.88,.48,.21))));
-          float y=p.y+.018*sin(p.x*16.+p.z*7.+sin(p.y*29.))+.005*sin(p.y*83.+p.x*27.);
-          float stripes=.90+.085*sin(y*43.)+.046*sin(y*117.)+.022*sin(y*261.);
-          vec3 surface=mix(tint*.09+sky*.10, tint*.56+light*.19, sun)*stripes;
-          gl_FragColor=vec4(surface+rim*(light*.34+vec3(.32,.39,.49)),.95);
+          vec3 sunDir=normalize(vec3(-.88,.40,.19));
+          float sun=smoothstep(-.17,.79,dot(n,sunDir));
+          // Latitude jets wrap continuously. Warp a local patch around
+          // a vortex, then pick out fine, shear-aligned cloud filaments.
+          vec2 v=(p.xy-vec2(-.19,-.22))*vec2(1.,2.);
+          float storm=exp(-23.*dot(v,v))*smoothstep(0.,.5,p.z);
+          float swirl=storm*2.7;
+          vec2 uv=vec2(p.x+.55*p.z,p.y);
+          uv.y+=.5*((cos(swirl)-1.)*v.y+sin(swirl)*v.x);
+          float wave=cloudField(uv*vec2(4.,19.));
+          float y=uv.y+.037*(wave-.48);
+          float filaments=cloudField(vec2(uv.x*10.,y*71.));
+          float jet=.52+.21*sin(y*28.+.8*sin(y*14.))+.11*sin(y*73.)+.46*(filaments-.5);
+          vec3 gas=mix(tint*.37+sky*.13,tint*.72+light*.42,smoothstep(.14,.86,jet));
+          gas=mix(gas,tint*vec3(.9,.43,.26),.67*storm);
+          vec3 surface=mix(sky*.18+vec3(.018,.023,.043),gas,sun);
+          float dusk=smoothstep(-.52,.3,dot(n,sunDir));
+          gl_FragColor=vec4(surface+rim*(vec3(.16,.26,.47)+light*.41)*(.4+.9*dusk),.95);
           ${output}
         }`,
     }));
-  world.rotation.z = .38;
+  world.rotation.set(0,0,.38,'ZYX');
   world.name = 'Banded planet';
   root.add(world);
   const rings = new THREE.Mesh(new THREE.RingGeometry(232,379,192),new THREE.ShaderMaterial({
@@ -140,27 +185,32 @@ export function gasGiant(uniforms) {
     uniforms:{ tint:{value:belt}, radius:{value:radius} },
     vertexShader:`
       varying vec3 p, origin, radial;
+      varying float scale;
       void main(){
         p=(modelViewMatrix*vec4(position,1.)).xyz;
         origin=modelViewMatrix[3].xyz;
-        radial=position;
+        radial=position; scale=length(modelViewMatrix[0].xyz);
         gl_Position=projectionMatrix*vec4(p,1.);
       }`,
     fragmentShader:`
       varying vec3 p, origin, radial;
+      varying float scale;
       uniform float radius;
       uniform vec3 tint;
       void main(){
         vec3 ray=normalize(p);
         float t=dot(origin,ray);
-        if(t<length(p) && length(origin-ray*t)<radius)discard;
+        if(t<length(p) && length(origin-ray*t)<radius*scale)discard;
         float r=length(radial.xy);
         float d=(r-232.)/147.;
         float gap=smoothstep(.011,.021,abs(d-.73))*smoothstep(.002,.02,abs(d-.32));
-        float filament=.78+.13*sin(r*.54)+.08*cos(r*1.5);
+        float filament=.64+.18*sin(r*.45)+.08*cos(r*1.5)+.09*cos(r*.93);
+        vec3 light=normalize(vec3(-.86,.37,.34));
+        vec3 local=(p-origin)/scale;
+        float lit=smoothstep(radius*.94,radius*1.05,length(local-light*min(0.,dot(local,light))));
         float shade=smoothstep(-.9,.5,-radial.x/r);
         float a=smoothstep(0.,.18,d)*(1.-smoothstep(.88,1.,d));
-        gl_FragColor=vec4(tint*(.46+shade*.98),a*filament*gap*.89);
+        gl_FragColor=vec4(tint*(.38+shade*.89)*(.29+.71*lit),a*filament*gap*.86);
         ${output}
       }`,
   }));
@@ -170,8 +220,27 @@ export function gasGiant(uniforms) {
   root.add(rings);
   const orbit = new THREE.Group();
   orbit.rotation.copy(rings.rotation);
-  const moon = new THREE.Mesh(new THREE.SphereGeometry(27,32,18), new THREE.MeshBasicMaterial({
-    color:0xe4dae6, transparent:true, opacity:.6, depthWrite:false,fog:false,
+  const moon = new THREE.Mesh(new THREE.SphereGeometry(27,40,24), new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,
+    vertexShader:`
+      varying vec3 N,local;
+      void main(){
+        N=normalMatrix*normal;local=normal;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }`,
+    fragmentShader:`
+      varying vec3 N,local;
+      ${skyNoise}
+      void main(){
+        float sun=max(.0,dot(normalize(N),normalize(vec3(-.87,.45,.24))));
+        vec2 p=normalize(local).xy+.45*local.z;
+        float rock=cloudField(p*4.);
+        float crater=length(fract(p*3.)-.5);
+        vec3 dust=mix(vec3(.26,.27,.37),vec3(.95,.83,.68),rock);
+        dust*=.77+.18*smoothstep(.09,.24,crater)+.17*noise2(p*19.);
+        gl_FragColor=vec4(dust*sun+vec3(.04,.036,.071),.82);
+        ${output}
+      }`,
   }));
   moon.position.set(-429,0,14);
   orbit.add(moon);

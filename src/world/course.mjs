@@ -146,6 +146,7 @@ export function courseSlice(p, s, out) {
   const u = clamp((s-p.a)/(p.b-p.a),0,1)*p.n;
   const i = Math.min(p.n-1, Math.floor(u)), f = u-i;
   const a = p.frames[i], b = p.frames[i+1];
+  out.s = mix(a.s,b.s,f);
   out.x = mix(a.x,b.x,f)+p.dx;
   out.y = mix(a.y,b.y,f)+p.dy;
   out.w = mix(a.w,b.w,f);
@@ -160,13 +161,24 @@ export function courseSlice(p, s, out) {
 // shell is also chamfered. Flying around it is legal but forfeits the line.
 export const bevel = (w,h) => .46*Math.min(w,h);
 const slice = {};
+// Cut back only the outside of the bluff. The same height profile is
+// sampled for both the rendered silhouette and the bypass collision.
+export function bluffWidth(f,side,y) {
+  const v=clamp((y+6)/(f.rim+6),0,1);
+  const phase=f.s*.071+side*2.9;
+  const bend=.11*Math.sin(phase+v*10)+.046*Math.cos(phase*2.8-v*24);
+  const notch=.073*Math.sin(43*v+phase)+.043*Math.cos(89*v-phase);
+  const foot=.19*Math.exp(-v*11);
+  return f.edge*clamp(.89+foot+bend+notch-.31*v*v,.36,1.19);
+}
+
 export function courseContact(course,s,x,y,pad,out) {
   if (s < course.first-pad || s > course.last+pad) return false;
   for (const p of course.sections) {
     if (s < p.a-pad || s > p.b+pad) continue;
     const f=courseSlice(p,s,slice);
     const dx=x-f.x, sign=dx<0 ? -1:1, ax=Math.abs(dx);
-    const outer=f.w+f.edge+pad;
+    const outer=f.w+(p.open?bluffWidth(f,sign,y):f.edge)+pad;
     if (ax>=outer || y>=f.rim+pad) {
       // Tapered rocks can rise beyond the mathematical rim. Probe their
       // narrow tops without extending the whole wall into open sky.
@@ -271,7 +283,7 @@ export function flightLine(course,s,out) {
       courseSlice(p,p.a,next);
       // Hold the line until the tail has cleared a moving lock. Finish
       // the next turn before the nose enters its leading collision slab.
-      const buffer=course.kind==='orbit' ? 9 : course.kind==='locks' || course.kind==='shears' ? 8 : 0;
+      const buffer=course.kind==='orbit' || course.kind==='arches' ? 9 : course.kind==='locks' || course.kind==='shears' ? 8 : 0;
       const k=easing(clamp((s-prev.b-buffer)/(p.a-prev.b-2*buffer),0,1));
       out.x=mix(out.x,next.x,k);out.y=mix(out.y,next.y,k);
       out.w=Math.min(out.w,next.w);out.h=Math.min(out.h,next.h);

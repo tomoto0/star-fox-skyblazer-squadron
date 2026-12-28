@@ -100,17 +100,19 @@ export function machineGallery(course,p,solid,lights) {
 function stack(p,solid,x,y,z,r,h,stone,cap,seed) {
   p.peaks.push({x,y,s:-z,r,h});
   p.lowestPeak=Math.min(p.lowestPeak,y);
-  const n=7;
+  const n=12;
   const node=(j,v,k)=>{
-    const t=j*TAU/n+.33*seed+v*.14;
-    const radius=r*k*(1+.125*Math.cos(3*t+seed));
-    return [x+radius*Math.cos(t),y+h*v+Math.sin(t+seed)*r*.17,z+radius*Math.sin(t)];
+    const t=j*TAU/n+.33*seed+v*.19;
+    const ribs=.075*Math.cos(3*t+seed)+.052*Math.sin(5*t-seed+v*7);
+    const radius=r*k*(.96+ribs);
+    const lean=r*v*.09*Math.sin(seed*8.5);
+    return [x+lean+radius*Math.cos(t),y+h*v+k*r*(.15*Math.sin(t+seed)+.072*Math.cos(4*t-v*6)),z+radius*Math.sin(t)];
   };
-  const profile=[[0,1],[.60,.91],[.71,1.0],[.76,.9],[.95,.67],[1,.54],[1,0]];
+  const profile=[[0,1],[.23,.99],[.34,.88],[.51,.95],[.58,.84],[.66,.92],[.75,.86],[.93,.66],[1,.45],[1,0]];
   for (let k=1;k<profile.length;k++) for (let j=0;j<n;j++) {
     const p=profile[k-1],q=profile[k];
     solid.quad(node(j,...p),node(j+1,...p),node(j+1,...q),node(j,...q),
-      k>=5?cap:stone,(k===2?.58:.86)+.15*Math.sin(j+seed),j%3?1:0);
+      k>=8?cap:stone,(k===2||k===4?.54:.87)+.13*Math.sin(j+seed),j%3?1:0);
   }
 }
 
@@ -122,8 +124,10 @@ function cataract(flow,a,b,side,molten,open) {
     const mix=k=>a[k]+u*(b[k]-a[k]);
     const top=open ? mix('rim')-.8:mix('y')+mix('h')*.48;
     const base=Math.max(.3,mix('floor')+.18);
-    const dx=.66+.21*Math.cos(17*u+v)+.28*Math.sin(v*3.1)+.67*(1-v)**8;
-    return [mix('x')+side*(mix('w')-dx),base+(top-base)*v,-mix('s')];
+    const t=mix('s');
+    const dx=.64+.27*Math.cos(4*t+v)+.53*Math.sin(v*3.1)+1.55*(1-v)**6;
+    const bend=.22*Math.sin(t*2.1+6*v)+.19*Math.sin(t*.54-v*3);
+    return [mix('x')+side*(mix('w')-dx+bend),base+(top-base)*v,-t];
   };
   for (let j=0;j<7;j++) {
     const u=j/7,stop=(j+1)/7;
@@ -158,6 +162,25 @@ export function geology(course,p,solid,lights,flow,rock) {
     const a=p.frames[i-1],b=p.frames[i];
     for (const side of [-1,1]) {
       const sign=side===1?0:5;
+      if(p.open && (i===2 || i===p.n-1)) {
+        // Offset stacks step down the promontory and hide its cut corners.
+        // Keep roots in the bank, register each with the peak collision pass.
+        const end=i===2 ? p.frames[0] : p.frames[p.n];
+        const inward=i===2 ? 1 : -1;
+        for (let k=0;k<3;k++) {
+          const seed=end.s*.43+side*7+k*1.77;
+          const r=4.7+1.45*k+.94*Math.cos(seed);
+          const station=end.s+inward*(r+.6);
+          let lateral=side*end.x+end.w+end.edge*(.38+.14*k);
+          // The entrance flares quickly. Keep the whole footprint within
+          // the shoulder throughout the turn, including the back of a column.
+          for (const f of p.frames) if (Math.abs(f.s-station)<r+4)
+            lateral=Math.min(lateral,side*f.x+f.w+f.edge+6-r);
+          const x=side*lateral;
+          const h=(end.rim+5)*(.41+.24*k+.14*Math.cos(seed*3.73));
+          stack(p,solid,x,-5,-station,r,h,highlight,crown,seed);
+        }
+      }
       if (p.open && i>1 && i<p.n-1 && (i+sign)%(wave===9?2:4)===0) {
         const h=(wave===9?38:16)+Math.sin(a.s*3.1)*8;
         const x=a.x+side*(a.w+a.edge*.48);
@@ -320,8 +343,12 @@ export function flowMaterial(clock) {
         float stripe=streamP.z*5.+streamP.x*2.;
         float fall=streamP.y*.8+riverTime*16.;
         float sparkle=sin(fall+sin(stripe)*5.)*.17+sin(fall*1.63+stripe*2.)*.13;
-        diffuseColor.rgb*=1.04+sparkle;
-        diffuseColor.a*=.88+sparkle;
+        float lace=.5+.5*sin(stripe*2.41+sin(streamP.y*.17+stripe)*2.);
+        float spray=pow(lace,3.)*(.55+sparkle);
+        float water=step(diffuseColor.r,diffuseColor.b*.79);
+        diffuseColor.rgb*=.8+sparkle+spray*.54;
+        diffuseColor.rgb+=water*vec3(.30,.32,.29)*spray;
+        diffuseColor.a*=clamp(.42+sparkle+.58*lace,.2,1.);
       `);
   };
   return mat;

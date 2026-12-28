@@ -7,7 +7,7 @@ const rules = {
   vent:[7,.38], boss:[7,4], finish:[7,2], contact:[6,1.8], scrape:[6,1.5],
   wounded:[6,2], cover:[5,RADIO_GAP+.55], recovery:[5,3], clean:[4,2.5],
   armor:[7,2.6], move:[6,2.25], moving:[6,.65], drift:[5,1.2], scraping:[5,1.5], overshoot:[5,1.5],
-  overdrive:[4,1.6], streak:[3,1.5], reflect:[2,1.2],
+  swarm:[5,1.4], overdrive:[4,1.6], streak:[3,1.5], reflect:[2,1.2],
 };
 // One decision per optional event, including events signalled every
 // frame. A declined call must not roll again on the next frame.
@@ -33,6 +33,8 @@ export class FlightRadio {
   begin() {
     const g=this.game;
     this.calls=waveCalls[g.wave];
+    if (g.wave===1 || g.wave<this.lastSwarm) this.lastSwarm=undefined;
+    this.prepare(feedback.swarm);
     this.pending.clear();
     this.used.clear();
     this.lastCrash=-Infinity;
@@ -186,12 +188,24 @@ export class FlightRadio {
     return false;
   }
 
+  crowded() {
+    let inbound=0;
+    for (const e of this.game.enemies.list) {
+      if (!e.alive || e.dying || e.ground || !e.mesh?.visible) continue;
+      const {x,y,z}=e.mesh.position;
+      if (z < -315 || z > -32 || y < 0 || Math.abs(x-this.game.player.x)>45-z*.72) continue;
+      if (++inbound>=7) return true;
+    }
+    return false;
+  }
+
   relevant({cue,replyTo}) {
     const g=this.game, b=g.boss;
     if (!this.ready(cue.who) || (replyTo && !this.ready(replyTo))) return false;
     if (corrections.has(cue.event) && (g.waveTimer<this.correctAt || g.hp<=g.maxHp*.30)) return false;
     if (advice.has(cue.event) && g.waveTimer<this.tipAt) return false;
     switch (cue.event) {
+      case 'swarm': return !b && this.crowded();
       case 'armor': return b?.alive && !b.offscreen && g._bossPhaseNum===1 &&
         !(b.headWeak??b.core).active && this.hullHits>=8 && g.waveTimer-this.lastHull<1.6 &&
         b.weakpoints.some(w=>w.alive && w.active) &&
@@ -238,6 +252,10 @@ export class FlightRadio {
     if (g.overdriveT>0 && !this.powered) this.signal('overdrive');
     this.powered=g.overdriveT>0;
     const b=g.boss;
+    // Keep the channel free for lessons and higher-priority attacks. A pack
+    // that has already flown past must never generate a delayed warning.
+    if (!b && !this.used.has('swarm') && now>=this.quietUntil &&
+        g.wave-(this.lastSwarm??-Infinity)>=3 && this.crowded()) this.signal('swarm');
     if (b?.alive) {
       if (b.arsenal.plan && b.specialCd>=this.calls.warn.duration) this.signal('warn');
       if (this.calls.vent && b.arsenal.vent>=this.calls.vent.duration) this.signal('vent');
@@ -265,6 +283,7 @@ export class FlightRadio {
     const cue=best.cue;
     this.pending.delete(cue.event);
     this.used.add(cue.event);
+    if (cue.event==='swarm') this.lastSwarm=g.wave;
     if (corrections.has(cue.event)) this.correctAt=now+26;
     if (advice.has(cue.event) || cue.event==='open') this.tipAt=now+14;
     if (!cue.wave) {

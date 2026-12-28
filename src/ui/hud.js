@@ -31,6 +31,7 @@ export class Hud {
       hud: $('hud'),
       hpFill: $('bar-hp-fill'), hpLag: $('bar-hp-lag'), hpVal: $('bar-hp-val'), hpBar: $('bar-hp'),
       boostFill: $('bar-boost-fill'),
+      boostLabel: $('bar-boost').querySelector('.bar-label'),
       laserPips: $('laser-pips'), bombGems: $('bomb-gems'), upgradeBadges: $('upgrade-badges'),
       score: $('score'), lives: $('lives-num'),
       course: $('course-guide'), courseName: $('course-name'), courseArrow: $('course-arrow'), courseCount: $('course-count'),
@@ -122,7 +123,9 @@ export class Hud {
     this.el.hud.classList.toggle('is-low-hp', hp > 0 && k < 0.30);
   }
 
-  setFlightState(speedFactor) {
+  setFlightState(speedFactor, releaseDrive) {
+    const label = releaseDrive ? 'RELEASE' : 'BOOST';
+    if (this.el.boostLabel.textContent !== label) this.el.boostLabel.textContent = label;
     this.el.hud.classList.toggle('is-boosting', speedFactor > 1.32);
     this.el.hud.classList.toggle('is-braking', speedFactor < 0.78);
   }

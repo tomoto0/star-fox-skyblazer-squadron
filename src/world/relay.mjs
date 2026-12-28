@@ -1,0 +1,126 @@
+import * as T from 'three';
+import { shell } from '../refit/polarFleet.mjs';
+
+const recess=0x0b1727, steel=0x34485b, alloy=0x738695, ceramic=0xc6d3d4;
+const red=0xb73c29, amber=0xff8c2a, white=0xb5faff;
+const tau=Math.PI*2;
+const sides=[-1,1];
+
+// One reusable parabolic reflector. Coordinates are measured from the
+// mounting pivot, with the receiving horn at the focus of the paraboloid.
+let reflector;
+function bowl() {
+  if (!reflector) {
+    const geometry=new T.RingGeometry(.24,3,64,9);
+    const p=geometry.attributes.position, colors=[], c=new T.Color();
+    for (let i=0;i<p.count;i++) {
+      const x=p.getX(i), y=p.getY(i), r2=x*x+y*y;
+      p.setZ(i,r2/9);
+      const a=Math.atan2(y,x);
+      c.setHex(r2>7.9 ? steel : Math.cos(12*a)>.87 ? alloy : ceramic);
+      c.multiplyScalar(.75+.13*Math.cos(a*6)+.11*Math.sin(r2*2.58));
+      colors.push(c.r,c.g,c.b);
+    }
+    geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+    geometry.computeVertexNormals();
+    const mat=new T.MeshStandardMaterial({vertexColors:true,metalness:.53,roughness:.33,side:T.DoubleSide});
+    mat.userData.shared=geometry.userData.shared=true;
+    reflector=new T.Mesh(geometry,mat);
+    reflector.name='Segmented parabolic reflector';
+  }
+  return reflector.clone();
+}
+
+export function radarDish() {
+  const dish=shell('Tracking array',({port,trim,panel,neon})=>{
+    port(steel,0,0,-.36,.91,.79);
+    port(recess,0,0,.4,.33,1.62);
+    trim(alloy,0,0,.97,2.98,.58);
+    trim(recess,0,0,.24,1.66,.48);
+    for(let i=0;i<12;i++) {
+      const a=tau*i/12, x=-Math.sin(a), y=Math.cos(a);
+      panel(steel,x*1.52,y*1.52,.34,.119,2.99,.13,a,.32);
+      if(i%4===0) {
+        panel(recess,1.23*x,1.23*y,1.47,.092,2.89,.102,a,-.55);
+        neon(amber,x*2.99,y*2.99,1.06,.16,.18,.12,a);
+      }
+    }
+    port(steel,0,0,2.19,.35,.65);
+    port(white,0,0,2.54,.235,.09,true);
+  });
+  dish.add(bowl());
+  dish.rotation.x=-.46;
+  return dish;
+}
+
+// Fit around the existing 9.6 x 8.8 metre relay. The roof and turret
+// remain independent of this static two-draw facade when the tower turns.
+export function controlBlock() {
+  return shell('Breakwater control block',({panel,neon,port,trim})=>{
+    for(const side of sides) {
+      panel(steel,side*4.35,9,4.52,1.23,16.4,1.36);
+      panel(alloy,side*4.35,10,5.21,.67,12.2,.18);
+      panel(red,side*4.35,9.1,5.36,.72,2.7,.19);
+      // Armoured ribs and an access balcony on both flanks.
+      for(const z of [-3.7,-1.22,1.22,3.7]){
+        panel(steel,side*4.96,8,z,.7,14.3,.44);
+        panel(alloy,side*5.34,9,z,.14,7.56,.18);
+        neon(amber,side*5.48,11.9,z,.17,.42,.26);
+      }
+      panel(recess,side*5.33,6.12,0,1.64,.41,8.91);
+      panel(alloy,side*6.06,7.27,0,.11,.1,8.77);
+      for(let i=-4;i<=4;i+=2) panel(steel,side*6.06,6.68,i,.1,1.25,.1);
+      for(let i=-2;i<=2;i++){
+        panel(recess,side*5.04,14.93,i*1.69,.73,1.48,1.6);
+        neon(i===-1?amber:white,side*5.42,15.03,i*1.69,.04,.66,1.36);
+      }
+      panel(alloy,side*5.24,16.01,0,1.3,.36,9.26);
+      panel(red,side*3.34,3.66,5.14,.45,5.32,.49);
+      for(let i=0;i<7;i++)panel(i%2?amber:recess,side*3.36,1.63+.28*i,5.4,.41,.19,.066,.38);
+    }
+    panel(recess,0,3.76,4.55,6.51,5.84,.53);
+    for(let i=0;i<11;i++)panel(i%2?steel:alloy,0,1.49+.41*i,4.86,5.47,.32,.16);
+    panel(steel,0,6.25,5.08,7.93,.52,1.54);
+    neon(amber,0,5.99,5.66,4.88,.13,.2);
+    // Shuttered turbine intake below a faceted bridge.
+    port(recess,0,9.25,4.58,2.49,.71);
+    trim(alloy,0,9.25,4.92,2.33,.93);
+    for(let i=0;i<14;i++){
+      const a=tau*i/14;
+      panel(steel,1.32*Math.cos(a),9.25+1.32*Math.sin(a),4.98,1.52,.29,.33,a+.36);
+    }
+    port(alloy,0,9.25,5.02,.72,.59);
+    port(amber,0,9.25,5.33,.31,.14,true);
+    panel(recess,0,14.67,4.74,9.73,2.86,1.64);
+    for(let i=-4;i<=4;i++) {
+      neon(Math.abs(i)===3?amber:white,i*1.057,14.79,5.61,.89,.68,.09);
+      panel(alloy,i*1.057,13.81,5.64,.93,.33,.25);
+    }
+    panel(alloy,0,16.12,4.97,10.5,.53,2.41);
+    panel(steel,0,17.36,0,10.63,.81,9.3);
+    panel(recess,0,18.6,0,1.69,2.08,2.33);
+    for(const x of [-4,4]){
+      panel(steel,x,19,-2.88,.26,3.5,.26);
+      neon(amber,x,20.82,-2.88,.32,.35,.32);
+    }
+  });
+}
+
+export function shieldBattery() {
+  return shell('Battery casemate',({panel,port,trim,neon})=>{
+    panel(steel,0,0,0,6.68,3.37,4.68);
+    panel(recess,0,.23,2.33,5.19,2.24,.48);
+    panel(ceramic,0,1.68,0,6.44,.52,5.1);
+    for(const side of sides){
+      panel(alloy,side*2.79,.39,1.83,1.28,2.33,1.94,-side*.24);
+      panel(red,side*2.1,1.97,.18,.66,.12,4.83);
+      port(steel,side*1.17,.23,2.81,.89,1.47);
+      port(recess,side*1.17,.23,4.55,.48,2.62);
+      for(let i=0;i<4;i++)trim(alloy,side*1.17,.23,3.63+i*.38,.51,.78);
+      port(alloy,side*1.17,.23,5.91,.57,.67);
+      port(recess,side*1.17,.23,6.26,.39,.05);
+      neon(amber,side*2.86,.66,2.84,.46,.16,.09);
+    }
+    for(let i=-2;i<=2;i++)panel(steel,i*.56,1.98,-1.17,.32,.21,1.41);
+  });
+}

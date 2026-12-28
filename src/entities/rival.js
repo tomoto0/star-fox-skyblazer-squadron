@@ -1,3 +1,4 @@
+import { pursuitDepth } from '../game/drive.mjs';
 import { sweptContact } from '../core/util.js';
 import * as THREE from 'three';
 import { buildArwing } from './shipFactory.js';
@@ -267,7 +268,9 @@ export class RivalDuel {
     }
 
     // Steer smoothly toward current combat waypoint
-    _v1.copy(this.wp).sub(this.pos);
+    _v1.copy(this.wp);
+    if (!this._tailing) _v1.z = pursuitDepth(this.wp.z, player);
+    _v1.sub(this.pos);
     const dist = _v1.length();
     if (dist > 1) _v1.multiplyScalar(1 / dist);
     const baseSpd = this.tier >= 2 ? (this.phase >= 2 ? 122 : 108) : (this.phase >= 2 ? 104 : 90);

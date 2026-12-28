@@ -255,3 +255,24 @@ for(const wave of [17,18,19,20,21]){
   assert.equal(heard[0].event,'scraping');
 }
 console.log('Radio across all 26 waves, boss tips, corrections, probability and stale warnings verified.');
+
+{
+  const {g,f,heard}=flight(4);
+  const ship=()=>({alive:true,mesh:{visible:true,position:{x:2,y:10,z:-160}}});
+  const pack=Array.from({length:7},ship);
+  pack[6].ground=true;
+  g.enemies.list=pack;
+  f.update();assert.equal(heard.length,0);
+  pack[6].ground=false;
+  g.hud.radioBusy=true;
+  f.update();assert(f.pending.has('swarm'));
+  g.hud.radioBusy=false;
+  pack[6].dying=true;
+  f.update();assert.equal(heard.length,0);
+  pack[6].dying=false;f.update();f.update();
+  assert.deepEqual(heard.map(c=>c.text),['Too many enemies!']);
+  for(const wave of [5,7]){
+    g.wave=wave;f.begin();f.update();
+  }
+  assert.equal(heard.length,2);
+}

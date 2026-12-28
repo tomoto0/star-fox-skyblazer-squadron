@@ -1,12 +1,13 @@
+import { CRUISE, BOOST, BRAKE } from '../../src/game/drive.mjs';
 import {strict as assert} from 'node:assert';
 import {readdirSync, readFileSync} from 'node:fs';
-import {radio, COMMS, briefings, lessons, lessonHint, RADIO_GAP} from '../../src/core/radio.mjs';
+import {radio, COMMS, briefings, lessons, lessonHint, lessonCue, RADIO_GAP} from '../../src/core/radio.mjs';
 import {makeCourse, courseContact, flightLine, animateCourse} from '../../src/world/course.mjs';
 import {releaseInterceptor,attackOffset} from '../../src/world/intercepts.mjs';
 
 const assets=new URL('../../assets/audio/squad/',import.meta.url);
 const files=new Set(readdirSync(assets).filter(name=>name.endsWith('.mp3')));
-assert.equal(radio.size,220);
+assert.equal(radio.size,224);
 for(const w of [1,2]){
   const plan=lessons[w];
   assert.equal(plan[0].at,0);
@@ -20,6 +21,13 @@ for(const w of [1,2]){
   }
 }
 assert(lessons[1].some(c=>c.text.includes('magnetic') && c.text.includes('weak spots')));
+const roll=lessons[2].find(c=>c.lesson==='double');
+for (const [input,action] of [[{},'left or right arrow'],[{touch:{enabled:true}},'Tap Roll'],[{gamepad:{connected:true}},'either bumper']]) {
+  const cue=lessonCue(roll,input);
+  assert.equal(radio.get(cue.text),cue);
+  assert(cue.text.includes(action) && cue.text.includes('deflect'));
+  assert.equal(cue.at,54);
+}
 const signoffs=['All clear!', 'Rift closed.', 'We did it!'].map(text=>radio.get(text));
 assert(signoffs.every(c=>c.gapBefore>=.25));
 assert(.76+signoffs.reduce((t,c)=>t+c.gapBefore+c.duration+.1,0)<4.7);
@@ -55,7 +63,7 @@ for (let wave=1;wave<=26;wave++) {
   assert.equal(radio.get(briefings[wave].text),briefings[wave]);
   const boss=[3,6,9,12,14,16,18,21,26].includes(wave);
   for (const sequence of (boss?[0]:[0,1,2])) {
-    for (const [fps,speed] of [[20,94.3],[30,46],[60,23]]) {
+    for (const [fps,speed] of [[20,CRUISE*BOOST],[30,46],[60,CRUISE*BRAKE]]) {
       const c=makeCourse(wave,sequence,boss), plan=c.intercept;
       tactics.add([plan.type,plan.motion,plan.gap,plan.lead].join('/'));
       let s=boss?-138:-248, elapsed=0;
@@ -91,4 +99,4 @@ for (let wave=1;wave<=26;wave++) {
   }
 }
 assert.equal(tactics.size,26);
-console.log('Checked '+radio.size+' radio clips, 15 control lessons, 26 briefings, '+spawns+' intercepts and '+samples+' flight positions.');
+console.log('Checked '+radio.size+' radio clips, 16 control lessons, 26 briefings, '+spawns+' intercepts and '+samples+' flight positions.');

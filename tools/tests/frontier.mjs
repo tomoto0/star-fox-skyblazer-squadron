@@ -1,3 +1,4 @@
+import { CRUISE, BOOST, BRAKE } from '../../src/game/drive.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {stat} from 'node:fs/promises';
@@ -58,7 +59,7 @@ test('the sweep detects a direct hit at each speed, but permits side and high pa
   for(const wave of [22,23,24,25]) {
     const [a]=hazardPlan(wave,0);
     const y=a.shape.jet ? 39:a.y;
-    for(const speed of [23,46,94.3])for(const fps of [20,30,60,120]) {
+    for(const speed of [CRUISE*BRAKE,46,CRUISE*BOOST])for(const fps of [20,30,60,120]) {
       let hit=false;
       const step=speed/fps;
       for(let d=35;d> -38;d-=step){
@@ -85,7 +86,7 @@ test('rail lances leave a reaction window at hazard crossings and cannot fire fr
   assert(!clearRailWindow([],48,0,46,192));
   assert(clearRailWindow([],118,0,46,192));
   const [event]=hazardPlan(22,0);
-  for(const scroll of [23,46,94.3]){
+  for(const scroll of [CRUISE*BRAKE,46,CRUISE*BOOST]){
     const depth=145, side=74;
     const eta=depth/(.35*scroll+192*depth/Math.hypot(depth,side));
     assert(!clearRailWindow([{event,ahead:eta*scroll}],depth,side,scroll,192));

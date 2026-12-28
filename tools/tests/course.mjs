@@ -1,8 +1,9 @@
+import { CRUISE, BOOST, BRAKE } from '../../src/game/drive.mjs';
 import assert from 'node:assert/strict';
 import { MeshBasicMaterial } from 'three';
 import {
   makeCourse, sectionType, animateCourse, advanceCourse,
-  flightLine, courseContact, markScrape,
+  flightLine, courseContact, markScrape, bluffWidth,
 } from '../../src/world/course.mjs';
 import { buildCourse } from '../../src/world/courseMesh.mjs';
 
@@ -98,6 +99,15 @@ for (let wave=1; wave<=26; wave++) {
   // Include the ground-level join between an elevated gate and its support.
   // After one push the pilot must be outside the wall, not stuck in a corner.
   const sweep=makeCourse(wave);
+  if (sweep.open) {
+    const f=sweep.sections[0].frames[4];
+    for(const sign of [-1,1]) for (const height of [.14,.35,.73,.88]) {
+      const y=f.floor+(f.rim-f.floor)*height;
+      const offset=f.w+bluffWidth(f,sign,y);
+      assert(courseContact(sweep,f.s,f.x+sign*(offset-.1),y,0,contact));
+      assert(!courseContact(sweep,f.s,f.x+sign*(offset+.1),y,0,contact));
+    }
+  }
   for (const p of sweep.sections) {
     for (let s=p.a;s<=p.b;s+=6) {
       for (let x=-80;x<=80;x+=7) for (let y=4;y<=116;y+=5) {
@@ -111,7 +121,7 @@ for (let wave=1; wave<=26; wave++) {
   }
 
   for (const sequence of (boss ? [0] : [0,1,2])) {
-    for (const [fps,speed] of [[20,94.3],[60,46],[120,23]]) {
+    for (const [fps,speed] of [[20,CRUISE*BOOST],[60,46],[120,CRUISE*BRAKE]]) {
       const c=makeCourse(wave,sequence,boss);
       const step=speed/fps;
       let s=c.first-3,score=0,finish=0;

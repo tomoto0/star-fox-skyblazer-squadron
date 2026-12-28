@@ -257,18 +257,19 @@ export function frontierFloor(zone,clock) {
     uniforms:{clock,tint:{value:C(zone.fog.color)}},
     defines:{LAND:zone.id==='jade'?1:zone.id==='mesa'?2:3},
     vertexShader:`
-      varying vec2 coord;uniform float clock;
+      varying vec2 coord; varying vec3 eye; uniform float clock;
       void main(){
         coord=vec2(position.x,uv.y);
         vec3 p=position;
         #if LAND==1
           p.z+=.19*sin(clock*1.4+coord.y*.21+p.x*.085);
         #endif
+        eye=cameraPosition-(modelMatrix*vec4(p,1.)).xyz;
         gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
       }`,
     fragmentShader:`
       ${noise}
-      uniform vec3 tint; uniform float clock;
+      varying vec3 eye; uniform vec3 tint; uniform float clock;
       varying vec2 coord;
       void main() {
         vec2 q=coord*.068;
@@ -278,8 +279,15 @@ export function frontierFloor(zone,clock) {
         #if LAND==1
           float r=grain(vec2(q.x,q.y*3.+clock*.91)+b*4.);
           float l=grain(vec2(q.x*.85,q.y*7.-clock*1.7)+2.*r);
-          col=mix(vec3(.009,.11,.16),vec3(.07,.84,.64),b*.46+r*.35+d*.19);
-          col+=vec3(.73,.95,.87)*smoothstep(.67,.85,l*.72+r*.28)*.86;
+          vec3 N=normalize(vec3((r-.5)*.42,1.,(l-.5)*.36+.07*sin(q.y*1.2+clock)));
+          vec3 V=normalize(eye), R=reflect(-V,N);
+          float fresnel=.028+.97*pow(1.-max(0.,dot(V,N)),5.);
+          vec3 canopy=mix(vec3(.016,.083,.049),vec3(.5,.9,.95),smoothstep(.14,.49,abs(R.y)+.2*d));
+          float shoal=smoothstep(55.,176.,abs(coord.x))*.26;
+          col=mix(vec3(.002,.048,.109),vec3(.016,.53,.44),b*.4+r*.24+d*.19+shoal);
+          col=mix(col,canopy,fresnel*.71);
+          col+=vec3(1.,.97,.83)*pow(max(0.,dot(R,normalize(vec3(.26,.27,-1.)))),97.);
+          col+=vec3(.54,.97,.94)*smoothstep(.67,.91,l*.52+r*.31+d*.17)*.64;
         #elif LAND==2
           float line=sin(q.y*7.+14.*b+3.2*d);
           col=mix(vec3(.14,.044,.063),vec3(.73,.32,.12),b*.63+d*.3+.07*line);

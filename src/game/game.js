@@ -1,5 +1,6 @@
+import { CRUISE as BASE_SCROLL, advanceDrive, resetDrive } from './drive.mjs';
 import { intercepts, wallTime } from './ordnance.mjs';
-import { briefings, radio, lessons, lessonHint } from '../core/radio.mjs';
+import { briefings, radio, lessons, lessonHint, lessonCue } from '../core/radio.mjs';
 import { FlightRadio } from '../core/flightRadio.mjs';
 import { courseName } from '../world/course.mjs';
 import { killReward } from './balance.mjs';
@@ -40,7 +41,6 @@ import { LeaderboardStore, formatRankScore, sanitizePilotName } from '../core/le
 import { LocalCheckpointRepository, restoreCheckpoint } from './checkpoints.js';
 import { SortieMenu } from '../ui/sortie.js';
 
-const BASE_SCROLL = 46;
 const CLEAR_DATA_KEY = 'skyblazer-squadron-clear-data-v1';
 const SETTINGS_KEY = 'skyblazer-settings-v1';
 const $ = (id) => document.getElementById(id);
@@ -109,6 +109,7 @@ export class Game {
     };
     this.sky = new Sky(this.scene);
     this.terrain = new Terrain(this.scene);
+    this.terrain.reflectSky(this.sky.uniforms);
     this.hazards = new HazardField(this.scene);
     this.props = new Props(this.scene, this);
     this.atmosphere = new Atmosphere(this.scene);
@@ -169,10 +170,10 @@ export class Game {
     // 4-tier graphics quality system with fast anti-freeze auto-guard.
     // Gameplay simulation always stays full-rate; visual budgets scale smoothly.
     this._qualityPresets = [
-      { id: 'high',     name: 'HIGH',     pixelCap: 1.50, bloomScale: 0.66, post: true,  ambientHz: 30, drawDistance: 1500, fxBudget: 1.00, hazeCount: 26, motes: true,  waterCpu: true,  showProps: true,  dynamicLight: true },
-      { id: 'balanced', name: 'BALANCED', pixelCap: 1.20, bloomScale: 0.52, post: true,  ambientHz: 24, drawDistance: 1320, fxBudget: 0.85, hazeCount: 16, motes: true,  waterCpu: true,  showProps: true,  dynamicLight: true },
-      { id: 'fast',     name: 'FAST',     pixelCap: 1.00, bloomScale: 0.40, post: false, ambientHz: 18, drawDistance: 1080, fxBudget: 0.60, hazeCount: 8,  motes: true,  waterCpu: false, showProps: true,  dynamicLight: true },
-      { id: 'lite',     name: 'LITE',     pixelCap: 0.85, bloomScale: 0.35, post: false, ambientHz: 12, drawDistance: 840,  fxBudget: 0.38, hazeCount: 0,  motes: false, waterCpu: false, showProps: true,  dynamicLight: false },
+      { id: 'high',     name: 'HIGH',     pixelCap: 1.50, bloomScale: 0.66, post: true,  ambientHz: 30, drawDistance: 1500, fxBudget: 1.00, hazeCount: 26, motes: true,  fineWaves: true,  showProps: true,  dynamicLight: true },
+      { id: 'balanced', name: 'BALANCED', pixelCap: 1.20, bloomScale: 0.52, post: true,  ambientHz: 24, drawDistance: 1320, fxBudget: 0.85, hazeCount: 16, motes: true,  fineWaves: true,  showProps: true,  dynamicLight: true },
+      { id: 'fast',     name: 'FAST',     pixelCap: 1.00, bloomScale: 0.40, post: false, ambientHz: 18, drawDistance: 1080, fxBudget: 0.60, hazeCount: 8,  motes: true,  fineWaves: false, showProps: true,  dynamicLight: true },
+      { id: 'lite',     name: 'LITE',     pixelCap: 0.85, bloomScale: 0.35, post: false, ambientHz: 12, drawDistance: 840,  fxBudget: 0.38, hazeCount: 0,  motes: false, fineWaves: false, showProps: true,  dynamicLight: false },
     ];
     // Modest CPU/mobile devices start at FAST (Bloom OFF) in Auto mode so frame 1 is silky-smooth.
     const modestHw = (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4) || this.input.touch.capable;
@@ -222,7 +223,7 @@ export class Game {
     this._resizeBloom();
     this.terrain?.setAmbientRate(q.ambientHz);
     this.terrain?.setDrawDistance(q.drawDistance);
-    this.terrain?.setWaterCpuEnabled(q.waterCpu);
+    this.terrain?.setWaterDetail(q.fineWaves);
     this.props?.setDrawDistance(q.drawDistance);
     this.props?.setEnabled(q.showProps);
     this.atmosphere?.setAmbientRate(q.ambientHz);
@@ -522,6 +523,7 @@ export class Game {
     this.player.laserLevel = 1;
     this.player.bombs = veteran ? 5 : 3;
     this.player.meter = 100;
+    resetDrive(this.player);
     this.hud?.setUpgrades?.(formatUpgradeBadges(this.upgradeRanks), 0);
   }
 
@@ -603,7 +605,7 @@ export class Game {
     this.input.deactivateMouse();
     Object.assign(this.player, {
       x:0, y:12, vx:0, vy:0, steerX:0, steerY:0, pointerReady:false,
-      invuln:0, fireCd:0, rollT:0, rollAngle:0, speedFactor:1, zShift:0,
+      invuln:0, fireCd:0, rollT:0, rollAngle:0,
     });
     this.hud.hideBoss();
     this.wingmates.reset();
@@ -881,6 +883,7 @@ export class Game {
     $('pause-screen').setAttribute('aria-hidden', 'true');
     this.hp = this.maxHp ?? 100;
     this.player.meter = 100;
+    resetDrive(this.player);
     this.player.invuln = 1.5;
     this.player.x = 0; this.player.y = 12;
     this.player.vx = 0; this.player.vy = 0;
@@ -1347,8 +1350,8 @@ export class Game {
         audio.missileLaunch(p.laserLevel);
       }
     }
-    const isBoost = this.input.boosting && p.meter > 2;
-    const isBrake = !isBoost && this.input.braking && p.meter > 2;
+    const isBoost = p.drive > 0;
+    const isBrake = p.drive < 0;
     if (isBoost && !this._wasBoosting) {
       audio.boost(true);
       this.particles.boostRing(p.x, p.y, PLAYER_Z + p.zShift + 2.5, 0x8ef4ff, 1.35);
@@ -1987,11 +1990,11 @@ export class Game {
   /* ================= wave flow ================= */
   _flightLesson() {
     const plan=lessons[this.wave];
-    const cue=plan?.[this.lessonIndex];
+    const cue=lessonCue(plan?.[this.lessonIndex],this.input);
     if (!cue || this.waveTimer<cue.at || this.hud.radioBusy) return;
     this.hud.say(cue.who,cue.text,cue.duration+.25,false,lessonHint(cue.lesson,this.input));
     const next=plan[++this.lessonIndex];
-    if (next) audio.prepareSpeech(next);
+    if (next) audio.prepareSpeech(lessonCue(next,this.input));
   }
 
   _updateWaveScript(dt) {
@@ -2409,6 +2412,11 @@ export class Game {
       else this._waveClear(1500);
     }
     const playing = this.state === 'playing' || this.state === 'waveclear' || this.state === 'finale';
+    if (this.state === 'playing' && !this._pendingClear) {
+      advanceDrive(this.player, this.input, dt, this.build?.boostRegenMul);
+    } else if (this.player.speedFactor !== 1 || this.player.drive) {
+      resetDrive(this.player);
+    }
     audio.updateEngine(
       this.player.speedFactor,
       clamp(Math.abs(this.player.vx) / 145, 0, 1),
@@ -2603,7 +2611,7 @@ export class Game {
   _updateHud(dt) {
     const P = this.player;
     this.hud.setBars(this.hp, P.meter, this.maxHp ?? 100);
-    this.hud.setFlightState(P.speedFactor);
+    this.hud.setFlightState(P.speedFactor, P.releaseDrive);
     this.hud.setScore(this.score);
     this.hud.setLives(Math.max(this.lives, 0));
     this.hud.setLaserLevel(P.laserLevel, this.build?.maxLaserLevel ?? 3);

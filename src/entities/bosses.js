@@ -1,3 +1,4 @@
+import { pursuitDepth } from '../game/drive.mjs';
 import { zenithArk } from '../refit/frontierFleet.mjs';
 import { nightjar, coronaEngine } from '../refit/polarFleet.mjs';
 import { gunTube, stationVents } from '../refit/artillery.mjs';
@@ -1055,7 +1056,7 @@ class BossBase {
       const s = sp * mul * travel;
       p.x = damp(p.x, mv.wp.x, s, dt);
       p.y = damp(p.y, mv.wp.y, s * 0.92, dt);
-      p.z = damp(p.z, mv.wp.z, s * 0.88, dt);
+      p.z = damp(p.z, pursuitDepth(mv.wp.z, player, -95 - this.bodyRadius), s * 0.88, dt);
     }
 
     this.offscreen = (Math.abs(p.x) > 195 || p.y > 135 || p.y < -28 || p.z < -410);
@@ -1746,7 +1747,11 @@ export class EmberSerpent extends BossBase {
       );
     }
 
-    if (lerpSpd > 0) head.position.lerp(this.headPos, Math.min(1, dt * lerpSpd));
+    if (lerpSpd > 0) {
+      _v1.copy(this.headPos);
+      _v1.z = pursuitDepth(this.headPos.z, player, -82);
+      head.position.lerp(_v1, Math.min(1, dt * lerpSpd));
+    }
     head.lookAt(player.x, player.y, PLAYER_Z);
     this._bossTag.position.set(head.position.x, head.position.y + 18, head.position.z);
     this.offscreen = (Math.abs(head.position.x) > 195 || head.position.y > 135 || head.position.y < -28 || head.position.z < -410);
@@ -2515,7 +2520,7 @@ export class Nightjar extends DualReactorBoss {
     this.bankingBack=Math.abs(dx)>62 && dx*Math.cos(t*1.18)<0;
     pos.x=damp(pos.x,clamp(dx+.33*player.x,-110,110),speed,dt);
     pos.y=damp(pos.y,45+19*Math.sin(t*1.97-.9),speed,dt);
-    pos.z=damp(pos.z,-160-46*Math.cos(t*.96),1.43,dt);
+    pos.z=damp(pos.z,pursuitDepth(-160-46*Math.cos(t*.96),player,-95-this.bodyRadius),1.43,dt);
     this.group.rotation.z=damp(this.group.rotation.z,-.54*Math.cos(t*1.18),3.4,dt);
     this.group.rotation.x=.19+.13*Math.sin(t*1.97);
     this.group.rotation.y=clamp((player.x-pos.x)*.0034,-.31,.31);
@@ -2560,7 +2565,7 @@ export class CoronaEngine extends DualReactorBoss {
     if (this.phase===1) {
       pos.x=damp(pos.x,clamp(.24*player.x+75*Math.sin(t*.93+.3*Math.sin(t*1.67)),-119,119),2.84,dt);
       pos.y=damp(pos.y,74+9*Math.cos(t*1.39),2.54,dt);
-      pos.z=damp(pos.z,-224-68*Math.cos(t*.94),1.61,dt);
+      pos.z=damp(pos.z,pursuitDepth(-224-68*Math.cos(t*.94),player,-95-this.bodyRadius),1.61,dt);
     } else {
       this._maneuver(dt,player,{
         xRange:113,yBase:78,yRange:14,zNear:-142,zFar:-385,
@@ -2641,7 +2646,7 @@ export class ZenithArk extends DualReactorBoss {
       // reactors remain inside the vertical flight envelope.
       p.x=damp(p.x,76*Math.sin(t*.8)+player.x*.14,2.34,dt);
       p.y=damp(p.y,58+18*Math.sin(t*1.42+.52),2,dt);
-      p.z=damp(p.z,-244-58*Math.cos(.83*t),1.6,dt);
+      p.z=damp(p.z,pursuitDepth(-244-58*Math.cos(.83*t),player,-95-this.bodyRadius),1.6,dt);
       this.group.rotation.z=.53*Math.sin(.91*t);
     } else {
       this._maneuver(dt,player,{xRange:109,yBase:61,yRange:25,zNear:-164,zFar:-415,
