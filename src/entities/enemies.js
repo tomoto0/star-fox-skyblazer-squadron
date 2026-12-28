@@ -606,10 +606,20 @@ export class Enemies {
       }
     }
 
+    // Avoid releasing an overdue ambush, an elite wave and the next
+    // scheduled formation simultaneously at the mouth of a narrow pass.
+    const next=game.events?.[game.eventIdx];
+    const busy=!!corridor || this.queue.length>1 || this.list.length>=7 ||
+      (next && (next.kind==='form'||next.kind==='taskforce') && next.t-game.waveTimer<1.35);
+    if (corridor) {
+      this.eliteTimer=Math.max(this.eliteTimer??0,1.2);
+      this.ambushTimer=Math.max(this.ambushTimer??0,2.15);
+    }
     // random elite / ground spawns (progressively denser in later stages)
     this.eliteTimer = (this.eliteTimer ?? 7) - dt;
-    if (this.eliteTimer <= 0 && patrol && !corridor && !game.boss && !game.rival?.active && !game.waveSpec?.boss && (game.wave ?? 1) >= 2) {
+    if (this.eliteTimer <= 0 && patrol && !busy && !game.boss && !game.rival?.active && !game.waveSpec?.boss && (game.wave ?? 1) >= 2) {
       const w = game.wave ?? 1;
+      this.ambushTimer=Math.max(this.ambushTimer??0,1.8);
       this.eliteTimer = Math.max(3.4, rand(8.6, 12.8) - Math.max(0, w - 2) * 0.36);
       const overWater = game.zone?.id === 'sea';
       const roll = Math.random();
@@ -644,14 +654,15 @@ export class Enemies {
     }
 
     // Progressive multi-vector ambushes: water/surface breachers, sky dive-bombers, left/right raiders & edge missile salvos!
-    if (patrol && !corridor) this._updateAmbushDirector(dt, player, proj, game);
+    if (patrol && !busy) this._updateAmbushDirector(dt, player, proj, game);
 
     const wingmates = game.wingmates?.list ?? [];
     const earlyBarrage = this.difficultyWave <= 3;
     // Only accelerate ordinary weapon cooldowns. Keep movement, warnings,
     // burst spacing and the independent boss/rival timers in real seconds.
     const reloadRate = enemyReloadRate(this.difficultyWave);
-    const reloadDt = dt * reloadRate;
+    const confined=!!this.terrain?.courseAt(PLAYER_Z,54);
+    const reloadDt = dt * reloadRate * (confined ? .86 : 1);
     for (const w of wingmates) w.targetedBy = 0;
 
     for (let i = this.list.length - 1; i >= 0; i--) {
@@ -2329,8 +2340,17 @@ export class Enemies {
     } else {
       // Fit the whole silhouette, preserving room at the diagonal bevels.
       const dx=Math.max(0,f.w-pad),dy=Math.max(0,f.h-pad);
-      const x=e.run ? this._offset.x : clamp((p.x-f.x)/Math.max(1,dx),-.83,.83);
-      const y=e.run ? this._offset.y : clamp((p.y-f.y)/Math.max(1,dy),-.66,.66);
+      let x=e.run ? this._offset.x : clamp((p.x-f.x)/Math.max(1,dx),-.83,.83);
+      let y=e.run ? this._offset.y : clamp((p.y-f.y)/Math.max(1,dy),-.66,.66);
+      // Taking the centre of the next gate should not put the pilot on
+      // a collision course with a whole formation. Bank to a consistent
+      // shoulder on the last half-second of a pass. Mines hold their line.
+      if (p.z>-76 && e.type!=='mine') {
+        const k=clamp((p.z+76)/40,0,1);
+        e.breakSide ??= e.run?.side ?? (Math.abs(x)>.25?Math.sign(x):e.routeSide);
+        x+=(e.breakSide*.94-x)*k;
+        y+=(-e.breakSide*.39-y)*k;
+      }
       p.x+=(f.x+dx*x-p.x)*f.weight;
       p.y+=(f.y+dy*y-p.y)*f.weight;
     }
@@ -2379,6 +2399,7 @@ export class Enemies {
     if (this.ambushTimer > 0) return;
 
     const w = game.wave ?? this.difficultyWave ?? 1;
+    this.eliteTimer=Math.max(this.eliteTimer,1.8);
     this.ambushTimer = Math.max(2.7, rand(7.6, 10.2) - (w - 1) * 0.34);
 
     const zid = game.zone?.id ?? 'sea';
@@ -2684,6 +2705,8 @@ export class Enemies {
     const w = e.allyTarget && e.allyTarget.hidden <= 0 && e.allyTarget.mesh.visible && e.allyTarget.hp > 0 ? e.allyTarget : null;
     const target = w ?? player;
     const targetZ = w ? w.z : PLAYER_Z;
+    // Keep a minimum reaction distance on direct burst follow-ups too.
+    if (!w && p.z>PLAYER_Z-28 && p.z<PLAYER_Z+8) return;
     const shotType = w && (type === 'orb' || type === 'bolt') && Math.random() < .70 ? 'homing' : type;
     const shot = BULLET[shotType] ?? BULLET.orb;
     const distance = Math.hypot(target.x - p.x, target.y - p.y, targetZ - p.z);

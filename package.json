@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node --test tools/tests/balance.mjs tools/tests/course.mjs tools/tests/contact.mjs tools/tests/ending-media.mjs tools/tests/flight-visuals.mjs tools/tests/squad.mjs"
+    "test": "node --test tools/tests/balance.mjs tools/tests/course.mjs tools/tests/contact.mjs tools/tests/ending-media.mjs tools/tests/flight-visuals.mjs tools/tests/squad.mjs tools/tests/bosses.mjs"
   },
   "keywords": [],
   "author": "",

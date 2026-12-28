@@ -1,0 +1,83 @@
+// Coordinates in the player's XY plane. The primary burst commits to the
+// position advertised during wind-up. Follow-up waves never reacquire it.
+export const specials = {
+   3: { name:'TIDAL FAN',      cue:'CLIMB OR DIVE',  color:0x32edff, warm:1.32, rest:5.5 },
+   6: { name:'SLUICE LOCK',    cue:'SLIP BETWEEN',   color:0xffba49, warm:1.26, rest:5.3 },
+   9: { name:'MAGMA BREATH',   cue:'CROSS THE ARC',  color:0xff572f, warm:1.18, rest:5.1 },
+  12: { name:'BATTERY SWEEP',  cue:'CHANGE ALTITUDE',color:0xffab58, warm:1.14, rest:4.9 },
+  14: { name:'ECLIPSE BLOOM',  cue:'DODGE DIAGONALLY',color:0xeb78ff,warm:1.12, rest:4.8 },
+  16: { name:'RIFT COLLAPSE',  cue:'FIND THE GAP',   color:0x63eaff, warm:1.10, rest:4.6 },
+};
+
+// A focused beam holds its own against armour even if no laser pickup
+// was found during the short approach. Wider spreads still deal more
+// total damage per trigger pull, but cannot erase all phases at once.
+export function weakDamage(damage,level,vent) {
+  const focus=level===1 ? 1.74 : level===2 ? 1.06 : level===3 ? .77 : .60;
+  return damage*focus*(vent ? 3.5 : 2);
+}
+
+export function makeVolley(wave,phase,index) {
+  const shots=[];
+  const sign=index%2 ? -1:1;
+  const add=(at,x,y,type,speed,port=0)=>shots.push({at,x,y,type,speed,port});
+  const late=phase>1, final=phase===3;
+  switch (wave) {
+    case 3:
+      // A broad sheet with two delayed, outside-in torpedoes.
+      for (let i=-3;i<=3;i++) add(.055*Math.abs(i),i*14,Math.abs(i)*2*sign,'wave',98,Math.sign(i));
+      if (late) for(const s of [-1,1]) add(.62,s*48,sign*23,'torpedo',86,s);
+      break;
+    case 6:
+      // Two vertical shutters close in sequence. A gap remains on the far side.
+      for (let j=0;j<2;j++) for(let i=-2;i<=2;i++)
+        add(j*.53,sign*(j?26:0),i*16,j?'heavy':'bolt',j?105:125,j?-sign:sign);
+      if (late) for(const s of [-1,1]) add(.91,-sign*24,s*17,'rail',161,-sign);
+      break;
+    case 9:
+      // One continuous jaw sweep. The second arc returns above the first.
+      for(let i=-4;i<=4;i++) {
+        add((i+4)*.09,sign*i*12,4*Math.sin(i),'superwave',119);
+        if (late) add(.78+(4-i)*.056,sign*i*11,-sign*18+3*Math.cos(i),'plasma',138);
+      }
+      break;
+    case 12:
+      // Port, then starboard. The guns walk across two decks.
+      for(let i=-3;i<=3;i++) {
+        add(.048*(i+3),sign*i*15,0,'rail',174,-sign);
+        add(.58+.048*(3-i),sign*i*15,sign*20,'bolt',148,sign);
+      }
+      if(late) for(const s of [-1,1]) add(.98,s*32,-sign*20,final?'swarm':'cluster',96,s);
+      break;
+    case 14:
+      // Offset the second set of petals by half a sector.
+      for(let j=0;j<2;j++) for(let i=0;i<8;i++) {
+        const a=(i+j*.5)*Math.PI/4;
+        add(.53*j,Math.cos(a)*(j?39:20),Math.sin(a)*(j?32:18),j?'venom':'plasma',126,Math.sign(Math.cos(a)));
+      }
+      add(0,0,0,'rail',163);
+      if(late) for(const s of [-1,1]) add(.94,s*37,sign*16,final?'pursuit':'spiral',85,s);
+      break;
+    case 16:
+      // Two missing spokes form the same escape corridor in both rings.
+      for(let j=0;j<2;j++) for(let i=1;i<11;i++) {
+        const a=(i+index*3)*Math.PI/6;
+        add(.62*j,Math.cos(a)*(j?21:43),Math.sin(a)*(j?18:37),j?'wave':'bolt',j?134:120,Math.sign(Math.cos(a)));
+      }
+      add(.34,0,0,'rail',166);
+      if(late) for(const s of [-1,1]) add(1.04,s*32,-s*22,final?'spiral':'torpedo',99,s);
+      break;
+    default: throw new RangeError('No boss volley for wave '+wave);
+  }
+  return shots.sort((a,b)=>a.at-b.at);
+}
+
+// Compensate for forward rail motion so a bolt follows the warning line
+// even when the firing ship is substantially off-axis.
+export function firingVector(out,from,to,speed,drift) {
+  out.subVectors(to,from).normalize();
+  const rate=drift*out.z+Math.sqrt(Math.max(0,speed*speed-drift*drift*(1-out.z*out.z)));
+  out.multiplyScalar(rate);
+  out.z-=drift;
+  return out;
+}

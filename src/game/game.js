@@ -1,8 +1,11 @@
+import { intercepts, wallTime } from './ordnance.mjs';
 import { briefings, radio } from '../core/radio.mjs';
 import { courseName } from '../world/course.mjs';
 import { killReward } from './balance.mjs';
 import { EndingMovie } from '../ui/endingMovie.js';
-import { sweptContact } from '../core/util.js';
+import { weakDamage } from '../entities/volley.mjs';
+import { BossArsenal } from '../entities/bossArsenal.mjs';
+import { sweptContact, toonGradient } from '../core/util.js';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -1194,7 +1197,7 @@ export class Game {
       pan: meta?.pan ?? 0,
       isStructure: !!meta?.isStructure,
     });
-    this.player.invuln = 0.8;
+    this.player.invuln = this.terrain.courseAt(PLAYER_Z,30) ? 1.28 : (heavy ? 1.05 : .86);
     this._breakCombo();
     // iconic first-hit coaching from a wingmate
     if (src === 'bullet' && !this._rollHinted) {
@@ -1462,12 +1465,16 @@ export class Game {
       if (!b.active) continue;
       const bp = b.mesh.position;
       const speed = b.vel.length();
-      let best = null, bestD = 48;
+      let best = null, bestD = Infinity;
       for (const candidate of targets) {
         const pos = candidate.pos();
         const d = _v2.copy(pos).sub(bp).length();
-        // Ignore a closer ship behind the bolt instead of masking the forward target.
-        if (d < bestD && _v2.dot(b.vel) > 0.76 * speed * d) {
+        // Start guiding an aligned shot before it enters the capital
+        // ship's outer shell. The old 48-unit range was shorter than the
+        // hull radius of the last three bosses.
+        const range=candidate.isWeak ? 48+this.boss.bodyRadius : 48;
+        const cosine=candidate.isWeak && d>48 ? .955 : .76;
+        if (d<range && d<bestD && _v2.dot(b.vel)>cosine*speed*d) {
           bestD = d;
           best = candidate;
         }
@@ -1487,6 +1494,21 @@ export class Game {
   }
 
   /* ================= collisions ================= */
+  // Shorten each shot to the nearest wall before testing contacts. A
+  // target in front of a thin beam still gets hit, one behind it does not.
+  _clipShot(b) {
+    const end=b.mesh.position;
+    const c=this.terrain.courseImpact(b);
+    b.wall=c ? (c.metal ? 2:1) : 0;
+    if (Math.max(end.z,b.previous.z)<-175) return;
+    let nearest=Infinity;
+    this.forEachWorldObstacle((x,y,z,r,h,_damage,_mesh,metal)=>{
+      const t=wallTime(b.previous,end,x,y,z,r,h,this.terrain._scrollStep);
+      if (t<nearest) { nearest=t; b.wall=metal ? 2:1; }
+    });
+    if (nearest<=1) end.lerpVectors(b.previous,end,nearest);
+  }
+
   _collisions(dt) {
     const P = this.player;
     const playerPos = (this._collisionCenter ??= new THREE.Vector3()).set(P.x, P.y, PLAYER_Z);
@@ -1495,13 +1517,7 @@ export class Game {
     for (const pool of [this.proj.lasers,this.proj.alasers,this.proj.ebullets]) {
       for (const b of pool) {
         if (!b.active) continue;
-        const course=this.terrain.courseImpact(b);
-        if (!course) continue;
-        b.active=b.mesh.visible=false;
-        if (pool===this.proj.ebullets) b.targetWingmate=null;
-        const p=b.mesh.position;
-        if (course.metal) this.particles.structureHit(p.x,p.y,p.z,.73);
-        else this.particles.terrainChip(p.x,p.y,p.z,this.zone.id,.73);
+        this._clipShot(b);
       }
     }
     /* player lasers vs enemies / boss */
@@ -1536,7 +1552,7 @@ export class Game {
           this.particles.impact(bp.x, bp.y, bp.z, hit.kind === 'weak' ? 'heavy' : 'orb', hit.kind === 'weak' ? 1.15 : 0.78);
           this.boss.addScorch(bp);
           if (hit.kind === 'weak') {
-            const wDmg = b.dmg * 2 * (this.build?.bossWeakMul ?? 1);
+            const wDmg = weakDamage(b.dmg,b.level,this.boss.arsenal.vent>0) * (this.build?.bossWeakMul ?? 1);
             const died = hit.wp.hit(wDmg);
             this.boss.damage(wDmg);
             if (died) { this.explodeAt(bp, true, { scaleMul: 1.3 }); this.addScore(200); this.timeScale = Math.min(this.timeScale, 0.65); }
@@ -1551,7 +1567,7 @@ export class Game {
       if (!consumed) {
         for (const eb of this.proj.ebullets) {
           if (!eb.active || eb.deflected || (!eb.homing && !eb.shootable)) continue;
-          if (bp.distanceTo(eb.mesh.position) < 4.6) {
+          if (intercepts(b.previous,bp,eb.previous,eb.mesh.position,4.6)) {
             eb.active = false; eb.mesh.visible = false; eb.targetWingmate = null; eb.splitT = 0;
             this._recordHit();
             this.addScore(15);
@@ -1574,9 +1590,22 @@ export class Game {
       if (!b.active) continue;
       const bp = b.mesh.position;
       let consumed = false;
+      if (b.cover) {
+        for (const eb of this.proj.ebullets) {
+          if (!eb.active || eb.deflected || !eb.shootable ||
+              !intercepts(b.previous,bp,eb.previous,eb.mesh.position,4)) continue;
+          eb.active=eb.mesh.visible=false;
+          eb.targetWingmate=null;
+          eb.splitT=0;
+          this.particles.sparks(bp.x,bp.y,bp.z,.9,0x94ffda);
+          consumed=true;
+          break;
+        }
+      }
+      if (consumed) { b.active=b.mesh.visible=false; continue; }
       for (const e of this.enemies.list) {
         if (e.dying) continue;
-        if (bp.distanceTo(e.mesh.position) < e.radius + 2.4) {
+        if (sweptContact(b.previous,bp,e.mesh.position,e.radius+2.4,bp)) {
           audio.enemyHit(1);
           this.particles.laserImpact(bp.x, bp.y, bp.z, 1, false);
           this.particles.emit(bp.x, bp.y, bp.z, { count: 4, speed: 12, color: 0xbfe8ff, life: 0.22, size: 1.6 });
@@ -1588,7 +1617,7 @@ export class Game {
         }
       }
       if (!consumed && this.boss?.alive) {
-        const hit = this.boss.hitTest(bp, 1.4);
+        const hit = this.boss.hitLaser(b.previous,bp,1.4);
         if (hit) {
           if (hit.kind === 'weak') { hit.wp.hit(b.dmg); this.boss.damage(b.dmg); }
           else this.boss.damage(b.dmg * Math.min(0.15, (this.boss.armorMult ?? 0.25) * 0.6));
@@ -1698,7 +1727,7 @@ export class Game {
       const t = clamp(-(x*dx + y*dy + z*dz) / (dx*dx + dy*dy + dz*dz || 1), 0, 1);
       const d = Math.hypot(x + dx*t, y + dy*t, z + dz*t);
       if (P.rolling && d < 9.5 * (this.build?.reflectRadMul ?? 1)) {
-        b.deflected = true;
+        b.deflected = true; b.wall=0;
         b.targetWingmate = null;
         // Aim reflected shot back toward the nearest enemy ahead for true Star Fox counters!
         const bp = b.mesh.position;
@@ -1767,49 +1796,31 @@ export class Game {
       if (e.type === 'mine' || e.dying) continue;
       // Fair grace during rear-overtake flyby: enemies streaking past Bowie's canopy wings never unfairly ram from behind!
       if ((e.entryMode === 'rear' || e.entryMode === 'rearPincer') && e.mesh.position.z > PLAYER_Z - 10) continue;
-      if (e.mesh.position.distanceTo(playerPos) < e.radius + 1.8) {
+      // The forgiving weapons target includes the whole wingspan. Test
+      // the narrower fuselage for rams, with less vertical reach on jets.
+      const body=e.mesh.position;
+      const airframe=!e.ground && e.tier!=='heavy';
+      const reach=e.radius*(airframe ? .72 : 1)+1.8;
+      const separation=Math.hypot(body.x-P.x,(body.y-P.y)*(airframe?1.38:1),body.z-PLAYER_Z);
+      if (separation < reach) {
         const pan = clamp((e.mesh.position.x - P.x) / 10, -0.82, 0.82);
         this.explodeAt(e.mesh.position, e.tier === 'heavy');
         this.enemies.kill(e, false);
-        const ramDmg = Math.round(12 * (1 + (clamp(this.wave ?? 1, 1, 16) - 1) * 0.10));
+        const glancing=separation>.72*reach;
+        const ramDmg = Math.round((glancing?8:12) * (1 + (clamp(this.wave ?? 1, 1, 16) - 1) * 0.075));
         this.damagePlayer(ramDmg, 'ram', { pan });
       }
     }
 
-    /* projectiles vs world obstacles (terrain rocks, cliffs & artificial structures block all fire solidly!) */
-    for (const b of this.proj.lasers) {
-      if (!b.active) continue;
-      const bp = b.mesh.position;
-      this.forEachWorldObstacle((cx, cy, cz, rh, hy, _dmg, _mesh, isStructure) => {
-        if (b.active && Math.abs(bp.y - cy) < hy && Math.hypot(bp.x - cx, bp.z - cz) < rh) {
-          b.active = false; b.mesh.visible = false;
-          if (isStructure) this.particles.structureHit(bp.x, bp.y, bp.z, 0.92);
-          else this.particles.terrainChip(bp.x, bp.y, bp.z, this.zone?.id, 0.86);
-        }
-      });
-    }
-    for (const b of this.proj.alasers) {
-      if (!b.active) continue;
-      const bp = b.mesh.position;
-      this.forEachWorldObstacle((cx, cy, cz, rh, hy, _dmg, _mesh, isStructure) => {
-        if (b.active && Math.abs(bp.y - cy) < hy && Math.hypot(bp.x - cx, bp.z - cz) < rh) {
-          b.active = false; b.mesh.visible = false;
-          if (isStructure) this.particles.structureHit(bp.x, bp.y, bp.z, 0.65);
-          else this.particles.terrainChip(bp.x, bp.y, bp.z, this.zone?.id, 0.65);
-        }
-      });
-    }
-    for (const b of this.proj.ebullets) {
-      if (!b.active) continue;
-      const bp = b.mesh.position;
-      if (bp.z < -175 || bp.z > 45) continue;
-      this.forEachWorldObstacle((cx, cy, cz, rh, hy, _dmg, _mesh, isStructure) => {
-        if (b.active && Math.abs(bp.y - cy) < hy && Math.hypot(bp.x - cx, bp.z - cz) < rh) {
-          b.active = false; b.mesh.visible = false; b.targetWingmate = null;
-          if (isStructure) this.particles.structureHit(bp.x, bp.y, bp.z, 0.72);
-          else this.particles.terrainChip(bp.x, bp.y, bp.z, this.zone?.id, 0.72);
-        }
-      });
+    for (const pool of [this.proj.lasers,this.proj.alasers,this.proj.ebullets]) {
+      for (const b of pool) {
+        if (!b.active || !b.wall) continue;
+        b.active=b.mesh.visible=false;
+        if (pool===this.proj.ebullets) b.targetWingmate=null;
+        const {x,y,z}=b.mesh.position;
+        if (b.wall===2) this.particles.structureHit(x,y,z,.78);
+        else this.particles.terrainChip(x,y,z,this.zone.id,.74);
+      }
     }
 
     /* solid world obstacles vs player: non-penetrable physical push-out ALWAYS (even while rolling or invulnerable!) */
@@ -1948,6 +1959,7 @@ export class Game {
     this.bossSpawned = true;
     const Cls = BOSS_BY_WAVE[this.wave];
     this.boss = new Cls(this.scene);
+    this.boss.arsenal=new BossArsenal(this.boss,this.wave,toonGradient());
     this.boss.group.traverse((o) => o.layers.enable(1));   // enemy-only fill light
     this._bossPhaseNum = 1;
     this.hud.showBoss(this.boss.name, this.boss.phaseCount ?? 2);
@@ -2351,6 +2363,7 @@ export class Game {
       if (this.state === 'playing' || this.state === 'finale') this.wingmates.update(dt, this.player, this.enemies, this.proj);
       if (this.boss?.alive) {
         this.boss.update({ dt, player: this.player, proj: this.proj, game: this, scroll, time: this.waveTimer });
+        this.boss.arsenal.update(dt,this,scroll);
         this.hud.setBossHp(this.boss.hp / this.boss.maxHp);
       }
       if (this.rival.active) this.rival.update(dt, this.player, this.proj, this);

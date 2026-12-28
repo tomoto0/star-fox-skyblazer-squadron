@@ -82,8 +82,11 @@ class Wingmate {
     this.scene = scene;
     this.def = def;
     this._courseLine = {};
+    this._aim = new THREE.Vector3();
     this.previous = new THREE.Vector3();
+    this.bossStation=def.role==='point' ? -57 : def.role==='escort' ? -39 : -75;
     this.station = def.role==='point' ? -79 : def.role==='escort' ? -52 : -105;
+    this._slot=this.station;
     this.name = def.name;
     this.color = def.color;
     this.mesh = buildArwing({ wing: def.wing, darkWing: def.darkWing, engine: def.engine, variant: def.variant });
@@ -238,6 +241,43 @@ class Wingmate {
     return best;
   }
 
+  // Nova covers an incoming seeker. The other two take separate flanks
+  // and engage exposed hardware when the escorts have been cleared.
+  _bossSupport(game,proj) {
+    const b=game.boss;
+    if (!b?.alive || this.danger>0) return false;
+    const aim=this._aim, origin=this.mesh.position;
+    let cover=false, best=Infinity;
+    if (this.def.role==='escort') {
+      for (const e of proj.ebullets) {
+        if (!e.active || !e.shootable || e.deflected || e.vel.z<10) continue;
+        const m=e.mesh.position, dz=origin.z-m.z;
+        if (dz<26 || dz>142) continue;
+        const d=origin.distanceTo(m);
+        if (d>best || d>165) continue;
+        best=d; cover=true;
+        aim.copy(m).addScaledVector(e.vel,d/(520+e.vel.z));
+      }
+    }
+    if (!cover && !b.offscreen) {
+      const side=this.def.role==='point' ? -1:1;
+      for (const w of b.weakpoints) {
+        if (!w.alive || !w.active) continue;
+        const v=w.worldPos(_v1);
+        if (v.z>this.z-24 || v.z<-355 || v.y<0) continue;
+        const cost=origin.distanceTo(v)-side*(v.x-b.pos().x)*.65;
+        if (cost<best) {best=cost;aim.copy(v);}
+      }
+    }
+    if (!Number.isFinite(best) || game.terrain.traceCourse(origin,aim)) return false;
+    if (!proj.fireAlly(origin,aim,this.color,cover)) return false;
+    this.fireCd=cover ? .62 : rand(.78,1.22);
+    this.gunKick=1;
+    game.particles.muzzle(this.x,this.y,this.z-4,.58,this.color);
+    audio.allyLaser();
+    return true;
+  }
+
   update(dt, player, enemies, proj, game) {
     this.previous.set(this.x,this.y,this.z);
     // Pause-safe queued wingmate laser bursts
@@ -300,6 +340,18 @@ class Wingmate {
       ty = clamp(this.wp.y + Math.sin(t * d.weaveFy + this.phase * 1.7) * d.weaveY, floorMin, 92);
       tz = this.wp.z + Math.sin(t * 0.7 + this.phase) * 6;
       lag = d.pace;
+    }
+
+    if (game.boss?.alive && this.state==='form' && !game.boss.offscreen) {
+      const hull=game.boss.segs?.[0]?.position ?? game.boss.pos();
+      const side=d.role==='point' ? -1 : 1;
+      const escort=d.role==='escort';
+      const range=escort ? 34 : 70+14*Math.cos(t*1.7+this.phase);
+      const anchor=escort ? player.x : hull.x*.52;
+      tx=clamp(anchor+side*range,-148,148);
+      ty=clamp((escort ? player.y:hull.y)+(d.role==='cover'?26:6)+10*Math.sin(t*1.9+this.phase),16,99);
+      tz=this.station;
+      lag=4.8;
     }
 
     // ---- Predictive 3D obstacle avoidance (rocks, cliffs, arches, towers & artificial structures) ----
@@ -367,10 +419,16 @@ class Wingmate {
     this.vy = damp(this.vy, clamp((ty - this.y) * lag + avoidY * 1.45, -maxV * 0.82, maxV * 0.85), resp, dt);
     // Each pilot gets depth to surge or brake without entering a peer's
     // tail during a crossing. Lateral and altitude patrols remain independent.
-    tz=clamp(tz,this.station-7,this.station+7);
+    // Shorten the formation continuously on the approach. The closest
+    // capital-ship hull stops at -95. Keep the nose of the lead craft
+    // in front of it even while chasing an escort or returning from repair.
+    const station=game.boss?.alive ? this.bossStation:this.station;
+    const spread=game.boss?.alive ? 2:7;
+    this._slot=damp(this._slot,station,6,dt);
+    tz=clamp(tz,this._slot-spread,this._slot+spread);
     this.vz = damp(this.vz, clamp((tz - this.z) * lag, -baseMaxV * 0.6, baseMaxV * 0.6), 12, dt);
     this.x += this.vx * dt; this.y += this.vy * dt;
-    this.z=clamp(this.z+this.vz*dt,this.station-7,this.station+7);
+    this.z=clamp(this.z+this.vz*dt,this._slot-spread,this._slot+spread);
 
     // ---- Hard non-penetration safety net: allies NEVER clip through cliffs, rocks, ground or structures ----
     if (game?.forEachWorldObstacle) {
@@ -456,7 +514,7 @@ class Wingmate {
           game?.particles?.muzzle?.(this.x, this.y, this.z - 4.2, 0.72, this.color);
           audio.allyLaser();
         }
-      } else this.fireCd = rand(0.6, 1.1);
+      } else if (!this._bossSupport(game,proj)) this.fireCd = rand(0.6, 1.1);
     }
 
     this.bombCd -= dt;
@@ -496,7 +554,7 @@ class Wingmate {
   }
 
   formUp(game) {
-    this.z=this.station;
+    this.z=this._slot=game.boss?.alive ? this.bossStation:this.station;
     this.x=this.def.role==='point' ? -23 : this.def.role==='escort' ? 23 : 0;
     this.y=this.def.role==='cover' ? 39 : 21;
     const line=game.terrain.wingLine(this.z,this._courseLine);

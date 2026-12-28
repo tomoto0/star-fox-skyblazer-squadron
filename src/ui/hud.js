@@ -35,7 +35,7 @@ export class Hud {
       waveStatus: $('wave-status'), waveTag: $('wave-tag'), waveZone: $('wave-zone'),
       waveHostiles: $('wave-hostiles'), waveProgFill: $('wave-progress-fill'),
       btnAuto: $('btn-hud-autofire'), btnMute: $('btn-hud-mute'), btnPause: $('btn-hud-pause'),
-      bossBar: $('boss-bar'), bossName: $('boss-name'), bossFill: $('boss-fill'),
+      volley: $('boss-volley'), bossBar: $('boss-bar'), bossName: $('boss-name'), bossFill: $('boss-fill'),
       waveBanner: $('wave-banner'), waveTop: $('wave-banner-top'), waveSub: $('wave-banner-sub'),
       alert: $('alert-banner'),
       bossFillLag: $('boss-fill-lag'), bossTicks: $('boss-ticks'), bossPhase: $('boss-phase'), bossSkull: $('boss-skull'),
@@ -280,7 +280,21 @@ export class Hud {
   setBossPhase(cur) {
     this.el.bossPhase.querySelectorAll('span').forEach((s, i) => s.classList.toggle('on', i < cur));
   }
-  hideBoss() { this.el.bossBar.classList.add('hidden'); }
+  setVolley(spec=null, fraction=0, vent=false) {
+    const el=this.el.volley;
+    const state=spec ? (vent ? 'vent' : spec.name) : '';
+    if (this._volley!==state) {
+      this._volley=state;
+      el.classList.toggle('hidden',!state);
+      el.classList.toggle('vent',vent);
+      if (spec) {
+        el.firstElementChild.textContent=vent ? 'VENTING' : spec.name;
+        el.lastElementChild.textContent=vent ? 'HIT WEAK POINTS' : spec.cue;
+      }
+    }
+    if (state) el.style.setProperty('--ready',fraction.toFixed(3));
+  }
+  hideBoss() { this.setVolley(); this.el.bossBar.classList.add('hidden'); }
 
   /* ---- item callout ---- */
   callout(text, icon = '◆', color = '#ffd36b') {

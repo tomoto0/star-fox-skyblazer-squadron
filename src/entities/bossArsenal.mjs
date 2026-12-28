@@ -1,0 +1,210 @@
+import * as THREE from 'three';
+import { buildBattery } from '../refit/bossBattery.mjs';
+import { specials, makeVolley, firingVector } from './volley.mjs';
+
+// Tapered aim rails stay legible when mobile WebGL limits line width to
+// one pixel. The narrow end is 24 units ahead of the pilot.
+function guides(color) {
+  const geo=new THREE.CylinderGeometry(.11,.32,1,6,1,true);
+  const mat=new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,
+    uniforms:{tint:{value:new THREE.Color(color)},power:{value:0},time:{value:0}},
+    vertexShader:`
+      varying float t;
+      void main() {
+        t=uv.y;
+        gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);
+      }`,
+    fragmentShader:`
+      uniform vec3 tint;
+      uniform float power,time;
+      varying float t;
+      void main() {
+        float tip=smoothstep(.95,.98,t);
+        float dash=step(.38,fract(11.*t-time*2.));
+        float a=.2+.46*dash+.34*tip;
+        gl_FragColor=vec4(tint*(1.8+tip)+vec3(.42*tip),a*power);
+      }`
+  });
+  const lines=new THREE.InstancedMesh(geo,mat,24);
+  lines.frustumCulled=false;
+  lines.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  lines.renderOrder=3;
+  const pose=new THREE.Object3D(), up=new THREE.Vector3(0,1,0), dir=new THREE.Vector3();
+  let n=0;
+  function trace(a,b,power) {
+    dir.subVectors(b,a);
+    const length=dir.length()*Math.max(.35,1-24/Math.max(1,dir.z));
+    dir.normalize();
+    pose.position.copy(a).addScaledVector(dir,length/2);
+    pose.quaternion.setFromUnitVectors(up,dir);
+    const width=.66+.50*power;
+    pose.scale.set(width,length,width);
+    pose.updateMatrix();
+    lines.setMatrixAt(n++,pose.matrix);
+  }
+  function flush(alpha,time) {
+    lines.visible=n>0;
+    lines.count=n;
+    if (n) {
+      lines.instanceMatrix.needsUpdate=true;
+      mat.uniforms.power.value=alpha;
+      mat.uniforms.time.value=time;
+    }
+    n=0;
+  }
+  return {lines,trace,flush};
+}
+
+function shock(color) {
+  // A rippled ion front expands from the physical barrel on discharge.
+  const mesh=new THREE.Mesh(new THREE.RingGeometry(.18,1,96,8),new THREE.ShaderMaterial({
+    transparent:true,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,depthWrite:false,
+    uniforms:{tint:{value:new THREE.Color(color)},power:{value:0},time:{value:0}},
+    vertexShader:`
+      varying vec2 p;
+      uniform float time;
+      void main(){
+        p=position.xy;
+        vec3 q=position;
+        float a=atan(p.y,p.x);
+        q.z=.10*sin(7.*a+time)*length(p)+.32*(1.-length(p));
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(q,1.);
+      }`,
+    fragmentShader:`
+      varying vec2 p;
+      uniform vec3 tint;
+      uniform float power,time;
+      void main(){
+        float a=atan(p.y,p.x);
+        float r=length(p)+.024*sin(6.*a+time)+.01*cos(11.*a-time);
+        float crest=exp(-abs(r-.88)*72.)+.47*exp(-abs(r-.69)*54.);
+        float rays=pow(.5+.5*sin(17.*a+time),8.)*smoothstep(.23,.86,r)*(1.-smoothstep(.85,1.,r));
+        gl_FragColor=vec4(tint*(1.4+crest)+vec3(.25*crest),power*(crest+.46*rays));
+      }`,
+  }));
+  mesh.renderOrder=4;
+  return mesh;
+}
+
+export class BossArsenal {
+  constructor(boss,wave,gradientMap) {
+    this.boss=boss;
+    this.wave=wave;
+    this.spec=specials[wave];
+    this.rig=buildBattery(wave,gradientMap,this.spec.color);
+    const parent=boss.segs?.[0] ?? boss.group;
+    parent.add(...this.rig.pair);
+    this.paths=guides(this.spec.color);
+    this.pulse=shock(this.spec.color);
+    this.fx=new THREE.Group();
+    this.fx.add(this.paths.lines,this.pulse);
+    this.fx.visible=false;
+    boss.scene.add(this.fx);
+    this.center=new THREE.Vector3();
+    this.from=new THREE.Vector3();
+    this.to=new THREE.Vector3();
+    this.vector=new THREE.Vector3();
+    this.lock=new THREE.Vector3();
+    this.plan=null;
+    this.index=0;
+    this.vent=0;
+    this.recoil=0;
+  }
+
+  // Attach the warning and the shot to the same joint, even when the
+  // serpent raises its head or the ship's articulated wing is banking.
+  origin(port) {
+    const side=port<0?1:0;
+    const part=this.rig.pair[side];
+    if (port && part && this.wave!==16 && this.wave!==9) {
+      part.localToWorld(this.from.copy(this.rig.port));
+      if (this.from.z<-58 && this.from.y>0) return this.from;
+    }
+    return this.from.copy(this.center);
+  }
+
+  update(dt,game,scroll) {
+    const boss=this.boss, cfg=this.spec;
+    const core=boss.headWeak ?? boss.core;
+    core.worldPos(this.center);
+    const visible=!boss.offscreen && this.center.z<-62 && this.center.y>=0 && this.center.y<139;
+    this.vent=Math.max(0,this.vent-dt);
+    this.recoil=Math.max(0,this.recoil-dt*3.2);
+    if (!visible) {
+      // A lost line of sight cancels a shot. Never discharge the remains
+      // of a burst at point-blank range after emerging from a dive.
+      this.plan=null;
+      boss.specialCd=Math.max(boss.specialCd,cfg.warm+.38);
+      this.fx.visible=false;
+      this.rig.animate(boss.time,0,this.recoil);
+      game.hud.setVolley();
+      return;
+    }
+    boss.specialCd-=dt;
+    if (!this.plan && boss.specialCd<=cfg.warm) {
+      const phase=boss.phase ?? game._bossPhaseNum;
+      this.plan=makeVolley(this.wave,phase,this.index++);
+      this.lock.set(game.player.x,game.player.y,-20);
+      this.next=0;
+      this.vent=0;
+      game.particles.weaponTelegraph(this.center.x,this.center.y,this.center.z,cfg.color,1.45);
+    }
+    const power=this.plan ? Math.min(1,1-Math.max(0,boss.specialCd)/cfg.warm) : 0;
+    this.rig.animate(boss.time,power,this.recoil);
+    this.fx.visible=!!this.plan || this.recoil>0;
+    if (this.plan) {
+      // Keep a clear beat around a special. Normal weapons resume after
+      // it, without banking up a second volley during the warning.
+      boss.fireCd=Math.max(.46,boss.fireCd);
+      if (boss.ringCd!=null) boss.ringCd=Math.max(.92,boss.ringCd);
+      const elapsed=-boss.specialCd;
+      const previous=this.next;
+      for(let i=this.next;i<this.plan.length;i++) {
+        const s=this.plan[i], delay=s.at-elapsed;
+        const src=this.origin(s.port);
+        const dst=this.to.set(this.lock.x+s.x,this.lock.y+s.y,this.lock.z);
+        if (delay>0) {
+          if (delay<=cfg.warm && (s.type==='rail'||s.type==='bolt'||s.type==='plasma'||s.type==='wave'||s.type==='superwave'||s.type==='heavy'||s.type==='venom'))
+            this.paths.trace(src,dst,power);
+          continue;
+        }
+        const dir=firingVector(this.vector,src,dst,s.speed,.35*scroll);
+        game.proj.fireEnemy(src,dir,s.type,s.speed);
+        if (previous===this.next) {
+          this.pulse.position.copy(src);
+          boss._broadsideFx(game,src,cfg.color,1.18);
+          this.recoil=1;
+        }
+        this.next++;
+      }
+      if (this.next===this.plan.length) {
+        this.plan=null;
+        this.vent=1.9;
+        boss.specialCd=cfg.rest-.25*(game._bossPhaseNum-1);
+      }
+    }
+    this.paths.flush(.53+.47*power,boss.time);
+    this.pulse.visible=power>0 || this.recoil>0;
+    if (this.pulse.visible) {
+      const pulse=this.pulse;
+      if (this.recoil===0) pulse.position.copy(this.center);
+      pulse.scale.setScalar(this.recoil>0?9+27*(1-this.recoil):12+10*(1-power));
+      pulse.material.uniforms.power.value=this.recoil||power*.68;
+      pulse.material.uniforms.time.value=boss.time*7;
+    }
+    const opening=this.vent>0 && boss.weakpoints.some(w=>w.active&&w.alive);
+    if (this.plan) game.hud.setVolley(cfg,power);
+    else if(opening) game.hud.setVolley(cfg,this.vent/1.9,true);
+    else game.hud.setVolley();
+  }
+
+  destroy() {
+    this.fx.removeFromParent();
+    for (const m of this.fx.children) {
+      if (m.isInstancedMesh) m.dispose();
+      m.geometry.dispose();m.material.dispose();
+    }
+    this.plan=null;
+  }
+}

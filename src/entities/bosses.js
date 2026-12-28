@@ -574,7 +574,7 @@ class BossBase {
 
   _phaseBurst(game, color = 0xffd080, scale = 1) {
     if (!game?.particles) return;
-    const p = this.group.position, fx = game.particles;
+    const p = this.segs?.[0]?.position ?? this.group.position, fx = game.particles;
     fx.flash(p.x, p.y, p.z, 1.85 * scale, color);
     fx.emit(p.x, p.y, p.z, { count: Math.round(16 * scale), speed: 34 * scale, color, color2: 0xffffff, life: 0.48, size: 3.2 * scale, drag: 2.3, spread: 2.2 });
     fx.ring(p.x, p.y, p.z, { color, from: 2.6 * scale, radius: 26 * scale, dur: 0.50, opacity: 0.36 });
@@ -584,14 +584,15 @@ class BossBase {
   _fireMissileFan(proj, game, origin, player, count = 4, type = 'swarm', spread = 26, color = 0xff7a4a) {
     if (!proj || !origin) return;
     this._broadsideFx(game, origin, color, 1.15);
+    const muzzle=this._muzzle ??= new THREE.Vector3();
     const half = (count - 1) * 0.5;
     for (let k = 0; k < count; k++) {
       const off = k - half;
       const sx = origin.x + off * 7.5;
       const sy = origin.y + Math.abs(off) * 2.2;
-      _v2.set(sx, sy, origin.z + 4);
-      _v1.set(player.x + off * spread, player.y + 10 + Math.abs(off) * 6, PLAYER_Z).sub(_v2);
-      proj.fireEnemy(_v2.clone(), _v1.clone(), type);
+      muzzle.set(sx, sy, origin.z + 4);
+      _v1.set(player.x + off * spread, player.y + 10 + Math.abs(off) * 6, PLAYER_Z).sub(muzzle);
+      proj.fireEnemy(muzzle.clone(), _v1.clone(), type);
     }
   }
 
@@ -601,12 +602,13 @@ class BossBase {
     if (game?.particles) {
       game.particles.ring(origin.x, origin.y, origin.z + 4, { color, from: 2.0, radius: 18, dur: 0.38, opacity: 0.50 });
     }
+    const muzzle=this._muzzle ??= new THREE.Vector3();
     const half = (count - 1) * 0.5;
     for (let k = 0; k < count; k++) {
       const off = count === 1 ? 0 : (k - half);
-      _v2.set(origin.x + off * 11, origin.y + (k % 2 ? 5 : -3), origin.z + 5);
-      _v1.set(player.x + off * 40, player.y + (k % 2 ? 14 : -8), PLAYER_Z).sub(_v2);
-      proj.fireEnemy(_v2.clone(), _v1.clone(), 'pursuit');
+      muzzle.set(origin.x + off * 11, origin.y + (k % 2 ? 5 : -3), origin.z + 5);
+      _v1.set(player.x + off * 40, player.y + (k % 2 ? 14 : -8), PLAYER_Z).sub(muzzle);
+      proj.fireEnemy(muzzle.clone(), _v1.clone(), 'pursuit');
     }
   }
 
@@ -636,16 +638,17 @@ class BossBase {
   _fireBossRailBarrage(proj, game, origin, player, count = 2, spread = 24) {
     if (!proj || !origin) return;
     const src = origin.clone();
+    const targetX=player.x, targetY=player.y;
     game?.particles?.weaponTelegraph?.(src.x, src.y, src.z + 4, 0x62ecff, 1.8);
     game?.particles?.ring?.(src.x, src.y, src.z + 4, { color: 0x62ecff, from: 2.0, radius: 22, dur: 0.36, opacity: 0.72 });
     const half = (count - 1) * 0.5;
     for (let k = 0; k < count; k++) {
       const off = count === 1 ? 0 : (k - half);
-      this._scheduleBossShot(0.32 + k * 0.14, () => {
+      this._scheduleBossShot(0.58 + k * 0.16, () => {
         if (!this.alive || this.offscreen) return;
         const pos = this.core ? this.core.worldPos(new THREE.Vector3()) : (this.headWeak ? this.headWeak.worldPos(new THREE.Vector3()) : src);
         game?.particles?.flash?.(pos.x, pos.y, pos.z + 4, 1.15, 0xb8f8ff);
-        _v1.set(player.x + off * spread, player.y + rand(-3, 3), PLAYER_Z).sub(pos);
+        _v1.set(targetX + off * spread, targetY, PLAYER_Z).sub(pos);
         proj.fireEnemy(pos, _v1.clone(), 'rail');
       });
     }
@@ -655,12 +658,13 @@ class BossBase {
   _fireBossClusterRain(proj, game, origin, player, count = 3, spread = 30) {
     if (!proj || !origin) return;
     this._broadsideFx(game, origin, 0xff6232, 1.2);
+    const muzzle=this._muzzle ??= new THREE.Vector3();
     const half = (count - 1) * 0.5;
     for (let k = 0; k < count; k++) {
       const off = count === 1 ? 0 : (k - half);
-      _v2.set(origin.x + off * 9, origin.y + 2, origin.z + 5);
-      _v1.set(player.x + off * spread, player.y + rand(-4, 6), PLAYER_Z).sub(_v2);
-      proj.fireEnemy(_v2.clone(), _v1.clone(), 'cluster');
+      muzzle.set(origin.x + off * 9, origin.y + 2, origin.z + 5);
+      _v1.set(player.x + off * spread, player.y + rand(-4, 6), PLAYER_Z).sub(muzzle);
+      proj.fireEnemy(muzzle.clone(), _v1.clone(), 'cluster');
     }
   }
 
@@ -691,8 +695,9 @@ class BossBase {
       }
       return;
     }
+    // Let exposed radiators cool before closing the barrier again.
     this._shieldPulseCd -= dt;
-    if (this._shieldPulseCd <= 0 && !this.offscreen) {
+    if (this._shieldPulseCd <= 0 && !this.offscreen && !(this.arsenal?.vent>0) && !this.arsenal?.plan) {
       this._shieldPulseCd = cooldown;
       this._shieldPulseT = duration;
       core.active = false;
@@ -744,7 +749,7 @@ class BossBase {
       w.worldPos(_v2);
       if (point.distanceTo(_v2) < w.radius + r) return { kind: 'weak', wp: w };
     }
-    if (point.distanceTo(this.group.position) < this.bodyRadius + r) return { kind: 'body', wp: null };
+    if (this.bodyRadius>0 && point.distanceTo(this.group.position) < this.bodyRadius + r) return { kind: 'body', wp: null };
     return null;
   }
 
@@ -782,6 +787,8 @@ class BossBase {
   }
 
   destroy() {
+    this.arsenal?.destroy();
+    this._bossShots.length=0;
     this.scene.remove(this.group);
     this.group.traverse((n) => {
       if (n.isInstancedMesh) n.dispose();
@@ -886,7 +893,7 @@ class BossBase {
         if (src) {
           src.worldPos(_v2);
         } else {
-          _v2.copy(this.group.position).add(_v1.set(rand(-20, 20), rand(-4, 14), rand(-12, 12)));
+          _v2.copy(this.pos()).add(_v1.set(rand(-20, 20), rand(-4, 14), rand(-12, 12)));
         }
         ctx.game.particles.smoke(_v2.x, _v2.y, _v2.z, hpRatio < 0.35 ? 1.35 : 0.9, 0x2a201e);
         if (hpRatio < 0.45 || Math.random() < 0.45) {
@@ -914,7 +921,9 @@ class BossBase {
   _maneuver(dt, player, opts = {}) {
     const p = this.group.position;
     const xRange = opts.xRange ?? 82;
-    const zNear = opts.zNear ?? -82;
+    // Even the closest rush must leave a physical lane for all three
+    // allies. Work from the scaled front of the hull, not its centre.
+    const zNear = Math.min(opts.zNear ?? -82,-95-this.bodyRadius);
     const zFar = opts.zFar ?? -335;
     const zMid = (zNear + zFar) * 0.5;
     const yBase = opts.yBase ?? p.y;
@@ -937,7 +946,12 @@ class BossBase {
       };
     }
     const mv = this._mv;
-    mv.t -= dt;
+    // Commit to a firing pass, then bleed speed as the heat vents.
+    // Never hold an exit or a re-entry at the edge of the screen.
+    const braced=!mv.mode.startsWith('offscreen');
+    const travel=braced && this.arsenal?.vent>0 ? .23 :
+      (braced && this.arsenal?.plan ? .66 : 1);
+    mv.t -= dt*travel;
 
     if (mv.t <= 0) {
       if (mv.mode === 'offscreenExit') {
@@ -1036,7 +1050,7 @@ class BossBase {
         : mv.mode === 'flankSweep' ? 1.65
         : mv.mode === 'retreatFar' ? 1.50
         : 1.05;
-      const s = sp * mul;
+      const s = sp * mul * travel;
       p.x = damp(p.x, mv.wp.x, s, dt);
       p.y = damp(p.y, mv.wp.y, s * 0.92, dt);
       p.z = damp(p.z, mv.wp.z, s * 0.88, dt);
@@ -1054,6 +1068,8 @@ class BossBase {
     // Fire dramatic re-entry counter-salvo once boss bursts cleanly back onto screen!
     if (mv.mode === 'offscreenReenter' && !mv.reenterFired && !this.offscreen) {
       mv.reenterFired = true;
+      this.specialCd=Math.max(2.85,this.specialCd);
+      this.fireCd=Math.max(.78,this.fireCd);
       opts.onReenter?.(mv.reenterDir);
     }
 
@@ -1225,18 +1241,6 @@ export class TempestRay extends BossBase {
       }
     }
 
-    // Signature Special: HYDRO-STORM BARRAGE (torpedo fan + violet pursuit seekers + Phase-2 DNA helix & superwave cross)
-    this.specialCd -= dt;
-    if (this.specialCd <= 0) {
-      this.specialCd = this.core.active ? 4.0 : 5.4;
-      this.core.worldPos(_v2);
-      this._fireMissileFan(proj, game, _v2, player, this.core.active ? 5 : 4, 'torpedo', 24, 0x59e6f6);
-      this._firePursuitSalvo(proj, game, _v2, player, 2, 0xc262ff);
-      if (this.core.active) {
-        this._fireWaveCross(proj, game, _v2, player, 4, 'superwave', this.time, 0x59e6f6);
-        this._fireBossHelixBoomerang(proj, game, _v2, player);
-      }
-    }
   }
 }
 
@@ -1471,20 +1475,6 @@ export class CascadeWarden extends BossBase {
       }
     }
 
-    // Signature Special: CITADEL SIEGE BARRAGE (4 swarm + 2 pursuit + cluster rain + rail vault beam + triple superwave)
-    this.specialCd -= dt;
-    if (this.specialCd <= 0) {
-      this.specialCd = turretsLeft ? 5.0 : 3.8;
-      this.core.worldPos(_v2);
-      this._fireMissileFan(proj, game, _v2, player, 4, 'swarm', 28, 0xffa040);
-      this._firePursuitSalvo(proj, game, _v2, player, 2, 0xc262ff);
-      this._fireBossClusterRain(proj, game, _v2, player, 2, 32);
-      if (this.doorOpen) this._fireBossRailBarrage(proj, game, _v2, player, 2, 22);
-      for (let k = -1; k <= 1; k++) {
-        _v1.set(player.x + k * 28, player.y + rand(-4, 4), PLAYER_Z).sub(_v2);
-        proj.fireEnemy(_v2.clone(), _v1.clone(), 'superwave');
-      }
-    }
 
     // Phase-2 river ambush reinforcements (water breachers!)
     this.escortCd -= dt;
@@ -1649,6 +1639,8 @@ export class EmberSerpent extends BossBase {
     this._drag = { mode: 'coil', t: 2.4, cycles: 0, side: 1, breachFired: false, eruptFired: false };
   }
 
+  pos() { return this.segs[0].position; }
+
   _scorchParent(point) {
     let best = this.segs[0], bd = Infinity;
     for (const s of this.segs) { const d = point.distanceTo(s.position); if (d < bd) { bd = d; best = s; } }
@@ -1715,7 +1707,7 @@ export class EmberSerpent extends BossBase {
       this.headPos.set(
         clamp(player.x * 0.65 + Math.sin(t * 2.4) * 32, -82, 82),
         clamp(player.y + Math.cos(t * 2.1) * 14, 14, 52),
-        -62 + Math.sin(t * 3.0) * 10
+        -111 + Math.sin(t * 3.0) * 10
       );
       lerpSpd = 4.2;
     } else if (dr.mode === 'retreatSky') {
@@ -1744,7 +1736,7 @@ export class EmberSerpent extends BossBase {
       }
     } else {
       // Wide dramatic S-coil weaving across the gorge
-      const tz = -126 - Math.sin(t * 0.52) * 76;
+      const tz = -154 - Math.sin(t * 0.52) * 49;
       this.headPos.set(
         Math.sin(t * 0.95) * 74 + Math.sin(t * 2.15) * 12,
         28 + Math.sin(t * 0.72 + 1.2) * 18,
@@ -1813,26 +1805,6 @@ export class EmberSerpent extends BossBase {
       }
     }
 
-    // Signature Special: INFERNO SPIRAL (magma cluster rain + 5 swarm + pursuit + boomerang + Phase-2 molten rail breath!)
-    this.specialCd -= dt;
-    if (this.specialCd <= 0) {
-      this.specialCd = this.headWeak.active ? 3.5 : 4.7;
-      this.headWeak.worldPos(_v2);
-      this._fireMissileFan(proj, game, _v2, player, 5, 'swarm', 26, 0xff5a2e);
-      this._firePursuitSalvo(proj, game, _v2, player, this.headWeak.active ? 3 : 2, 0xff8c42);
-      this._fireBossClusterRain(proj, game, _v2, player, 2, 32);
-      this._fireBossHelixBoomerang(proj, game, _v2, player);
-      for (let k = 0; k < 8; k++) {
-        const a = (k / 8) * TAU + t * 0.9;
-        _v1.set(Math.cos(a) * 34, Math.sin(a) * 34, 46);
-        proj.fireEnemy(_v2.clone(), _v1.clone(), 'plasma');
-      }
-      if (this.headWeak.active) {
-        this._fireBossRailBarrage(proj, game, _v2, player, 2, 24);
-        _v1.set(player.x, player.y, PLAYER_Z).sub(_v2);
-        proj.fireEnemy(_v2.clone(), _v1.clone(), 'superwave');
-      }
-    }
 
     this.escortCd -= dt;
     if (this.escortCd <= 0 && this.headWeak.active && game?.enemies) {
@@ -1981,7 +1953,7 @@ export class DreadSovereign extends BossBase {
       exitModes: ['left', 'right', 'top'], pitch: true, game,
       onReenter: () => {
         this.core.worldPos(_v2);
-        this._fireMissileFan(proj, game, _v2, player, 6, 'swarm', 28, 0xff7a4a);
+        this._fireMissileFan(proj, game, _v2, player, 4, 'swarm', 28, 0xff7a4a);
         this._fireBossRailBarrage(proj, game, _v2, player, 2, 24);
       },
     });
@@ -2042,20 +2014,6 @@ export class DreadSovereign extends BossBase {
         const a = (k / n) * TAU + this.time * 0.7;
         _v1.set(Math.cos(a) * 34, Math.sin(a) * 34, 38);
         proj.fireEnemy(_v2.clone(), _v1.clone(), 0x8f5cff);
-      }
-    }
-    // Signature Special: IMPERIAL MACROSS SALVO (6 swarm + pursuit + cluster curtain + staggered Rail Broadside + superwave!)
-    this.specialCd -= dt;
-    if (this.specialCd <= 0) {
-      this.specialCd = this.phase === 3 ? 3.0 : this.phase === 2 ? 3.8 : 4.8;
-      this.core.worldPos(_v2);
-      this._fireMissileFan(proj, game, _v2, player, this.phase >= 2 ? 6 : 4, 'swarm', 28, 0xff824a);
-      this._firePursuitSalvo(proj, game, _v2, player, this.phase === 3 ? 3 : 2, 0xc262ff);
-      this._fireBossClusterRain(proj, game, _v2, player, this.phase >= 2 ? 3 : 2, 30);
-      this._fireBossRailBarrage(proj, game, _v2, player, this.phase === 3 ? 3 : 2, 24);
-      for (let k = -1; k <= 1; k++) {
-        _v1.set(player.x + k * 28, player.y + rand(-5, 5), PLAYER_Z).sub(_v2);
-        proj.fireEnemy(_v2.clone(), _v1.clone(), 'superwave');
       }
     }
     this.droneCd -= dt;
@@ -2193,11 +2151,12 @@ export class ObsidianMatriarch extends BossBase {
       exitModes: ['left', 'right', 'top'], pitch: true, game,
       onReenter: () => {
         this.core.worldPos(_v2);
-        this._firePursuitSalvo(proj, game, _v2, player, 4, 0xc262ff);
-        this._fireMissileFan(proj, game, _v2, player, 6, 'swarm', 28, 0xff5278);
-        this._fireBossHelixBoomerang(proj, game, _v2, player);
+        if (this.phase===3) this._firePursuitSalvo(proj,game,_v2,player,2,0xc262ff);
+        else this._fireMissileFan(proj,game,_v2,player,3,'swarm',28,0xff5278);
+        this._fireBossHelixBoomerang(proj,game,_v2,player);
       },
     });
+    this._overloadShield(this.turrets, game);
     const live = this.turrets.filter((t) => t.alive);
     if (live.length === 0 && this.phase === 1) { this.phase = 2; this.core.active = true; this._phaseBurst(game, 0xa878ff, 1.3); game.bossPhase('REACTOR EXPOSED!'); }
     if (this.phase === 2 && this.hp < this.maxHp * 0.36) { this.phase = 3; this._phaseBurst(game, 0xff825e, 1.5); game.bossPhase('MATRIARCH OVERDRIVE!'); }
@@ -2220,30 +2179,14 @@ export class ObsidianMatriarch extends BossBase {
         this.core.worldPos(_v2);
         for (let k = -2; k <= 2; k++) { _v1.set(player.x + k * 15, player.y + rand(-6, 6), PLAYER_Z).sub(_v2); proj.fireEnemy(_v2.clone(), _v1.clone(), 'plasma'); }
       }
-      if (Math.random() < (this.phase >= 2 ? 0.72 : 0.52)) for (const s of [-1, 1]) {
+      if (Math.random() < (this.phase >= 2 ? 0.54 : 0.44)) for (const s of [-1, 1]) {
         _v2.copy(p); _v2.x += s * 34; _v1.set(player.x + s * 22, player.y + 8, PLAYER_Z).sub(_v2);
         proj.fireEnemy(_v2.clone(), _v1.clone(), this.phase >= 2 ? 'swarm' : 'missile');
       }
     }
-    // Signature Special: OBSIDIAN PHASE STORM (6 swarm + pursuit + cluster + rail + helix/boomerang + venom + superwave!)
-    this.specialCd -= dt;
-    if (this.specialCd <= 0) {
-      this.specialCd = this.phase === 3 ? 2.8 : this.phase === 2 ? 3.5 : 4.5;
-      this.core.worldPos(_v2);
-      this._fireMissileFan(proj, game, _v2, player, 6, 'swarm', 28, 0xff5278);
-      this._firePursuitSalvo(proj, game, _v2, player, this.phase === 3 ? 4 : 3, 0xc262ff);
-      this._fireBossClusterRain(proj, game, _v2, player, 3, 30);
-      this._fireBossHelixBoomerang(proj, game, _v2, player);
-      this._fireBossRailBarrage(proj, game, _v2, player, this.phase === 3 ? 3 : 2, 24);
-      for (let k = -2; k <= 2; k++) {
-        _v1.set(player.x + k * 20, player.y + Math.abs(k) * 4, PLAYER_Z).sub(_v2);
-        proj.fireEnemy(_v2.clone(), _v1.clone(), 'venom');
-      }
-      this._fireWaveCross(proj, game, _v2, player, this.phase === 3 ? 6 : 4, 'superwave', Math.PI * 0.25, 0xc262ff);
-    }
     this.spawnCd -= dt;
     if (this.spawnCd <= 0 && this.phase >= 2 && game?.enemies) {
-      this.spawnCd = this.phase === 3 ? 5.2 : 7.8;
+      this.spawnCd = this.phase === 3 ? 7.8 : 9.6;
       game.enemies.formation('phantom', this.phase === 3 ? 3 : 2, 'sides', { y: 38, z: -295, noScale: true });
       if (this.phase === 3) {
         game.enemies.spawn('valkyrie', { x: rand(-78, 78), y: 164, z: -140, diveY: 24, side: Math.random() < 0.5 ? -1 : 1 });
@@ -2388,9 +2331,9 @@ export class RiftHarbinger extends BossBase {
       exitModes: ['left', 'right', 'top'], game,
       onReenter: () => {
         this.core.worldPos(_v2);
-        this._firePursuitSalvo(proj, game, _v2, player, 4, 0xc262ff);
-        this._fireMissileFan(proj, game, _v2, player, 6, 'torpedo', 28, 0x62e2ff);
-        this._fireBossRailBarrage(proj, game, _v2, player, 3, 24);
+        this._firePursuitSalvo(proj, game, _v2, player, 2, 0xc262ff);
+        if (this.phase===3) this._fireBossRailBarrage(proj, game, _v2, player, 2, 24);
+        else this._fireMissileFan(proj, game, _v2, player, 3, 'torpedo', 28, 0x62e2ff);
         this._fireWaveCross(proj, game, _v2, player, 6, 'superwave', this.time, 0xffd26b);
       },
     });
@@ -2448,21 +2391,9 @@ export class RiftHarbinger extends BossBase {
       const n = this.phase === 3 ? 14 : 10;
       for (let k = 0; k < n; k++) { const a = (k / n) * TAU + this.time * 0.5; _v1.set(Math.cos(a) * 38, Math.sin(a) * 38, 42); proj.fireEnemy(_v2.clone(), _v1.clone(), 'plasma'); }
     }
-    // Signature Special: SINGULARITY VORTEX (6 swarm + 4 pursuit + 3 cluster + triple rail + helix/boomerang + 8-superwave ring!)
-    this.specialCd -= dt;
-    if (this.specialCd <= 0) {
-      this.specialCd = this.phase === 3 ? 2.6 : this.phase === 2 ? 3.4 : 4.4;
-      this.core.worldPos(_v2);
-      this._fireMissileFan(proj, game, _v2, player, 6, 'swarm', 30, 0x62e2ff);
-      this._firePursuitSalvo(proj, game, _v2, player, this.phase >= 2 ? 4 : 3, 0xc262ff);
-      this._fireBossClusterRain(proj, game, _v2, player, 3, 32);
-      this._fireBossHelixBoomerang(proj, game, _v2, player);
-      this._fireBossRailBarrage(proj, game, _v2, player, this.phase === 3 ? 3 : 2, 26);
-      this._fireWaveCross(proj, game, _v2, player, this.phase === 3 ? 8 : 6, 'superwave', this.time * 0.8, 0xffd26b);
-    }
     this.spawnCd -= dt;
     if (this.spawnCd <= 0 && this.phase >= 2 && game?.enemies) {
-      this.spawnCd = this.phase === 3 ? 4.8 : 7.2;
+      this.spawnCd = this.phase === 3 ? 7.2 : 9.2;
       game.enemies.formation(this.phase === 3 ? 'harrier' : 'phantom', this.phase === 3 ? 3 : 2, 'vee', { y: 36, z: -295, noScale: true });
       if (this.phase === 3) {
         const s = Math.random() < 0.5 ? -1 : 1;

@@ -127,7 +127,7 @@ export function carvePass(pass, rock, shouldersOnly = false) {
       const wallZ = -150 + 30*(i-4);
       const delta = Math.sin(seed + 2.34*i + s*4);
       const r = (shouldersOnly ? 38 : 24) + 7*delta;
-      const shoulder = (shouldersOnly ? 118 : 76) + 51*u*u + 12*(1+Math.sin(4*u + s + seed));
+      const shoulder = (pass.arena ? 185 : shouldersOnly ? 118 : 76) + 51*u*u + 12*(1+Math.sin(4*u + s + seed));
       const hh = (54+height*.6+27*delta+28*Math.cos(u*5+s))*(1-.26*Math.abs(u));
       pinnacle(center+s*(shoulder+r), wallZ, r, hh, seed+i*2.33+s);
       if (!shouldersOnly && i%2===0) pinnacle(center+s*(shoulder+82),wallZ,48,hh*1.24,seed+i);

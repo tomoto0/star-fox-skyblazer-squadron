@@ -1906,6 +1906,17 @@ export class Terrain {
       }
       return;
     }
+    // Author the arena starting at the exit of the approach, including
+    // chunks already visible before the boss arrives. Keep the scenery and
+    // its physical boundaries together, outside the wide strafing lanes.
+    if (this.approach) {
+      this._addFloor(chunk,z);
+      const rim=passPlan(z.id,this.stage,chunkOrd,0);
+      rim.arena=true;
+      this._ridge(chunk,z,rim,true);
+      this._zonePhenomena(chunk,z);
+      return;
+    }
     switch (z.terrain) {
       case 'ocean': this._popOcean(chunk, z); break;
       case 'gorge': this._popGorge(chunk, z); break;

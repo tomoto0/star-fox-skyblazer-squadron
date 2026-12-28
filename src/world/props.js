@@ -852,7 +852,8 @@ export class Props {
    */
   _enforceClearCorridor(slot, zoneId, side, extraPad = 14) {
     if (!slot.colliders.length) return;
-    const route = this._routeAt(zoneId, slot.z);
+    const route = this.game?.terrain?.approach
+      ? {center:0, halfWidth:178} : this._routeAt(zoneId, slot.z);
     const minEdgeFromRoute = route.halfWidth + extraPad;
     const hx = slot.holder.position.x;
     let worstIntrusion = 0;

@@ -224,15 +224,17 @@ export class Projectiles {
   }
 
   /** ally supporting laser — flies from a wingmate toward `toward` */
-  fireAlly(from, toward, color = 0x66d9ff) {
+  fireAlly(from, toward, color = 0x66d9ff, cover=false) {
     const b = this._alloc(this.alasers, '_alaserHead');
     if (!b) return null;
     b.active = true; b.mesh.visible = true;
     b.mesh.position.copy(from);
+    b.previous.copy(from);
     b.vel.copy(toward).sub(from).normalize().multiplyScalar(520);
     b.mesh.lookAt(_v1.copy(b.mesh.position).sub(b.vel)); // spearhead faces local -Z
     b.life = 1.2;
     b.dmg = 1;
+    b.cover=cover;
     b.halo.material.color.set(color);
     b.sheath.material.uniforms.tint.value.set(color);
     return b;
@@ -445,6 +447,11 @@ export class Projectiles {
       // Homing bullets follow their assigned wingmate when one was selected;
       // all other shots retain the player as their target.
       // Deflected bullets fly back toward enemies without player-homing pull
+      // A dodged seeker coasts out of play rather than turning back from
+      // behind the camera. A miss stays shootable until it exits the pool.
+      if (b.homing && ((b.mesh.position.z>=-20 && b.vel.z>0) ||
+          (!b.targetWingmate && (b.btype==='pursuit'||b.btype==='swarm') &&
+             b.vel.z>0 && b.mesh.position.z>-51))) b.homing=false;
       if (b.homing && player && !b.deflected) {
         const w = b.targetWingmate;
         if (w && w.hidden <= 0 && w.mesh.visible && w.hp > 0) _v1.copy(w.mesh.position);
