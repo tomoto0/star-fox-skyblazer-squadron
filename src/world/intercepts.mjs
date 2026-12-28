@@ -65,3 +65,28 @@ export function attackOffset(run,age,z,out) {
   out.y=y+(side*.34-y)*peel;
   return out;
 }
+
+// At a split, passing fighters bank away from the occupied channel. Pick
+// the nearest lane once and hold the bank through the pilot's plane.
+export function clearFork(e,pass) {
+  const p=e.mesh.position;
+  if (e.flyout && !pass.lanes.includes(e.flyout)) e.flyout=null;
+  if (!e.flyout) {
+    let distance=Infinity;
+    for (const lane of pass.lanes) {
+      const dx=p.x-lane.x, dy=p.y-lane.y;
+      if (Math.abs(dx)>lane.rx+18 || Math.abs(dy)>lane.ry+23) continue;
+      const d=dx*dx+dy*dy;
+      if (d<distance) { e.flyout=lane;distance=d; }
+    }
+  }
+  const lane=e.flyout;
+  if (!lane) return;
+  const side=Math.sign(lane.x-pass.center);
+  const u=Math.min(1,Math.max(0,(p.z+108)/68));
+  const k=u*u*(3-2*u);
+  // Climb above the beacon before reaching the rock shoulder. Beyond
+  // twelve units of outward bank the widest ridges clip the outer wing.
+  p.x+=(lane.x+side*12-p.x)*k;
+  p.y+=Math.max(0,lane.y+lane.ry+16-p.y)*k;
+}

@@ -1,5 +1,6 @@
 import { pursuitDepth } from '../game/drive.mjs';
-import { releaseInterceptor, attackOffset } from '../world/intercepts.mjs';
+import { DRIFT, burstRoom } from '../game/ordnance.mjs';
+import { clearFork, releaseInterceptor, attackOffset } from '../world/intercepts.mjs';
 import { enemyReloadRate, leadTime } from '../game/balance.mjs';
 import { clearRailWindow } from '../world/hazardPath.mjs';
 import { BULLET } from './projectiles.js';
@@ -166,6 +167,7 @@ export class Enemies {
     this.terrain=terrain;
     this._line={};
     this._offset={};
+    this._drift=0;
     this.scene = scene;
     this.list = [];
     this.queue = [];
@@ -356,6 +358,7 @@ export class Enemies {
     e.routeSide=e.mesh.position.x<0 ? -1:1;
     if (e.run) attackOffset(e.run,0,e.mesh.position.z,this._offset);
     this._routeEnemy(e);
+    e.previous=mesh.position.clone();
     this._addMarker(e);
     this.list.push(e);
     return e;
@@ -580,6 +583,7 @@ export class Enemies {
   }
 
   update(dt, scroll, player, proj, game) {
+    this._drift=scroll*DRIFT;
     // pause-safe delayed burst shots
     for (let i = this._pendingShots.length - 1; i >= 0; i--) {
       const s = this._pendingShots[i];
@@ -677,13 +681,18 @@ export class Enemies {
     // burst spacing and the independent boss/rival timers in real seconds.
     const reloadRate = enemyReloadRate(this.difficultyWave);
     const confined=!!this.terrain?.courseAt(PLAYER_Z,54);
-    const reloadDt = dt * reloadRate * (confined ? .86 : 1);
+    const split=this.terrain?.passChunkAt(PLAYER_Z);
+    const fork=split?.userData.pass;
+    const atSplit=fork && Math.abs(split.position.z+fork.z-PLAYER_Z)<94;
+    // Space out the next salvo while the pilot commits to a fork.
+    const reloadDt = dt * reloadRate * (atSplit ? .78 : confined ? .86 : 1);
     for (const w of wingmates) w.targetedBy = 0;
 
     for (let i = this.list.length - 1; i >= 0; i--) {
       const e = this.list[i];
       e.age += dt;
       const p = e.mesh.position;
+      e.previous.copy(p);
 
       /* ---- Flaming death spin-out before final catastrophic explosion! ---- */
       if (e.dying) {
@@ -987,7 +996,7 @@ export class Enemies {
             } else if (atk === 1) {
               // Tight 3-way V-spread plasma orb salvo!
               this._fireFan(e, player, proj, 'orb', 3, 18, 0);
-            } else {
+            } else if (burstRoom(PLAYER_Z-p.z-1,BULLET.bolt.speed,this._drift)) {
               // Twin converging wing-bolt cross-shot!
               for (const s of [-1, 1]) {
                 _v2.set(p.x + s * 4.5, p.y, p.z + 1);
@@ -1302,7 +1311,7 @@ export class Enemies {
               const sweepDir = e.side;
               for (let k = 0; k < 4; k++) {
                 this._scheduleShot(k * 0.085, () => {
-                  if (!e.alive || e.dying) return;
+                  if (!e.alive || e.dying || !burstRoom(PLAYER_Z-p.z,BULLET.bolt.speed,this._drift)) return;
                   const lead = (k - 1.5) * 14 * sweepDir;
                   _v1.set(player.x + lead, player.y + (k - 1.5) * 3, PLAYER_Z).sub(p);
                   proj.fireEnemy(p.clone(), _v1.clone(), 'bolt');
@@ -2024,7 +2033,7 @@ export class Enemies {
               // 4-shot sweeping bolt ribbon + twin curving swarm missiles!
               for (let k = 0; k < 4; k++) {
                 this._scheduleShot(k * 0.08, () => {
-                  if (!e.alive || e.dying) return;
+                  if (!e.alive || e.dying || !burstRoom(PLAYER_Z-p.z,BULLET.bolt.speed,this._drift)) return;
                   _v1.set(player.x + (k - 1.5) * 14, player.y, PLAYER_Z).sub(p);
                   proj.fireEnemy(p.clone(), _v1.clone(), 'bolt');
                 });
@@ -2375,11 +2384,10 @@ export class Enemies {
         });
       }
 
-      // Escort fighters break off their attack run rather than chasing
-      // the cockpit through a boss's firing lane or ridge fork. Commit to one bank.
+      // Boss escorts commit to one bank before reaching the cockpit.
       if ((e.type==='harrier' || e.type==='phantom' || e.type==='skate' || e.type==='kestrel') &&
           p.z>-108 && p.z<PLAYER_Z && !e.dying &&
-          (game.boss?.alive || this.terrain?.passChunkAt(p.z,36)?.userData.pass)) {
+          game.boss?.alive) {
         e.exitSide ??= p.x<player.x ? -1 : 1;
         const bank=clamp((p.z+108)/55,0,1);
         p.x=clamp(p.x+e.exitSide*bank*dt*84,-205,205);
@@ -2417,7 +2425,15 @@ export class Enemies {
   _routeEnemy(e) {
     const p=e.mesh.position;
     const f=this.terrain?.enemyLine(p.z,this._line);
-    if (!f) return;
+    if (!f) {
+      if (p.z>-108 && p.z<5 && !e.ground && e.tier!=='heavy' && e.type!=='mine' &&
+          e.entryMode!=='rear' && e.entryMode!=='rearPincer') {
+        const pass=this.terrain?.passChunkAt(p.z,16)?.userData.pass;
+        if (pass) clearFork(e,pass);
+        else e.flyout=null;
+      }
+      return;
+    }
     const pad=e.radius+1;
     // Ships too large to bank in the aperture and ground units stay
     // outside the outer wall. Never lift a tank onto the flight line.
@@ -2437,7 +2453,10 @@ export class Enemies {
         const k=clamp((p.z+94)/48,0,1);
         e.breakSide ??= e.run?.side ?? (Math.abs(x)>.25?Math.sign(x):e.routeSide);
         x+=(e.breakSide*.97-x)*k;
-        y+=(e.breakSide*.42-y)*k;
+        // Open canyons have headroom for an upward break. Never cut
+        // through the turning flight line to reach the opposite shoulder.
+        const climb=f.open ? Math.max(1.15,16/Math.max(1,dy)) : e.breakSide*.42;
+        y+=(climb-y)*k;
       }
       p.x+=(f.x+dx*x-p.x)*f.weight;
       p.y+=(f.y+dy*y-p.y)*f.weight;
@@ -2848,7 +2867,7 @@ export class Enemies {
     const distance = Math.hypot(target.x - p.x, target.y - p.y, targetZ - p.z);
     // A fast follow-up must leave time for steering or a roll, even
     // when the shooter and player are closing on opposite headings.
-    if (!w && distance < (shot.speed+16)*.40) return;
+    if (!w && distance < (shot.speed+this._drift)*.40+player.radius+shot.r) return;
     const lead = leadTime(distance, shot.speed, this.difficultyWave, leadMul);
     _v1.set(target.x + (target.vx ?? 0) * lead, target.y + (target.vy ?? 0) * lead,
       targetZ + (w?.vz ?? 0) * lead).sub(p);
@@ -2858,6 +2877,7 @@ export class Enemies {
   /** Horizontal/V-spread salvo fanning around the target's sightline. */
   _fireFan(e, player, proj, type = 'orb', count = 3, spreadX = 20, spreadY = 0, origin = null) {
     const p = origin ?? e.mesh.position;
+    if (!burstRoom(PLAYER_Z-p.z,BULLET[type]?.speed ?? 84,this._drift)) return;
     const half = (count - 1) * 0.5;
     for (let k = 0; k < count; k++) {
       const off = k - half;
@@ -2869,6 +2889,7 @@ export class Enemies {
   /** Counter-twisting 3D DNA double-helix `spiral` beam pair! */
   _fireHelixPair(e, player, proj, origin = null, targetZ = PLAYER_Z) {
     const p = origin ?? e.mesh.position;
+    if (!burstRoom(targetZ-p.z,BULLET.spiral.speed,this._drift)) return;
     const dir = new THREE.Vector3(player.x - p.x, player.y - p.y, targetZ - p.z);
     proj.fireEnemy(p.clone(), dir.clone(), 'spiral', null, null, { helixPhase: 0 });
     proj.fireEnemy(p.clone(), dir.clone(), 'spiral', null, null, { helixPhase: Math.PI });
@@ -2877,6 +2898,7 @@ export class Enemies {
   /** Twin wide-curving magenta `boomerang` pincer blades that arc outward then slash back across center! */
   _fireBoomerangPair(e, player, proj, origin = null) {
     const p = origin ?? e.mesh.position;
+    if (!burstRoom(PLAYER_Z-p.z,BULLET.boomerang.speed,this._drift)) return;
     for (const s of [-1, 1]) {
       _v1.set(player.x + s * 56, player.y + rand(-4, 6), PLAYER_Z).sub(p);
       proj.fireEnemy(p.clone(), _v1.clone(), 'boomerang', null, null, { curveX: -s * 68 });
@@ -2886,6 +2908,7 @@ export class Enemies {
   /** High-arcing parabolic gravity `mortar` artillery salvo dropping onto the player's plane! */
   _fireMortarSalvo(e, player, proj, count = 2, origin = null) {
     const p = origin ?? e.mesh.position;
+    if (!burstRoom(PLAYER_Z-p.z,BULLET.mortar.speed,this._drift)) return;
     const half = (count - 1) * 0.5;
     const g = -56;
     for (let k = 0; k < count; k++) {
@@ -2938,6 +2961,7 @@ export class Enemies {
   /** Macross-style outward-curving micro-missile `swarm` fan! */
   _fireSwarmFan(e, player, proj, count = 3, spreadX = 32, origin = null) {
     const p = origin ?? e.mesh.position;
+    if (!burstRoom(PLAYER_Z-p.z,BULLET.swarm.speed,this._drift)) return;
     const half = (count - 1) * 0.5;
     for (let k = 0; k < count; k++) {
       const off = count === 1 ? 0 : (k - half);

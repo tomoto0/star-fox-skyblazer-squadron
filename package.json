@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node --test tools/tests/drive.mjs tools/tests/balance.mjs tools/tests/course.mjs tools/tests/contact.mjs tools/tests/ending-media.mjs tools/tests/flight-visuals.mjs tools/tests/squad.mjs tools/tests/bosses.mjs tools/tests/flight-radio.mjs tools/tests/checkpoints.mjs tools/tests/polar.mjs tools/tests/frontier.mjs"
+    "test": "node --test tools/tests/drive.mjs tools/tests/balance.mjs tools/tests/course.mjs tools/tests/contact.mjs tools/tests/flight-contact.mjs tools/tests/ending-media.mjs tools/tests/flight-visuals.mjs tools/tests/squad.mjs tools/tests/bosses.mjs tools/tests/flight-radio.mjs tools/tests/checkpoints.mjs tools/tests/polar.mjs tools/tests/frontier.mjs"
   },
   "keywords": [],
   "author": "",

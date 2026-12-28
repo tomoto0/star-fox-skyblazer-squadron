@@ -1,3 +1,5 @@
+import { DRIFT, FRAGMENT_SPEED, MIN_BURST_RANGE, advanceArc, clusterBurst } from '../game/ordnance.mjs';
+import { PLAYER_Z } from './player.js';
 import { lanceShell, plasmaMaterial } from '../refit/energy.mjs';
 import { fitting } from '../refit/fittings.js';
 import { ChargeWake } from '../refit/chargeWake.mjs';
@@ -53,6 +55,7 @@ export class Projectiles {
     this._laserHead = 0;
     this._alaserHead = 0;
     this._ebulletHead = 0;
+    this._shotTick = 0;
 
     /* player lasers — sculpted tapered energy lance: pointed spearhead, hot core, faceted outer sheath & twin field rings */
     this.lasers = [];
@@ -289,6 +292,7 @@ export class Projectiles {
     b.active = true; b.mesh.visible = true; b.deflected = false;
     b.btype = key; b.shape = shape; b.targetWingmate = targetWingmate;
     b.age = 0;
+    b.spawnTick = this._shotTick;
     b.mesh.position.copy(from);
     b.previous.copy(from);
     const spd = speedOverride ?? (legacyColor !== null ? dir.length() : T.speed);
@@ -439,8 +443,11 @@ export class Projectiles {
       }
       b.fuse -= dt;
     }
+    // Fragments spawned below start together next tick, even when the
+    // circular pool wraps around and some slots follow their parent.
+    this._shotTick++;
     for (const b of this.ebullets) {
-      if (!b.active) continue;
+      if (!b.active || b.spawnTick === this._shotTick) continue;
       const prevAge = b.age;
       b.previous.copy(b.mesh.position);
       b.age += dt;
@@ -465,17 +472,10 @@ export class Projectiles {
           b.mesh.lookAt(_v1.copy(b.mesh.position).add(b.vel));
         }
       }
-      // Parabolic artillery mortar gravity & boomerang lateral arc acceleration
-      if (!b.deflected) {
-        if (b.gravity !== 0) {
-          b.vel.y += b.gravity * dt;
-          b.mesh.lookAt(_v1.copy(b.mesh.position).add(b.vel));
-        }
-        if (b.curveX !== 0) {
-          b.vel.x += b.curveX * dt;
-        }
-      }
-      b.mesh.position.addScaledVector(b.vel, dt);
+      if (!b.deflected && (b.gravity || b.curveX)) {
+        advanceArc(b.mesh.position,b.vel,b.curveX,b.gravity,dt);
+        if (b.gravity) b.mesh.lookAt(_v1.copy(b.mesh.position).add(b.vel));
+      } else b.mesh.position.addScaledVector(b.vel, dt);
       // Exact dt-invariant 3D DNA-helix corkscrew displacement for `spiral` rounds!
       if (!b.deflected && b.helixR > 0 && b.helixFreq > 0) {
         const a0 = prevAge * b.helixFreq + b.helixPhase;
@@ -483,14 +483,15 @@ export class Projectiles {
         b.mesh.position.x += b.helixR * (Math.cos(a1) - Math.cos(a0));
         b.mesh.position.y += b.helixR * (Math.sin(a1) - Math.sin(a0));
       }
-      b.mesh.position.z += scroll * dt * 0.35;
+      b.mesh.position.z += scroll * dt * DRIFT;
 
       // Airburst Cluster Shell mid-air split into 5 radial shard sub-munitions!
       if (!b.deflected && b.splitT > 0) {
         b.splitT -= dt;
-        const pz = b.mesh.position.z;
-        if ((b.splitT <= 0 || (pz > -64 && pz < -28)) && pz < -24) {
-          const ox = b.mesh.position.x, oy = b.mesh.position.y, oz = pz;
+        const distance = PLAYER_Z - b.mesh.position.z;
+        if (distance < MIN_BURST_RANGE) b.splitT=0;
+        else if (clusterBurst(distance,b.splitT,b.vel.z)) {
+          const ox = b.mesh.position.x, oy = b.mesh.position.y, oz = b.mesh.position.z;
           b.active = false; b.mesh.visible = false; b.targetWingmate = null; b.splitT = 0;
           if (particles) {
             particles.flash(ox, oy, oz, 1.05, 0xff9a44);
@@ -505,7 +506,7 @@ export class Projectiles {
           for (let k = 0; k < 5; k++) {
             const a = (k / 5) * Math.PI * 2 + spin;
             _v1.set(aimX + Math.cos(a) * 34, aimY + Math.sin(a) * 28, 86);
-            this.fireEnemy(orig, _v1, 'shard', 112);
+            this.fireEnemy(orig, _v1, 'shard', FRAGMENT_SPEED);
           }
           continue;
         }

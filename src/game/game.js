@@ -1,5 +1,6 @@
 import { CRUISE as BASE_SCROLL, advanceDrive, resetDrive } from './drive.mjs';
-import { intercepts, wallTime } from './ordnance.mjs';
+import { ramDistance, resolveObstacle } from './contact.mjs';
+import { incomingShot, intercepts, wallTime } from './ordnance.mjs';
 import { briefings, radio, lessons, lessonHint, lessonCue } from '../core/radio.mjs';
 import { FlightRadio } from '../core/flightRadio.mjs';
 import { courseName } from '../world/course.mjs';
@@ -629,6 +630,7 @@ export class Game {
   loadWave(n) {
     this._cancelEncounter();
     this.wave = n;
+    this.player.queuedRoll = 0;
     this.player.laserLevel = 1;
     this.overdriveT = 0;
     this.hud.setLaserLevel(1, this.build.maxLaserLevel);
@@ -910,6 +912,7 @@ export class Game {
     this.hud.clearDialogue();
     this.hud.hideBoss();
     this.hud.setThreats([]);
+    this.hud.incoming(null);
     this.hud.setBombPrompt(false);
     audio.ui();
     this._returnToTitle();
@@ -1569,6 +1572,7 @@ export class Game {
 
   _collisions(dt) {
     const P = this.player;
+    const start = (this._collisionStart ??= new THREE.Vector3()).set(this._startX,this._startY,PLAYER_Z);
     const playerPos = (this._collisionCenter ??= new THREE.Vector3()).set(P.x, P.y, PLAYER_Z);
 
     // Clip both sides' shots before target tests so a tunnel wall provides cover.
@@ -1855,13 +1859,13 @@ export class Game {
     for (const e of [...this.enemies.list]) {
       if (e.type === 'mine' || e.dying) continue;
       // Fair grace during rear-overtake flyby: enemies streaking past Bowie's canopy wings never unfairly ram from behind!
-      if ((e.entryMode === 'rear' || e.entryMode === 'rearPincer') && e.mesh.position.z > PLAYER_Z - 10) continue;
+      if ((e.entryMode === 'rear' || e.entryMode === 'rearPincer') &&
+          Math.max(e.previous.z,e.mesh.position.z) > PLAYER_Z - 10) continue;
       // The forgiving weapons target includes the whole wingspan. Test
       // the narrower fuselage for rams, with less vertical reach on jets.
-      const body=e.mesh.position;
       const airframe=!e.ground && e.tier!=='heavy';
       const reach=e.radius*(airframe ? .72 : 1)+1.8;
-      const separation=Math.hypot(body.x-P.x,(body.y-P.y)*(airframe?1.38:1),body.z-PLAYER_Z);
+      const separation=ramDistance(start,playerPos,e,airframe);
       if (separation < reach) {
         const pan = clamp((e.mesh.position.x - P.x) / 10, -0.82, 0.82);
         this.explodeAt(e.mesh.position, e.tier === 'heavy');
@@ -1888,23 +1892,7 @@ export class Game {
     /* solid world obstacles vs player: non-penetrable physical push-out ALWAYS (even while rolling or invulnerable!) */
     let struck = this.terrain.avoidCourse(P,PLAYER_Z,P.radius,true);
     this.forEachWorldObstacle((cx, cy, cz, rh, hy, dmg, _mesh, isStructure) => {
-      const padY = hy + P.radius;
-      if (Math.abs(P.y - cy) >= padY) return;
-      const padR = rh + P.radius;
-      const dx = P.x - cx;
-      const dz = PLAYER_Z - cz;
-      const dist = Math.hypot(dx, dz);
-      if (dist >= padR) return;
-      // Physical push-out so player can NEVER clip through cliffs, rocks, towers or artificial installations!
-      if (P.y >= cy + hy * 0.52 && cy + padY + 1.0 <= P.bounds.yMax) {
-        P.y = cy + padY + 1.0;
-        P.vy = Math.max(P.vy, 36);
-      } else {
-        const dirX = Math.abs(dx) > 0.3 ? Math.sign(dx) : (cx > 0 ? -1 : 1);
-        const needX = Math.sqrt(Math.max(1, padR * padR - dz * dz)) + 1.2;
-        P.x = clamp(cx + dirX * needX, -P.bounds.x, P.bounds.x);
-        P.vx = dirX * Math.max(Math.abs(P.vx) * 0.7, 92);
-      }
+      if (!resolveObstacle(P,start,playerPos,this.terrain._scrollStep,cx,cy,cz,rh,hy)) return;
       P.mesh.position.set(P.x, P.y, PLAYER_Z + P.zShift);
       if (!struck || dmg > struck.dmg) struck = { cx, cy, dmg, isStructure };
     });
@@ -2508,7 +2496,7 @@ export class Game {
     }
 
     this._updateCamera(dt, scroll);
-    this._updateHud(dt);
+    this._updateHud(dt, scroll);
     this.hud.update(rawDt);
     this.input.endFrame();
   }
@@ -2608,7 +2596,7 @@ export class Game {
     this.bloom.strength = 0.34 + Math.max(boostK, 0) * 0.22 + this.camKick * 0.14;
   }
 
-  _updateHud(dt) {
+  _updateHud(dt, scroll) {
     const P = this.player;
     this.hud.setBars(this.hp, P.meter, this.maxHp ?? 100);
     this.hud.setFlightState(P.speedFactor, P.releaseDrive);
@@ -2672,9 +2660,20 @@ export class Game {
         opacity: clamp(0.45 + urgency * 0.55, 0.45, 1),
       });
     };
+    // A single predicted crossing point for curved ordnance, airbursts
+    // and fast bolts. Reproject every frame as the rail speed changes.
+    let eta=Infinity;
+    const target=this._incomingPoint ??= new THREE.Vector3();
     for (const b of this.proj.ebullets) {
       if (!b.active || b.deflected) continue;
       const bp = b.mesh.position;
+      if (this.state==='playing' && (b.gravity || b.curveX || b.btype==='shard' || b.btype==='bolt')) {
+        const seconds=incomingShot(b,P,PLAYER_Z,scroll,_v1);
+        if (seconds<eta && !this.terrain.traceCourse(bp,_v1)) {
+          eta=seconds;
+          target.copy(_v1);
+        }
+      }
       if (bp.z > -125 && bp.z < PLAYER_Z + 4 && (b.btype === 'homing' || b.btype === 'missile' || b.radius > 1.35)) {
         pushThreat(bp, 'missile', clamp((bp.z + 125) / 105, 0, 1));
       }
@@ -2686,6 +2685,7 @@ export class Game {
         pushThreat(ep, 'enemy', clamp((ep.z + 155) / 135, 0, 1) * 0.85);
       }
     }
+    this.hud.incoming(eta<Infinity ? this._toScreen(target) : null,eta);
     threats.sort((a, b) => b.urgency - a.urgency);
     this.hud.setThreats(threats.slice(0, 4));
   }

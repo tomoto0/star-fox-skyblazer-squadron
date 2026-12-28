@@ -1281,6 +1281,14 @@ body.touch-device #bomb-prompt .bp-key { display: none; }
 
 /* Off-screen threat directional chevrons */
 #threat-indicators { position: absolute; inset: 0; pointer-events: none; z-index: 7; overflow: hidden; }
+#incoming-shot {
+  position: absolute; left: 0; top: 0;
+  width: clamp(42px, 8vmin, 66px); height: auto;
+  stroke: #ffce66; stroke-width: 3.4; stroke-linejoin: round; fill: none;
+  filter: drop-shadow(0 1px 2px #3d0e03) drop-shadow(0 0 4px #ff701dbb);
+}
+#incoming-shot circle { stroke-width: 2; }
+#incoming-shot.imminent { stroke: #ff7053; }
 .threat-arrow {
   position: absolute; left: 0; top: 0; width: 26px; height: 26px;
   transform: translate(-50%, -50%); pointer-events: none;

@@ -955,6 +955,10 @@ class BossBase {
     const travel=braced && this.arsenal?.vent>0 ? .23 :
       (braced && this.arsenal?.plan ? .66 : 1);
     mv.t -= dt*travel;
+    // Keep the two long reactor encounters in view throughout the
+    // promised opening. Exit and re-entry still run at full speed.
+    if (braced && mv.cycles>=2 && this.arsenal?.spec?.vent &&
+        (this.arsenal.plan || this.arsenal.vent>0)) mv.t=Math.max(mv.t,.05);
 
     if (mv.t <= 0) {
       if (mv.mode === 'offscreenExit') {
@@ -1668,6 +1672,7 @@ export class EmberSerpent extends BossBase {
     const head = this.segs[0];
 
     dr.t -= dt;
+    if (dr.cycles>=2 && (this.arsenal.plan || this.arsenal.vent>0)) dr.t=Math.max(dr.t,.05);
     if (dr.t <= 0) {
       if (dr.mode === 'burrowDown') {
         dr.mode = 'burrowWait';
@@ -1689,7 +1694,7 @@ export class EmberSerpent extends BossBase {
         if (this.time > 3.2 && (dr.cycles >= 4 || (dr.cycles >= 3 && roll < 0.30))) {
           dr.cycles = 0;
           dr.mode = 'burrowDown';
-          dr.t = 1.25;
+          dr.t = .90;
           dr.breachFired = false;
         } else if (roll < 0.30) {
           dr.mode = 'lunge';
@@ -2338,13 +2343,14 @@ export class RiftHarbinger extends BossBase {
       exitModes: ['left', 'right', 'top'], game,
       onReenter: () => {
         this.core.worldPos(_v2);
-        // Pair a dodge with a counterattack. Leave the next move
-        // readable instead of releasing all three patterns on re-entry.
+        // Give the pilot one re-entry pattern to read before the next
+        // broadside, without a concurrent reinforcement wave.
+        this.fireCd=Math.max(this.fireCd,1.55);
+        this.ringCd=Math.max(this.ringCd,2.16);
+        this.spawnCd=Math.max(this.spawnCd,2.65);
         if (this.phase===3) {
           this._fireBossRailBarrage(proj, game, _v2, player, 2, 24);
-          this._firePursuitSalvo(proj, game, _v2, player, 2, 0xc262ff);
         } else {
-          this._fireMissileFan(proj, game, _v2, player, 3, 'torpedo', 28, 0x62e2ff);
           this._fireWaveCross(proj, game, _v2, player, 6, 'superwave', this.time, 0xffd26b);
         }
       },
@@ -2372,14 +2378,14 @@ export class RiftHarbinger extends BossBase {
     if (live.length === 0 && this.phase === 1) { this.phase = 2; this.core.active = true; this.armorMult = 0.24; this._phaseBurst(game, 0x62d8ff, 1.35); game.bossPhase('RIFT CORE EXPOSED!'); }
     if (this.phase === 2 && this.hp < this.maxHp * 0.34) { this.phase = 3; this._phaseBurst(game, 0xffd26b, 1.55); game.bossPhase('SINGULARITY APOCALYPSE!'); }
     if (this.phase === 3) {
-      this._updateShieldPulse(dt, this.core, game, 2.5, 10.5, '⚠ DIMENSIONAL SHIELD BARRIER!');
+      this._updateShieldPulse(dt, this.core, game, 2.0, 10.5, '⚠ DIMENSIONAL SHIELD BARRIER!');
     }
 
-    if (this.offscreen) return;
+    if (this.offscreen || this.arsenal.plan || this.specialCd<=this.arsenal.spec.warm+dt) return;
 
     this.fireCd -= dt;
     if (this.fireCd <= 0) {
-      this.fireCd = this.phase === 3 ? .83 : 1.17;
+      this.fireCd = this.phase === 3 ? 1.06 : 1.28;
       this.ringCd=Math.max(.40,this.ringCd);
       if (live.length) {
         for (const w of live.slice(0, this.phase === 3 ? 3 : 2)) {
@@ -2399,16 +2405,17 @@ export class RiftHarbinger extends BossBase {
     }
     this.ringCd -= dt;
     if (this.ringCd <= 0 && this.phase >= 2) {
-      this.ringCd = this.phase === 3 ? 2.65 : 3.6;
+      this.ringCd = this.phase === 3 ? 3.05 : 3.8;
       this.fireCd=Math.max(.40,this.fireCd);
       this.core.worldPos(_v2);
       const n = this.phase === 3 ? 14 : 10;
       for (let k = 0; k < n; k++) { const a = (k / n) * TAU + this.time * 0.5; _v1.set(Math.cos(a) * 38, Math.sin(a) * 38, 42); proj.fireEnemy(_v2.clone(), _v1.clone(), 'plasma'); }
     }
     this.spawnCd -= dt;
-    if (this.spawnCd <= 0 && this.phase >= 2 && game?.enemies) {
-      this.spawnCd = this.phase === 3 ? 8.8 : 10.3;
-      game.enemies.formation(this.phase === 3 ? 'harrier' : 'phantom', this.phase === 3 ? 3 : 2, 'vee', { y: 36, z: -295, noScale: true });
+    if (this.spawnCd <= 0 && this.phase >= 2 && game?.enemies &&
+        this.specialCd>this.arsenal.spec.warm+.42 && game.enemies.aliveCount<2) {
+      this.spawnCd = this.phase === 3 ? 10.2 : 11.5;
+      game.enemies.formation(this.phase === 3 ? 'harrier' : 'phantom', 2, 'vee', { y: 36, z: -295, noScale: true });
       if (this.phase === 3) {
         const s = Math.random() < 0.5 ? -1 : 1;
         game.enemies.spawn('vanguard', { x: s * 245, y: rand(24, 52), z: -120, side: s });
@@ -2454,7 +2461,7 @@ class DualReactorBoss extends BossBase {
       this._phaseBurst(ctx.game,0x4deeff,1.3);
       ctx.game.bossPhase(this.exposure ?? (this.phaseCount===2?'NIGHTJAR EXPOSED — AIM CENTER!':'IRIS OPEN — HIT THE SUN CORE!'));
     }
-    // Braking during the 1.9 second vent is a genuine aiming opportunity.
+    // Braking during the vent is a genuine aiming opportunity.
     this.pathTime+=ctx.dt*(this.arsenal.vent>0?.16:this.arsenal.plan?.46:1);
     this.fireCd-=ctx.dt;
   }
@@ -2524,7 +2531,7 @@ export class Nightjar extends DualReactorBoss {
     this.group.rotation.z=damp(this.group.rotation.z,-.54*Math.cos(t*1.18),3.4,dt);
     this.group.rotation.x=.19+.13*Math.sin(t*1.97);
     this.group.rotation.y=clamp((player.x-pos.x)*.0034,-.31,.31);
-    this.rig.animate(this.time,this.arsenal.vent/1.9);
+    this.rig.animate(this.time,this.arsenal.vent/this.arsenal.ventDuration);
     if (this.fireCd>0 || this.arsenal.plan) return;
     this.fireCd=this.phase===1 ? 1.53 : 1.28;
     const sign=this.cycle++%2?1:-1;
@@ -2584,11 +2591,12 @@ export class CoronaEngine extends DualReactorBoss {
     }
     this.iris=damp(this.iris,this.core.active?1:0,2.8,dt);
     this.rig.animate(t,.87*Math.sin(t*1.14),this.iris);
-    if (this.offscreen) return;
+    if (this.offscreen || this.specialCd<=this.arsenal.spec.warm+dt) return;
     // One pair per attack cycle at most. No reinforcements during the
     // indicated firing window, including the barrage after wind-up.
     this.spawnCd-=dt;
-    if (this.spawnCd<=0 && !this.arsenal.plan && this.specialCd>2.8) {
+    if (this.spawnCd<=0 && !this.arsenal.plan && this.arsenal.vent<=0 &&
+        this.specialCd>this.arsenal.spec.warm+.35 && game.enemies.aliveCount<2) {
       this.spawnCd=this.phase===3?9.5:13;
       game.enemies.formation('skate',2,'vee',{x:-pos.x*.45,y:36,z:-286,noScale:true});
     }

@@ -92,6 +92,7 @@ export class BossArsenal {
     this.boss=boss;
     this.wave=wave;
     this.spec=specials[wave];
+    this.ventDuration=this.spec.vent ?? 1.9;
     this.rig=buildBattery(wave,gradientMap,this.spec.color);
     const parent=boss.segs?.[0] ?? boss.group;
     parent.add(...this.rig.pair);
@@ -182,7 +183,14 @@ export class BossArsenal {
       }
       if (this.next===this.plan.length) {
         this.plan=null;
-        this.vent=1.9;
+        this.vent=this.ventDuration;
+        if (cfg.vent) {
+          // Heavier capital ships cannot fire a fresh broadside or send
+          // reinforcements into the advertised counterattack window.
+          boss.fireCd=Math.max(boss.fireCd,this.vent);
+          boss.spawnCd=Math.max(boss.spawnCd,this.vent+.35);
+          if (boss.ringCd!=null) boss.ringCd=Math.max(boss.ringCd,this.vent+.45);
+        }
         boss.specialCd=cfg.rest-.25*(game._bossPhaseNum-1);
       }
     }
@@ -197,7 +205,7 @@ export class BossArsenal {
     }
     const opening=this.vent>0 && boss.weakpoints.some(w=>w.active&&w.alive);
     if (this.plan) game.hud.setVolley(cfg,power);
-    else if(opening) game.hud.setVolley(cfg,this.vent/1.9,true);
+    else if(opening) game.hud.setVolley(cfg,this.vent/this.ventDuration,true);
     else game.hud.setVolley();
   }
 

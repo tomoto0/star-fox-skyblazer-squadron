@@ -118,7 +118,11 @@ for(const [i,wave] of ids.entries()){
   tick(96);
   assert(gun.vent>0 && !gun.plan);
   assert(!gun.paths.lines.visible);
-  assert(Math.abs(gun.vent+boss.time-emitted.at(-1).time-1.9)<1e-8);
+  const opening=wave===16 ? 2.25 : wave===21 ? 2.15 : 1.9;
+  assert(Math.abs(gun.vent+boss.time-emitted.at(-1).time-opening)<1e-8);
+  if (wave===16 || wave===21) {
+    assert(boss.fireCd>=opening && boss.spawnCd>opening && boss.ringCd>opening);
+  }
   assert.deepEqual(emitted.map(s=>s.type),makeVolley(wave,3,0).map(s=>s.type));
   assert(emitted[0].time>1.58);
   boss.specialCd=.85;

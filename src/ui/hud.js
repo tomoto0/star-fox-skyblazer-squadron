@@ -47,7 +47,7 @@ export class Hud {
       combo: $('combo'), comboX: $('combo-x'), comboBarFill: $('combo-bar-fill'),
       wingStatus: $('wing-status'),
       rivalMark: $('rival-marker'), rivalMarkSvg: $('rival-marker')?.querySelector('svg'),
-      threatLayer: $('threat-indicators'),
+      threatLayer: $('threat-indicators'), incoming: $('incoming-shot'),
       dlg: $('dialogue'), dlgImg: $('dlg-img'), dlgName: $('dlg-name'), dlgControl: $('dlg-control'), dlgText: $('dlg-text'),
       retNear: $('reticle-near'), retFar: $('reticle-far'), lockLayer: $('lock-markers'),
       killPopups: $('kill-popups'),
@@ -357,6 +357,18 @@ export class Hud {
     el.style.left = x + 'px';
     el.style.top = y + 'px';
     el.style.filter = hit ? 'brightness(2)' : 'none';
+  }
+
+  // Keep the centre open so the incoming round and reticle stay visible.
+  incoming(point, seconds) {
+    const mark=this.el.incoming;
+    if (!point) {
+      if (mark.style.display!=='none') mark.style.display='none';
+      return;
+    }
+    mark.style.display='block';
+    mark.classList.toggle('imminent',seconds<.32);
+    mark.style.transform=`translate(${Math.round(point.x)}px,${Math.round(point.y)}px) translate(-50%,-50%) scale(${(.78+seconds*.82).toFixed(2)})`;
   }
 
   /* ---- off-screen threat edge indicators ---- */

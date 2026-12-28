@@ -11,7 +11,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#101936">
 <!-- SOCIAL_META: server.mjs injects absolute OGP and X Card tags for every HTML response. -->
-<link rel="stylesheet" href="./css/style.css?v=flight-21">
+<link rel="stylesheet" href="./css/style.css?v=flight-22">
 <script type="importmap">
 {
   "imports": {
@@ -118,7 +118,12 @@
     <div id="rival-marker" class="hidden"><svg viewBox="0 0 40 40"><path d="M20 4 L34 32 L20 24 L6 32 Z"/></svg><span>THORNE</span></div>
 
     <!-- off-screen threat direction chevrons -->
-    <div id="threat-indicators"></div>
+    <div id="threat-indicators">
+      <svg id="incoming-shot" viewBox="-32 -32 64 64" aria-hidden="true" style="display:none">
+        <path d="M-26 -10L-16 0L-26 10M26 -10L16 0L26 10M-8 -23H8M-8 23H8"/>
+        <circle r="12" stroke-dasharray="9.42 9.43" transform="rotate(22.5)"/>
+      </svg>
+    </div>
 
     <!-- dialogue -->
     <div id="dialogue" class="hidden">
@@ -439,6 +444,6 @@
     <div class="upgrade-foot">PRESS <b>1</b> / <b>2</b> / <b>3</b> OR CLICK A MODULE TO INSTALL</div>
   </div>
 </div>
-<script type="module" src="./src/main.js?v=flight-21"></script>
+<script type="module" src="./src/main.js?v=flight-22"></script>
 </body>
 </html>

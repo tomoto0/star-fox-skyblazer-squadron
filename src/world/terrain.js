@@ -1,3 +1,4 @@
+import { ringPierOffset } from '../game/contact.mjs';
 import { radarDish, controlBlock, shieldBattery } from './relay.mjs';
 import { makeCourse, sectionType, courseContact, advanceCourse, animateCourse, markScrape, flightLine } from './course.mjs';
 import { buildFrontier, frontierFloor, vistaMaterial, distantLandmarks } from './frontier.mjs';
@@ -1646,6 +1647,7 @@ export class Terrain {
       if (distance>=72) continue;
       flightLine(c,s,out);
       const k=clamp((72-distance)/58,0,1);
+      out.open=c.open;
       out.weight=k*k*(3-2*k);
       return out;
     }
@@ -3338,10 +3340,16 @@ export class Terrain {
     // solid rim: trace the full ring with tight structural colliders, leaving the entire central portal passable
     this._torusColliders(chunk, x, ringY, cz, R, onCourse ? tube * 0.85 : tube, 0, TAU, rotZ, 14, true);
     // Twin fortified pier foundations mounted cleanly on the OUTER flanks (never intruding into the fly-through opening!)
-    const pierOffset = onCourse ? 0.98 : 0.84;
+    const pierOffset = onCourse ? ringPierOffset(R,tube) : R*.84;
     for (const side of [-1, 1]) {
-      const sx = x + side * R * pierOffset;
+      const sx = x + side * pierOffset;
       const supportH = Math.max(12, ringY * (onCourse ? 0.92 : 0.94));
+      if (onCourse) {
+        const joint = new THREE.Mesh(new THREE.BoxGeometry(tube*3, tube*1.5, tube*1.6),darkMat);
+        joint.position.set(sx-side*tube, supportH-1, cz);
+        joint.userData.noCollide=true;
+        chunk.add(joint);
+      }
       const support = new THREE.Mesh(new THREE.CylinderGeometry(tube * 1.55, tube * 2.1, supportH, 8), ringMat);
       support.position.set(sx, supportH * 0.5 - 1, cz);
       this._obstacle(chunk, support, tube * 2.1, 16, true);
@@ -3365,6 +3373,15 @@ export class Terrain {
       collar.position.set(sx, supportH * 0.74, cz);
       collar.userData.noCollide = true;
       chunk.add(collar);
+      if (onCourse) {
+        const light=toonMat(0x2c1a14,{emissive:0xffb342,emissiveIntensity:1.55,flat:true});
+        for (const k of [.28,.5,.72]) {
+          const stripe=new THREE.Mesh(new THREE.CylinderGeometry(tube*2.14,tube*2.14,.66,8),light);
+          stripe.position.set(sx,supportH*k-1,cz);
+          stripe.userData.noCollide=true;
+          chunk.add(stripe);
+        }
+      }
     }
     // 8 armoured clamp blocks, 4 inward energy projector emitters & sequential pulsing guidance beacons
     for (let i = 0; i < 8; i++) {

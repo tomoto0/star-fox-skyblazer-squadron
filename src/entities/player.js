@@ -24,7 +24,7 @@ export class Player {
     this._buildShadow();
 
     // barrel roll
-    this.rollT = 0; this.rollDur = 0.62; this.rollDir = 0; this.rollAngle = 0;
+    this.rollT = 0; this.queuedRoll = 0; this.rollDur = 0.62; this.rollDir = 0; this.rollAngle = 0;
 
     // boost & weapon feel
     this.meter = 100;
@@ -360,12 +360,20 @@ export class Player {
 
     /* ---- barrel roll ---- */
     const roll=input.justPressed('RollLeft','KeyQ') ? -1 : input.justPressed('RollRight','KeyE') ? 1 : 0;
-    if (roll) this.tryRoll(roll,!!game?.terrain?.courseAt(PLAYER_Z,38));
+    // Only buffer a fresh tap in the final 75 ms of the previous roll.
+    // A held key never chains rolls, and a second impulse must wait.
+    if (roll && this.rollT<=.075) this.queuedRoll=roll;
     if (this.rollT > 0) {
       this.rollT -= dt;
       const k = 1 - Math.max(this.rollT, 0) / this.rollDur;
       this.rollAngle = this.rollDir * k * Math.PI * 2;
     } else this.rollAngle = 0;
+    if (this.queuedRoll && this.rollT<=0) {
+      const confined=game?.terrain?.courseAt(PLAYER_Z,38) ||
+        game?.terrain?.passChunkAt(PLAYER_Z,20)?.userData.pass;
+      this.tryRoll(this.queuedRoll,!!confined);
+      this.queuedRoll=0;
+    }
 
     this.zShift = damp(this.zShift, (this.speedFactor - 1) * -6.0, 5.5, dt);
 
