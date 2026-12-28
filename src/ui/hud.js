@@ -30,6 +30,7 @@ export class Hud {
       boostFill: $('bar-boost-fill'),
       laserPips: $('laser-pips'), bombGems: $('bomb-gems'), upgradeBadges: $('upgrade-badges'),
       score: $('score'), lives: $('lives-num'),
+      course: $('course-guide'), courseName: $('course-name'), courseArrow: $('course-arrow'), courseCount: $('course-count'),
       waveStatus: $('wave-status'), waveTag: $('wave-tag'), waveZone: $('wave-zone'),
       waveHostiles: $('wave-hostiles'), waveProgFill: $('wave-progress-fill'),
       btnAuto: $('btn-hud-autofire'), btnMute: $('btn-hud-mute'), btnPause: $('btn-hud-pause'),
@@ -120,6 +121,36 @@ export class Hud {
   setFlightState(speedFactor) {
     this.el.hud.classList.toggle('is-boosting', speedFactor > 1.32);
     this.el.hud.classList.toggle('is-braking', speedFactor < 0.78);
+  }
+
+  setCourse(course,player) {
+    const el=this.el;
+    if (!course || course.done) {
+      if (this._course) {
+        el.course.classList.add('hidden');
+        el.hud.classList.remove('in-course');
+      }
+      this._course=null;
+      return;
+    }
+    if (this._course!==course) {
+      this._course=course;
+      el.courseName.textContent=course.name;
+      el.course.classList.remove('hidden');
+      el.hud.classList.add('in-course');
+    }
+    const key=course.checks[course.next];
+    let arrow='◎';
+    if (key) {
+      const x=key.x+key.section.dx-player.x,y=key.y+key.section.dy-player.y;
+      if (Math.hypot(x/key.w,y/key.h)>.39) {
+        arrow=['→','↗','↑','↖','←','↙','↓','↘'][(8+Math.round(Math.atan2(y,x)*4/Math.PI))%8];
+      }
+    }
+    if (el.courseArrow.textContent!==arrow) el.courseArrow.textContent=arrow;
+    const count=course.hits+'/'+course.checks.length;
+    if (el.courseCount.textContent!==count) el.courseCount.textContent=count;
+    el.course.classList.toggle('on-line',arrow==='◎');
   }
 
   setWaveProgress(wave, totalWaves, zoneName, progress01, hostiles, modeLabel = '') {

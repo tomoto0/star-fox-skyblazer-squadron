@@ -1,0 +1,103 @@
+import assert from 'node:assert/strict';
+import { MeshBasicMaterial } from 'three';
+import {
+  makeCourse, sectionType, animateCourse, advanceCourse,
+  flightLine, courseContact, markScrape,
+} from '../../src/world/course.mjs';
+import { buildCourse } from '../../src/world/courseMesh.mjs';
+
+const names = new Set();
+const rock = {base:0x363646,top:0xb78153,rim:0xf1ce83};
+const bosses = [3,6,9,12,14,16];
+const contact = {}, line = {};
+let traversals = 0, contacts = 0;
+for (let wave=1; wave<=16; wave++) {
+  const boss = bosses.includes(wave);
+  const course = makeCourse(wave,0,boss);
+  names.add(course.name);
+  assert.equal(sectionType(0,boss),'runway');
+  assert.equal(sectionType(1,boss),'course');
+  for (let i=2;i<32;i++) {
+    if (boss || !(i%2)) assert.equal(sectionType(i,boss),'scenery');
+    else assert.equal(sectionType(i,boss),i%6===3?'fork':'course');
+  }
+  const root = buildCourse(course,rock,new MeshBasicMaterial({vertexColors:true}));
+  assert.equal(root.children.length,course.sections.length);
+  root.traverse(node=>{
+    if (!node.isMesh) return;
+    const g=node.geometry;
+    for (const a of Object.values(g.attributes)) assert.ok(a.array.every(Number.isFinite));
+    assert.ok(g.index.array.every(i=>i<g.attributes.position.count));
+  });
+  for (const time of [0,.8,2.55,4.9]) {
+    animateCourse(course,time);
+    for (const p of course.sections) {
+      assert.equal(p.group.position.x,p.dx);
+      assert.equal(p.group.position.y,p.dy);
+      for (let s=p.a;s<=p.b;s+=3) {
+        const {x,y,w,h,rim,floor,edge}=flightLine(course,s,line);
+        assert.ok(y>=9 && y<=100 && w>=20 && h>=16);
+        // Clear both wingtips and the full control surface at the centre.
+        for (const tip of [-10,0,10]) {
+          assert.ok(!courseContact(course,s,x+tip,y,2.3,contact),course.name);
+        }
+        for (const sign of [-1,1]) {
+          assert.ok(courseContact(course,s,x+sign*(w+3),y,0,contact));
+          assert.ok(!courseContact(course,s,x+sign*(w+edge+10),y,0,contact));
+        }
+        assert.ok(courseContact(course,s,x,floor-2,0,contact));
+        if (!p.open) assert.ok(courseContact(course,s,x,y+h+2,0,contact));
+        assert.ok(!courseContact(course,s,x,rim+6,0,contact));
+      }
+    }
+  }
+  // Hit the wall repeatedly, damage only once per physical section.
+  assert.equal(markScrape(course,course.sections[0]),true);
+  assert.equal(markScrape(course,course.sections[0]),false);
+  assert.equal(course.scrapes,1);
+  const first=course.checks[0];
+  advanceCourse(course,first.s-1,first.s+1,first.x,first.y,first.x,first.y);
+  assert.equal(course.hits,0);
+  assert.equal(first.marker.visible,false);
+
+  // Include the ground-level join between an elevated gate and its support.
+  // After one push the pilot must be outside the wall, not stuck in a corner.
+  const sweep=makeCourse(wave);
+  for (const p of sweep.sections) {
+    for (let s=p.a;s<=p.b;s+=6) {
+      for (let x=-80;x<=80;x+=7) for (let y=4;y<=116;y+=5) {
+        if (!courseContact(sweep,s,x,y,2.3,contact)) continue;
+        const px=contact.x+.5*Math.sign(contact.x-x);
+        const py=Math.max(3.4,contact.y+.5*Math.sign(contact.y-y));
+        assert.ok(!courseContact(sweep,s,px,py,2.3,contact),sweep.name+' trapped the pilot');
+        contacts++;
+      }
+    }
+  }
+
+  for (const sequence of (boss ? [0] : [0,1,2])) {
+    for (const [fps,speed] of [[20,94.3],[60,46],[120,23]]) {
+      const c=makeCourse(wave,sequence,boss);
+      const step=speed/fps;
+      let s=c.first-3,score=0,finish=0;
+      let {x,y}=flightLine(c,s,line);
+      for (let tick=1;s<c.last+step;tick++) {
+        const prev=s;
+        s+=step;
+        animateCourse(c,tick/fps);
+        const q=flightLine(c,s,line);
+        assert.ok(!courseContact(c,s,q.x,q.y,2.3,contact));
+        const reward=advanceCourse(c,prev,s,x,y,q.x,q.y);
+        score+=reward?.points??0;
+        if (reward?.clean) finish++;
+        x=q.x;y=q.y;
+      }
+      assert.equal(finish,1);
+      assert.equal(score,100*c.checks.length+300);
+      assert.equal(advanceCourse(c,c.last-5,c.last+1,x,y,x,y),null);
+      traversals++;
+    }
+  }
+}
+assert.equal(names.size,16);
+console.log(`Verified 16 unique wave courses, ${contacts} wall contacts and ${traversals} clean runs at brake, cruise and boost speeds.`);

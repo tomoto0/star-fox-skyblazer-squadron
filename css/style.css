@@ -1694,3 +1694,41 @@ body.touch-device #btn-end-title { min-height: 42px; }
   #rank-entry-name { padding: 8px; }
   .rank-entry-actions, .rank-entry-note { margin-top: 8px; }
 }
+
+/* Course guidance remains visible when the portrait layout hides wave status. */
+#course-guide {
+  position: absolute; top: 67px; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; justify-content: center; gap: 11px;
+  padding: 3px 13px; background: rgba(7,19,42,.85); border: 1px solid #65dff6a8;
+  border-radius: 7px; color: #ebffff; font: 800 12px 'Exo 2',sans-serif;
+  letter-spacing: 1.3px; text-transform: uppercase; white-space: nowrap; z-index: 4;
+  pointer-events:none;
+}
+#course-arrow { width: 24px; font: bold 20px/24px system-ui,sans-serif; text-align: center; color: #ffcf64; }
+#course-guide.on-line #course-arrow, #course-count { color: #7dffe8; }
+@media (max-width: 860px), (max-height: 620px) {
+  #course-guide { top: 44px; font-size: 10px; gap: 6px; padding: 1px 9px; }
+  #course-arrow { font-size: 16px; line-height: 19px; }
+}
+@media (orientation: portrait) and (max-width: 700px) {
+  #course-guide { top: max(94px, calc(env(safe-area-inset-top) + 82px)); }
+}
+
+/* Keep combat chatter and action prompts off the flight line. */
+.in-course #alert-banner {
+  top: 104px; width: fit-content; max-width: 61vw; margin: auto; padding: 3px 9px;
+  color: #ffad98; background: #36172ae6; border-radius: 4px;
+  font-size: 14px; letter-spacing: 1px; animation: none;
+}
+.in-course #callout {
+  top: 25%; gap: 7px; padding: 4px 12px; border-width: 1px; white-space: nowrap;
+}
+.in-course #callout-icon, .in-course #callout-text { font-size: 15px; letter-spacing: 1px; }
+@media (max-width:860px), (max-height:620px) {
+  .in-course #alert-banner { top: 70px; font-size:10px; letter-spacing:.5px; padding:2px 5px; }
+  .in-course #callout { top: max(28%, 100px); padding:2px 7px; }
+  .in-course #callout-icon, .in-course #callout-text { font-size:11px; letter-spacing:.4px; }
+}
+@media (orientation: portrait) and (max-width:700px) {
+  .in-course #alert-banner { top:max(122px,calc(env(safe-area-inset-top) + 110px)); max-width:90vw; }
+}

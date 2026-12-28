@@ -1,0 +1,210 @@
+// Course coordinates are local to a 300-unit scrolling section. s increases
+// along the flight path (-Z). Each key is [centre X, centre Y, half-width,
+// half-height]. The same loft samples drive the mesh, steering and hit tests.
+const routes = [null,
+  ['Reef Arches', 'arches', [[-12,24,45,27],[20,31,38,25],[-14,22,34,22]]],
+  ['Tidal Tube', 'tube', [[0,30,40,27],[23,42,32,23],[12,29,29,21],[-16,21,35,22]]],
+  ['Breakwater', 'steps', [[-12,20,38,21],[0,35,34,22],[18,50,32,23]]],
+  ['Switchback', 'canyon', [[-24,22,34,23],[12,26,25,22],[35,34,23,22],[-9,26,27,22]]],
+  ['Cascade Vault', 'vault', [[8,45,35,25],[-18,25,27,20],[-15,20,25,19],[12,47,31,22]]],
+  ['Needle Eye', 'arches', [[-31,23,29,21],[12,48,26,19]]],
+  ['Lava Steps', 'steps', [[-6,22,43,20],[0,55,35,21],[16,29,34,19],[18,58,30,21]]],
+  ['Kiln Slalom', 'gates', [[-38,32,26,22],[25,51,22,19],[-28,30,24,20]]],
+  ['Fang Pass', 'canyon', [[22,46,29,21],[-12,41,23,18],[-23,21,24,19]]],
+  ['Wind Cut', 'canyon', [[-16,42,32,23],[22,55,23,21],[0,30,22,19],[-32,22,24,20]]],
+  ['Sun Locks', 'lifts', [[0,30,31,19],[-18,55,27,18],[14,28,27,18]]],
+  ['Buried Vault', 'vault', [[25,53,32,24],[8,28,26,19],[-16,20,24,18]]],
+  ['Blast Doors', 'sliders', [[-30,48,25,20],[26,26,23,18],[-18,56,22,17]]],
+  ['Obsidian Cut', 'gates', [[-36,54,23,19],[21,26,22,17]]],
+  ['Rift Spiral', 'tube', [[-18,29,31,22],[-25,55,25,18],[8,64,23,18],[28,40,23,17],[4,22,28,19]]],
+  ['Crown Ascent', 'tube', [[18,22,31,22],[-14,42,26,20],[9,64,24,18]]],
+];
+
+const clamp = (a, lo, hi) => Math.max(lo, Math.min(hi, a));
+const mix = (a,b,t) => a+(b-a)*t;
+const easing = t => t*t*(3-2*t);
+export function courseName(wave) { return routes[wave][0]; }
+
+// Leave one ordinary combat section between runs. Retain the Flight 11
+// high/low fork as a separate encounter, never inside a tunnel.
+export function sectionType(ordinal, boss) {
+  if (ordinal === 0) return 'runway';
+  if (boss) return ordinal === 1 ? 'course' : 'scenery';
+  if (ordinal % 2 === 0) return 'scenery';
+  return ordinal % 6 === 3 ? 'fork' : 'course';
+}
+
+export function makeCourse(wave, sequence = 0, approach = false) {
+  const [name, kind, path] = routes[wave];
+  const open = kind === 'canyon' || kind === 'steps';
+  const metal = !open && kind !== 'arches' && kind !== 'vault';
+  const separate = kind === 'arches' || kind === 'gates' || kind === 'sliders' || kind === 'lifts';
+  const start = approach ? 26 : 32, end = approach ? 188 : 266;
+  const invert = sequence % 2 ? -1 : 1;
+  const keys = path.map(([x,y,w,h], i) => ({
+    s:mix(start, end, i/(path.length-1)),
+    x:x*invert, y:y+(sequence%3===1 ? 6 : 0), w, h,
+  }));
+  const sections = [];
+  const checks = [];
+  function addSection(a, b, keyIndex) {
+    const n = Math.ceil((b-a)/4);
+    const frames = [];
+    for (let k=0;k<=n;k++) {
+      const s = mix(a,b,k/n);
+      const u = keyIndex ?? clamp((s-start)/(end-start),0,1)*(keys.length-1);
+      const j = Math.min(keys.length-2, Math.floor(u));
+      const t = easing(u-j), left = keys[j], right = keys[j+1];
+      const x = mix(left.x,right.x,t), y = mix(left.y,right.y,t);
+      const w = mix(left.w,right.w,t), h = mix(left.h,right.h,t);
+      const flare = !separate ? Math.max(0, 1-Math.min(s-a,b-s)/27) : 0;
+      const ripple = Math.sin(.099*s+wave) + .44*Math.sin(.32*s+sequence);
+      const edge = open ? 25+4*ripple : metal ? 8 : 14+2*ripple;
+      const floor = open ? (kind === 'steps' || wave === 9 || wave === 10 ? y-h : -4) : y-h;
+      frames.push({
+        s,x,y,w:w+flare*(open?22:6),h,edge,floor,
+        rim:open ? (kind==='steps' ? 75 : 104)+10*ripple : y+h+edge,
+      });
+    }
+    const section = {a,b,n,frames, dx:0,dy:0, open, metal, phase:sections.length*1.85, scraped:false};
+    sections.push(section);
+    return section;
+  }
+  const shell = separate ? null : addSection(start-13,end+13);
+  for (let i=0;i<keys.length;i++) {
+    const key=keys[i];
+    const section=shell ?? addSection(key.s-11,key.s+11,i);
+    checks.push({...key, section, passed:false, hit:false});
+  }
+  const course = {name,kind,wave,sequence,metal,open,sections,checks,first:sections[0].a,
+    last:sections.at(-1).b,next:0,hits:0,scrapes:0,done:false,dirty:false};
+  animateCourse(course,0);
+  return course;
+}
+
+export function animateCourse(course, time) {
+  for (const p of course.sections) {
+    if (course.kind==='lifts') p.dy = 9*Math.sin(1.45*time + p.phase);
+    if (course.kind==='sliders') p.dx = 12*Math.sin(1.6*time + p.phase);
+    if (p.group) p.group.position.set(p.dx,p.dy,0);
+  }
+}
+
+// Interpolate the exact slices used by the renderer. Scratch outputs keep the
+// projectile and wingmate paths allocation-free.
+export function courseSlice(p, s, out) {
+  const u = clamp((s-p.a)/(p.b-p.a),0,1)*p.n;
+  const i = Math.min(p.n-1, Math.floor(u)), f = u-i;
+  const a = p.frames[i], b = p.frames[i+1];
+  out.x = mix(a.x,b.x,f)+p.dx;
+  out.y = mix(a.y,b.y,f)+p.dy;
+  out.w = mix(a.w,b.w,f);
+  out.h = mix(a.h,b.h,f);
+  out.floor = mix(a.floor,b.floor,f)+p.dy;
+  out.rim = mix(a.rim,b.rim,f)+p.dy;
+  out.edge = mix(a.edge,b.edge,f);
+  return out;
+}
+
+// The eight-sided portal has 45-degree bevels. The outside of a closed
+// shell is also chamfered. Flying around it is legal but forfeits the line.
+export const bevel = (w,h) => .46*Math.min(w,h);
+const slice = {};
+export function courseContact(course,s,x,y,pad,out) {
+  if (s < course.first-pad || s > course.last+pad) return false;
+  for (const p of course.sections) {
+    if (s < p.a-pad || s > p.b+pad) continue;
+    const f=courseSlice(p,s,slice);
+    const dx=x-f.x, sign=dx<0 ? -1:1, ax=Math.abs(dx);
+    const outer=f.w+f.edge+pad;
+    if (ax>=outer || y>=f.rim+pad) continue;
+    const inner=f.w-pad, low=f.floor+pad;
+    let tx=x, ty=y;
+    if (p.open) {
+      if (ax<=inner && y>=low) continue;
+      tx=ax<=inner ? x : f.x+clamp(dx,-inner,inner);
+      ty=Math.max(y,low);
+    } else {
+      const ay=Math.abs(y-f.y);
+      const foot=f.w*.5+pad;
+      if (y<=f.floor-f.edge+pad && ax<foot && f.floor-f.edge-pad>=3.4) {
+        out.x=f.x+sign*foot; out.y=Math.max(3.4,Math.min(y,f.floor-f.edge-pad)); out.section=p;
+        return true;
+      }
+      if (ay>=f.h+f.edge+pad ||
+          ax+ay>=f.w+f.h+2*f.edge-bevel(f.w+f.edge,f.h+f.edge)+pad*Math.SQRT2) continue;
+      const high=f.h-pad;
+      const limit=f.w+f.h-bevel(f.w,f.h)-pad*Math.SQRT2;
+      if (ax<=inner && ay<=high && ax+ay<=limit) continue;
+      let px=Math.min(ax,inner), py=Math.min(ay,high);
+      const excess=Math.max(0,(px+py-limit)/2);
+      tx=px===ax && !excess ? x : f.x+sign*(px-excess);
+      ty=py===ay && !excess ? y : f.y+Math.sign(y-f.y)*(py-excess);
+      const edgeY=f.h+f.edge+pad;
+      if (edgeY-ay<Math.hypot(tx-x,ty-y) && edgeY-ay<outer-ax) {
+        const alt=f.y+Math.sign(y-f.y)*edgeY;
+        if ((ax>=foot || alt>f.y) && alt>4 && alt<116) { tx=x;ty=alt; }
+      }
+    }
+    // Prefer the exterior on a grazing hit from outside the corridor.
+    const dist=Math.hypot(tx-x,ty-y);
+    if (outer-ax<dist) { tx=f.x+sign*outer; ty=y; }
+    else if (p.open && f.rim+pad-y<dist && f.rim+pad<116) { ty=f.rim+pad; tx=x; }
+    out.x=tx;out.y=ty;out.section=p;
+    return true;
+  }
+  return false;
+}
+
+// Sweep the checkpoint plane so brake, boost and lower frame rates agree.
+export function advanceCourse(course, before, after, x0, y0, x1, y1) {
+  if (course.done || after<=before || after<course.first) return null;
+  let points=0, clean=false;
+  while (course.next<course.checks.length && course.checks[course.next].s<=after) {
+    const key=course.checks[course.next++];
+    if (key.marker) key.marker.visible=false;
+    const t=(key.s-before)/(after-before);
+    const dx=mix(x0,x1,t)-key.x-key.section.dx;
+    const dy=mix(y0,y1,t)-key.y-key.section.dy;
+    if (t>=0 && !course.dirty && Math.hypot(dx/(key.w*.74),dy/(key.h*.78))<=1) {
+      course.hits++;
+      key.hit=true;
+      points+=100;
+    }
+    course.dirty=false;
+  }
+  if (after>=course.last) {
+    course.done=true;
+    clean=course.hits===course.checks.length && course.scrapes===0;
+    if (clean) points+=300;
+  }
+  return points ? {points,clean} : null;
+}
+
+export function markScrape(course,p) {
+  course.dirty=true;
+  if (p.scraped) return false;
+  p.scraped=true;
+  course.scrapes++;
+  return true;
+}
+
+// Use one route for a whole supply chain. In the open space between locks,
+// interpolate between the adjacent apertures.
+const next = {};
+export function flightLine(course,s,out) {
+  let prev=course.sections[0];
+  for (const p of course.sections) {
+    if (s<=p.b) {
+      if (s>=p.a || p===prev) return courseSlice(p,s,out);
+      courseSlice(prev,prev.b,out);
+      courseSlice(p,p.a,next);
+      const k=(s-prev.b)/(p.a-prev.b);
+      out.x=mix(out.x,next.x,k);out.y=mix(out.y,next.y,k);
+      out.w=Math.min(out.w,next.w);out.h=Math.min(out.h,next.h);
+      return out;
+    }
+    prev=p;
+  }
+  return courseSlice(prev,prev.b,out);
+}

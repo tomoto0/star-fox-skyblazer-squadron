@@ -96,7 +96,7 @@ export class Projectiles {
       g.add(core, sheath, halo);
       g.visible = false;
       scene.add(g);
-      this.alasers.push({ mesh: g, core, sheath, halo, active: false, vel: new THREE.Vector3(), life: 0, dmg: 1 });
+      this.alasers.push({ previous: new THREE.Vector3(), mesh: g, core, sheath, halo, active: false, vel: new THREE.Vector3(), life: 0, dmg: 1 });
     }
 
     /* charge shots — gyroscopic plasma singularity with twin counter-rotating energy rings */
@@ -115,7 +115,7 @@ export class Projectiles {
       g.add(orb, halo, gyroA, gyroB, wake);
       g.visible = false;
       scene.add(g);
-      this.charges.push({ mesh: g, orb, halo, gyroA, gyroB, wake, active: false, vel: new THREE.Vector3(), target: null, life: 0, trailCd: 0, dmgMul: 1, radMul: 1, trailCol: 0x62d8ff });
+      this.charges.push({ previous: new THREE.Vector3(), mesh: g, orb, halo, gyroA, gyroB, wake, active: false, vel: new THREE.Vector3(), target: null, life: 0, trailCd: 0, dmgMul: 1, radMul: 1, trailCol: 0x62d8ff });
     }
 
     /* bombs — a spinning finned warhead with glowing plasma collar & hot core */
@@ -133,7 +133,7 @@ export class Projectiles {
       g.add(shell, band, core, halo);
       g.visible = false;
       scene.add(g);
-      this.bombs.push({ mesh: g, band, core, halo, active: false, vel: new THREE.Vector3(), fuse: 0 });
+      this.bombs.push({ previous: new THREE.Vector3(), mesh: g, band, core, halo, active: false, vel: new THREE.Vector3(), fuse: 0 });
     }
 
     /* enemy bullets — precision-sculpted pooled ordnance (orb/bolt/armoured shell/dual plasma ring/finned missile/crystal dart) */
@@ -389,6 +389,7 @@ export class Projectiles {
     }
     for (const b of this.alasers) {
       if (!b.active) continue;
+      b.previous.copy(b.mesh.position);
       b.mesh.position.addScaledVector(b.vel, dt);
       b.sheath.material.uniforms.phase.value = -b.life*30;
       b.sheath.rotation.z -= dt*12;
@@ -401,6 +402,7 @@ export class Projectiles {
         _v1.copy(c.target.pos()).sub(c.mesh.position).normalize().multiplyScalar(350);
         c.vel.lerp(_v1, 1 - Math.pow(1 - 8 / 60, 60 * dt));
       }
+      c.previous.copy(c.mesh.position);
       c.mesh.position.addScaledVector(c.vel, dt);
       c.wake.advance(c.mesh.position, dt, c.mesh.scale.x);
       c.orb.material.uniforms.phase.value = c.life * 14;
@@ -422,6 +424,7 @@ export class Projectiles {
     }
     for (const b of this.bombs) {
       if (!b.active) continue;
+      b.previous.copy(b.mesh.position);
       b.mesh.position.addScaledVector(b.vel, dt);
       b.mesh.rotation.z += dt * 5.4;
       const elapsed = 2.1 - b.fuse;

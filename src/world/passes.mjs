@@ -41,7 +41,7 @@ export function crossPass(pass, before, after, x0, y0, x1, y1) {
 
 // One indexed surface for the entire pass. The same height profiles drive
 // the visible ridges and the stacked collision cylinders.
-export function carvePass(pass, rock) {
+export function carvePass(pass, rock, shouldersOnly = false) {
   const {zoneId, side, center, profile, height, index} = pass;
   const style = relief[zoneId];
   const p = [], colors = [], uv = [], indices = [], volumes = [];
@@ -116,21 +116,21 @@ export function carvePass(pass, rock) {
   }
 
   const seed = pass.wave*1.9+index*3.1;
-  pinnacle(center,pass.z,20,height,seed,true);
+  if (!shouldersOnly) pinnacle(center,pass.z,20,height,seed,true);
   // Shoulders overlap under the central tooth. The crest changes direction
   // from one pass to the next and the valley opens again toward the exit.
   for (const s of [-1,1]) {
-    pinnacle(center+3*s,pass.z+s*18,14,height*(s===side ? .45 : .62),seed+2*s);
-    if (profile !== 0) pinnacle(center+6*s,pass.z+s*33,10,height*.26,seed+6*s);
-    for (let i=0; i<9; i++) {
+    if (!shouldersOnly) pinnacle(center+3*s,pass.z+s*18,14,height*(s===side ? .45 : .62),seed+2*s);
+    if (!shouldersOnly && profile !== 0) pinnacle(center+6*s,pass.z+s*33,10,height*.26,seed+6*s);
+    for (let i=0; i<9; i+=shouldersOnly ? 2 : 1) {
       const u = (i-4)/4;
       const wallZ = -150 + 30*(i-4);
       const delta = Math.sin(seed + 2.34*i + s*4);
-      const r = 24 + 7*delta;
-      const shoulder = 76 + 51*u*u + 12*(1+Math.sin(4*u + s + seed));
+      const r = (shouldersOnly ? 38 : 24) + 7*delta;
+      const shoulder = (shouldersOnly ? 118 : 76) + 51*u*u + 12*(1+Math.sin(4*u + s + seed));
       const hh = (54+height*.6+27*delta+28*Math.cos(u*5+s))*(1-.26*Math.abs(u));
       pinnacle(center+s*(shoulder+r), wallZ, r, hh, seed+i*2.33+s);
-      if (i%2===0) pinnacle(center+s*(shoulder+82),wallZ,48,hh*1.24,seed+i);
+      if (!shouldersOnly && i%2===0) pinnacle(center+s*(shoulder+82),wallZ,48,hh*1.24,seed+i);
     }
   }
   const geo = new THREE.BufferGeometry();

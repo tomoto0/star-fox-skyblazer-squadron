@@ -2256,6 +2256,8 @@ export class Enemies {
         });
       }
 
+      game?.terrain?.avoidCourse(p,p.z,Math.min(e.radius,9),false,e.ground);
+
       // Apply physical hit recoil jolt (squash-pop + roll shudder + brief knockback!)
       if (e.recoil > 0) {
         e.recoil = Math.max(0, e.recoil - dt * 7.5);
@@ -2490,7 +2492,8 @@ export class Enemies {
       ? e.mesh.position.y < 1.0
       : false;
     const inViewBand = z > -350 && z < 12 && !hiddenSub;
-    m.g.visible = inViewBand && e.alive && !e.dying;
+    e.screened = inViewBand && !!game.terrain.traceCourse(player.mesh.position,e.mesh.position);
+    m.g.visible = inViewBand && e.alive && !e.dying && !e.screened;
     if (!m.g.visible) return;
     const isLocked = game._isLocked ? game._isLocked(e) : (game._chargeLock?.ref === e);
     const imminent = e.fireCd < 0.45 && z > -265 && z < -30;

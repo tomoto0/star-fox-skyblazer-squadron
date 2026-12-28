@@ -172,9 +172,12 @@ export class Pickups {
     }
     const lane = meta?.chainId ? null : this.terrain?.pickupLane(x, y, z);
     g.position.set(lane?.x ?? x, lane?.y ?? y, z);
+    // Rings follow a lock's current height even when it moves between spawn and collection.
+    const course = this.terrain?.passChunkAt(z)?.userData.course;
+    const line = course && (meta?.chainId || lane) ? {} : null;
     this.scene.add(g);
     this.list.push({
-      kind, mesh: g, radius, age: 0, hasBeacon,
+      kind, mesh: g, radius, age: 0, hasBeacon, line,
       ringOuter, ringInner, ringGlow,
       chainId: meta?.chainId ?? null,
       chainIndex: meta?.chainIndex ?? 0,
@@ -214,6 +217,13 @@ export class Pickups {
       const p = this.list[i];
       p.age += dt;
       p.mesh.position.z += scroll * dt;
+      if (p.line && p.mesh.position.z<PLAYER_Z-24) {
+        const point=this.terrain.supplyLine(p.mesh.position.z,p.line);
+        if (point) {
+          p.mesh.position.x=point.x;
+          p.mesh.position.y=point.y;
+        }
+      }
       if (p.kind === 'ring') {
         // Promote final ring of an unbroken chain into an unmistakable Prismatic Rainbow Ring!
         if (!p.prismatic && p.chainId && p.chainIndex === p.chainTotal - 1) {

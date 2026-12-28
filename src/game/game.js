@@ -1,3 +1,4 @@
+import { courseName } from '../world/course.mjs';
 import { killReward } from './balance.mjs';
 import { EndingMovie } from '../ui/endingMovie.js';
 import { sweptContact } from '../core/util.js';
@@ -437,6 +438,8 @@ export class Game {
   }
 
   _returnToTitle() {
+    this.terrain.endCourse();
+    this.hud.setCourse(null);
     this.movie.reset();
     audio.setMovie(false);
     $('gameover-screen').classList.add('hidden');
@@ -608,7 +611,8 @@ export class Game {
     this._resetWeapons();
     this._breakCombo();
     this._applyZone(spec.zone, n === 1 ? 0 : 3, n);
-    this.hud.banner(`WAVE ${n}`, spec.zone.name);
+    this.hud.setCourse(null);
+    this.hud.banner(`WAVE ${n}`, courseName(n).toUpperCase());
     this.hud.hideBoss();
     this.input.setTouchEnabled(true);
     if (n > 1) audio.comms('objectiveAchieved', 0.18);
@@ -671,7 +675,7 @@ export class Game {
     this.sky.setZone(zone, blendDur);
     this.sky.setStage?.(wave, zone);
     this.terrain.setZone(zone);
-    this.terrain.setStage(wave, zone, !!this.waveSpec && !this.waveSpec.boss);
+    this.terrain.setStage(wave, zone, this.waveSpec);
     this.props.setZone(zone);
     this.props.setStage?.(wave, zone);
     this.atmosphere.setStage(wave, zone);
@@ -1348,7 +1352,7 @@ export class Game {
     const out = this._candidatesCache;
     out.length = 0;
     for (const e of this.enemies.list) {
-      if (!e.dying && e.mesh.position.z > -330 && e.mesh.position.z < -24) {
+      if (!e.dying && !e.screened && e.mesh.position.z > -330 && e.mesh.position.z < -24) {
         out.push({ pos: () => e.mesh.position, alive: true, ref: e });
       }
     }
@@ -1375,7 +1379,7 @@ export class Game {
         ? (this.rival?.active && this.rival.hp > 0 && this.rival.pos.z < -12)
         : l.isWeak
           ? (this.boss?.alive && l.ref.alive && l.ref.active)
-          : (l.ref.alive && !l.ref.dying && l.ref.mesh.position.z < -20);
+          : (l.ref.alive && !l.ref.dying && !l.ref.screened && l.ref.mesh.position.z < -20);
       if (!alive) this._chargeLocks.splice(i, 1);
     }
 
@@ -1478,6 +1482,19 @@ export class Game {
     const P = this.player;
     const playerPos = (this._collisionCenter ??= new THREE.Vector3()).set(P.x, P.y, PLAYER_Z);
 
+    // Clip both sides' shots before target tests so a tunnel wall provides cover.
+    for (const pool of [this.proj.lasers,this.proj.alasers,this.proj.ebullets]) {
+      for (const b of pool) {
+        if (!b.active) continue;
+        const course=this.terrain.courseImpact(b);
+        if (!course) continue;
+        b.active=b.mesh.visible=false;
+        if (pool===this.proj.ebullets) b.targetWingmate=null;
+        const p=b.mesh.position;
+        if (course.metal) this.particles.structureHit(p.x,p.y,p.z,.73);
+        else this.particles.terrainChip(p.x,p.y,p.z,this.zone.id,.73);
+      }
+    }
     /* player lasers vs enemies / boss */
     for (const b of this.proj.lasers) {
       if (!b.active) continue;
@@ -1586,6 +1603,7 @@ export class Game {
       }
       if (!boom && this.boss?.alive && this.boss.hitTest(cp, 3)) boom = true;
       if (boom) this._recordHit();
+      if (!boom && this.terrain.courseImpact(c,2)) boom=true;
       if (!boom) {
         this.forEachWorldObstacle((cx, cy, cz, rh, hy, _dmg, _mesh, isStructure) => {
           if (!boom && Math.abs(cp.y - cy) < hy + 2 && Math.hypot(cp.x - cx, cp.z - cz) < rh + 2) {
@@ -1606,7 +1624,7 @@ export class Game {
     for (const b of this.proj.bombs) {
       if (!b.active) continue;
       const bp = b.mesh.position;
-      let boom = b.fuse <= 0;
+      let boom = b.fuse <= 0 || !!this.terrain.courseImpact(b,3);
       for (const e of this.enemies.list) {
         if (e.dying) continue;
         if (bp.distanceTo(e.mesh.position) < e.radius + 5) { boom = true; break; }
@@ -1782,7 +1800,7 @@ export class Game {
     }
 
     /* solid world obstacles vs player: non-penetrable physical push-out ALWAYS (even while rolling or invulnerable!) */
-    let struck = null;
+    let struck = this.terrain.avoidCourse(P,PLAYER_Z,P.radius,true);
     this.forEachWorldObstacle((cx, cy, cz, rh, hy, dmg, _mesh, isStructure) => {
       const padY = hy + P.radius;
       if (Math.abs(P.y - cy) >= padY) return;
@@ -1826,6 +1844,8 @@ export class Game {
 
   /* ================= all-range rival duel (2-tier escalating) ================= */
   startRivalDuel(afterWave, tier = 1) {
+    this.terrain.endCourse();
+    this.hud.setCourse(null);
     this.input.setTouchEnabled(true);
     this._resetWeapons();
     this._rivalReturnWave = afterWave;   // wave to load once the duel & upgrade end
@@ -1890,7 +1910,7 @@ export class Game {
       this._runEvent(e);
     }
     if (spec.boss) {
-      if (!this.bossSpawned && this.waveTimer >= spec.bossAt) this._spawnBoss(spec.boss);
+      if (!this.bossSpawned && this.waveTimer >= spec.bossAt && !this.terrain.courseAt(PLAYER_Z,300)) this._spawnBoss(spec.boss);
       if (this.bossSpawned && this.boss && !this.boss.alive) this._bossDefeated();
     } else if (this.waveTimer >= spec.length && this.enemies.aliveCount === 0) {
       this._waveClear();
@@ -1909,6 +1929,8 @@ export class Game {
   }
 
   _spawnBoss(name) {
+    this.terrain.endCourse();
+    this.hud.setCourse(null);
     this.bossSpawned = true;
     const Cls = BOSS_BY_WAVE[this.wave];
     this.boss = new Cls(this.scene);
@@ -1946,6 +1968,7 @@ export class Game {
   _waveClear(bossBonus = 0) {
     if (this.state !== 'playing') return;
     this.state = 'waveclear';
+    this.hud.setCourse(null);
     this.input.setTouchEnabled(false);
     const ws = this.waveStats;
     const acc = ws.shots ? Math.round((ws.hits / ws.shots) * 100) : 0;
@@ -2320,6 +2343,16 @@ export class Game {
         if (this.overdriveT > 0) this.overdriveT = Math.max(0, this.overdriveT - dt);
         this._collisions(dt);
         if (this.state === 'playing' && !this.rival.active) {
+          const reward=this.terrain.flyCourse(dt*scroll,PLAYER_Z,this._startX,this._startY,this.player);
+          if (reward) {
+            this.addScore(reward.points);
+            if (reward.clean) {
+              this.player.meter=Math.min(100,this.player.meter+20);
+              this.hud.callout('CLEAN RUN +300  •  BOOST','✦','#70ffe8');
+              this.particles.boostRing(this.player.x,this.player.y,PLAYER_Z-4,0x50ffe6,1.2);
+              audio.pickup();
+            } else audio.ui();
+          }
           const lane = this.terrain.flyPass(dt*scroll, PLAYER_Z, this._startX, this._startY, this.player, this.hud);
           if (lane) {
             this.addScore(lane.score);
@@ -2463,6 +2496,9 @@ export class Game {
       this.enemies.aliveCount,
       this.rival.active ? 'RIVAL DUEL' : ''
     );
+
+    const courseChunk = this.state==='playing' && !this.rival.active ? this.terrain.courseAt(PLAYER_Z,275) : null;
+    this.hud.setCourse(courseChunk?.userData.course,P);
 
     // reticles + soft aim-assist target snap
     P.aimNear(_v1);

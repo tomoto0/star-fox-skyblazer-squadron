@@ -142,6 +142,7 @@ class Wingmate {
   constructor(scene, def) {
     this.scene = scene;
     this.def = def;
+    this._courseLine = {};
     this.name = def.name;
     this.color = def.color;
     this.mesh = buildArwing({ wing: def.wing, darkWing: def.darkWing, engine: def.engine, variant: def.variant });
@@ -386,6 +387,14 @@ class Wingmate {
     avoidX = clamp(avoidX, -145, 145);
     avoidY = clamp(avoidY, -46, 84);
 
+    const line=game.terrain.wingLine(this.z,this._courseLine);
+    if (line) {
+      const side=d.role==='cover' ? 0 : d.role==='point' ? -1 : 1;
+      tx=line.x + side*line.w*.42;
+      ty=line.y + (side ? -.16 : .46)*line.h;
+      lag=6;
+      avoidWeight=1;
+    }
     const baseMaxV = (52 + d.pace * 16) * (this.state === 'engage' ? 1.12 : 1);
     const maxV = baseMaxV * (1 + avoidWeight * 0.52);
     const resp = 5 + avoidWeight * 8.5;
@@ -416,6 +425,7 @@ class Wingmate {
         }
       });
     }
+    game.terrain.avoidCourse(this,this.z,4);
     this.x = clamp(this.x, -188, 188);
     this.y = clamp(this.y, floorMin, 96);
     this.mesh.position.set(this.x, this.y, this.z);
@@ -511,6 +521,7 @@ class Wingmate {
     } else {
       this.marker.material.opacity = 0;
     }
+    this.badge.visible = !game.terrain.traceCourse(player.mesh.position,this.mesh.position);
     this.badge.material.opacity = this.damageFlash > 0 || this.danger > 0 ? 1 : 0.78;
   }
 

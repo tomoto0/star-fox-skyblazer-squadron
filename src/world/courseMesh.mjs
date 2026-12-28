@@ -1,0 +1,276 @@
+import * as THREE from 'three';
+import { bevel } from './course.mjs';
+
+// Build each surface in a single buffer. Only the moving lock assemblies and
+// the individual checkpoint lights need separate transforms at runtime.
+class Surface {
+  constructor() { this.xyz=[]; this.rgb=[]; this.uv=[]; this.index=[]; }
+  quad(a,b,c,d,color,dim=1,plane=0) {
+    const first=this.xyz.length/3;
+    for (const v of [a,b,c,d]) {
+      this.xyz.push(v[0],v[1],v[2]);
+      this.rgb.push(color.r*dim,color.g*dim,color.b*dim);
+      this.uv.push((plane===1?v[2]:v[0])/58,(plane===2?v[2]:v[1])/58);
+    }
+    this.index.push(first,first+1,first+2,first,first+2,first+3);
+  }
+  attach(group,material,name) {
+    if (!this.xyz.length) return;
+    const g=new THREE.BufferGeometry();
+    for (const [key,data,n] of [['position',this.xyz,3],['color',this.rgb,3],['uv',this.uv,2]])
+      g.setAttribute(key,new THREE.Float32BufferAttribute(data,n));
+    g.setIndex(this.index);
+    g.computeVertexNormals();
+    const m=new THREE.Mesh(g,material);
+    m.name=name;
+    group.add(m);
+    return m;
+  }
+}
+
+const steel=new THREE.Color(0x7995ad), dark=new THREE.Color(0x223448);
+const ice=new THREE.Color(0x8cfff4), amber=new THREE.Color(0xffa037);
+const brass=new THREE.Color(0xe48b38), panel=new THREE.Color(0x435876);
+const mint=new THREE.Color(0x39fddd), white=new THREE.Color(0xf2ffff);
+const point=(a,b,k)=>a.map((u,i)=>u+(b[i]-u)*k);
+
+// Hide only the section between the chase camera and the tail. A bend or
+// a lintel behind the pilot should never fill the viewport for half a second.
+function cutaway(mat) {
+  mat.userData.shared=false;
+  mat.side=THREE.DoubleSide;
+  mat.onBeforeCompile = shader => {
+    shader.vertexShader='varying float guideDepth;\n'+shader.vertexShader.replace(
+      '#include <project_vertex>', '#include <project_vertex>\n guideDepth=-mvPosition.z;');
+    shader.fragmentShader='varying float guideDepth;\n'+shader.fragmentShader.replace(
+      '#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n if(guideDepth<23.) discard;');
+  };
+  return mat;
+}
+
+function contour(f,d=0,offset=0) {
+  const w=f.w+d,h=f.h+d,k=bevel(w,h);
+  const pts=[[-w+k,h],[w-k,h],[w,h-k],[w,-h+k],[w-k,-h],[-w+k,-h],[-w,-h+k],[-w,h-k]];
+  return pts.map(([x,y])=>[x+f.x,y+f.y,-f.s+offset]);
+}
+
+function band(surface, loop, other, color, dim, longitudinal=false) {
+  for (let j=0;j<8;j++) {
+    const k=(j+1)%8;
+    const plane=longitudinal ? (j%4===0?2:1) : 0;
+    surface.quad(loop[j],loop[k],other[k],other[j],color,dim*(j%2?.82:1),plane);
+  }
+}
+
+// Luminous seams, recessed tile edges and inset honeycomb bulkheads inside
+// a steel conduit. The underlying structural surface is continuous.
+function conduit(p,solid,lights) {
+  for (let i=0;i<=p.n;i++) {
+    const f=p.frames[i], inner=contour(f), outer=contour(f,f.edge);
+    if (i) {
+      const a=p.frames[i-1], prev=contour(a);
+      band(solid,prev,inner,i%6===1 ? dark : panel,1.05+.09*Math.sin(i*2),true);
+      band(solid,contour(a,a.edge),outer,i%3===0 ? steel : dark,.85,true);
+      // Longitudinal power rails are embedded just inside each bevel.
+      for (const j of [1,3,5,7]) {
+        const k=(j+1)%8;
+        const line = (f,t)=>point(f[j],f[k],t);
+        const l=contour(a,-.38), r=contour(f,-.38);
+        solid.quad(line(l,.28),line(l,.72),line(r,.72),line(r,.28),dark,1,1);
+        if (i%4) {
+          const m=contour(a,-.44), n=contour(f,-.44);
+          lights.quad(line(m,.44),line(m,.56),line(n,.56),line(n,.44),j<4?ice:amber,1.5);
+        }
+      }
+    }
+    if (i===0 || i===p.n) {
+      const z=i===0 ? 1:-1;
+      let prev=inner;
+      for (const [depth,dz,color] of [[.7,.6,steel],[1.6,.6,ice],[2.1,1,dark],[5.7,1.25,panel],[6.4,.65,brass],[f.edge,0,steel]]) {
+        const next=contour(f,depth,z*dz);
+        band(color===ice ? lights : solid,prev,next,color,1);
+        prev=next;
+      }
+      // Four banks of slanted hazard stripes around the entrance.
+      const m=contour(f,2.35,z*1.4), n=contour(f,5.5,z*1.6);
+      for (let j=0;j<8;j++) {
+        const k=(j+1)%8, count=j%2===0 ? 13 : 4;
+        for (let q=0;q<count;q++) {
+          const t=q/count;
+          solid.quad(point(m[j],m[k],t),point(m[j],m[k],t+.52/count),
+            point(n[j],n[k],t+.88/count),point(n[j],n[k],t+.36/count),q%3===0?brass:dark);
+        }
+      }
+    } else if (i%6===0 && i+1<p.n) {
+      const a=contour(f,-.92,.2), b=contour(f,-.92,-.84);
+      band(solid,contour(f,0,.7),a,steel,1);
+      band(solid,a,b,dark,1);
+      band(solid,b,contour(f,0,-1.25),panel,1);
+      band(lights,contour(f,-.95,-.1),contour(f,-.95,-.36),ice,.92);
+    }
+  }
+}
+
+// Uneven, interleaved voussoirs on the cave mouth, continuing into the vault.
+function vault(p,solid,lights,rock) {
+  const low=new THREE.Color(rock.base), high=new THREE.Color(rock.top);
+  const rim=new THREE.Color(rock.rim), tint=new THREE.Color();
+  const points=(f,j,t)=>point(contour(f)[j],contour(f)[(j+1)%8],t);
+  for (let i=0;i<=p.n;i++) {
+    const f=p.frames[i],outer=contour(f,f.edge);
+    if (i===0 || i===p.n) {
+      const sign=i===0 ? 1:-1;
+      for (let j=0;j<8;j++) {
+        const k=(j+1)%8, count=j%2?5:10;
+        for (let b=0;b<count;b++) {
+          const t=b/count,u=(b+1)/count;
+          const a=points(f,j,t), c=points(f,j,u);
+          const x=point(outer[j],outer[k],t), y=point(outer[j],outer[k],u);
+          const depth=sign*(.7+.58*Math.cos(b*5+j*31));
+          const at=(a,b,r)=>{const q=point(a,b,r);q[2]+=depth;return q;};
+          const s=at(a,x,.18),e=at(c,y,.18),h=at(a,x,.76),l=at(c,y,.76);
+          tint.copy(low).lerp(high,.65+.24*Math.sin(j+b*3.3));
+          solid.quad(a,c,e,s,rim,.74);
+          solid.quad(s,e,l,h,tint);
+          solid.quad(h,l,y,x,tint,.62);
+          solid.quad(a,s,h,x,low);
+          solid.quad(c,e,l,y,low);
+          if (b===count-1 && j%2===0) lights.quad(a,c,e,s,amber,1.45);
+        }
+      }
+    }
+    if (!i) continue;
+    const prev=p.frames[i-1];
+    band(solid,contour(prev,prev.edge),outer,high,.83,true);
+    for (let j=0;j<8;j++) {
+      const k=(j+1)%8, count=j%2 ? 3:7;
+      const node=(frame,v)=>{
+        const q=points(frame,j,v);
+        const depth=Math.sin(Math.PI*v)*(.82+.76*Math.cos(frame.s*.21+j+v*29));
+        const dst=point(q,[frame.x,frame.y,-frame.s],-depth/frame.w);
+        return dst;
+      };
+      for (let b=0;b<count;b++) {
+        tint.copy(low).lerp(high,.38+.12*Math.cos(b*.92+i*.11)+.09*Math.sin(i*2));
+        solid.quad(node(prev,b/count),node(prev,(b+1)/count),node(f,(b+1)/count),
+          node(f,b/count),tint,1.1,j%4===0?2:1);
+      }
+      if (i%4!==0 && j%2) {
+        const a=contour(prev,-.3),b=contour(f,-.3);
+        lights.quad(a[j],point(a[j],a[k],.08),point(b[j],b[k],.08),b[j],amber);
+      }
+    }
+  }
+}
+
+// Open slot canyon with sediment shelves, a cut floor and a scalloped rim.
+function canyon(p,solid,lights,rock) {
+  const base=new THREE.Color(rock.base), top=new THREE.Color(rock.top);
+  const crown=new THREE.Color(rock.moss ?? rock.rim),color=new THREE.Color();
+  const steps=20;
+  const edge=(f,side,j)=>{
+    const v=j/steps, ledge=.5+.5*Math.cos(v*34+f.s*.045+side);
+    const depth=(.65+2.4*ledge+.85*Math.sin(f.s*.23+v*23))*Math.sin(v*Math.PI);
+    const x=f.x+side*(f.w+depth);
+    const y=f.floor+(f.rim-f.floor)*v+Math.sin(v*Math.PI)*Math.sin(f.s*.063+side+v*12)*1.55;
+    return [x,y,-f.s];
+  };
+  for (let i=0;i<=p.n;i++) {
+    const f=p.frames[i], prev=p.frames[Math.max(0,i-1)];
+    if (i) {
+      solid.quad(edge(prev,-1,0),edge(prev,1,0),edge(f,1,0),edge(f,-1,0),base,1.4,2);
+      // Continue raised ledges into a vertical, visible sill.
+      for (const side of [-1,1]) {
+        const guide=(q,d)=>[q.x+side*(q.w-d),q.floor+.18,-q.s];
+        if (i%4!==0 && f.floor>0) lights.quad(guide(prev,3),guide(prev,4),guide(f,4),guide(f,3),amber);
+      }
+    }
+    if (i===0 || i===p.n) {
+      const a=edge(f,-1,0),b=edge(f,1,0);
+      solid.quad(a,b,[b[0],-6,b[2]],[a[0],-6,a[2]],base,1.35);
+    }
+    for (const side of [-1,1]) {
+      const back=(q,j)=>[q.x+side*(q.w+q.edge),-6+(q.rim+6)*j/steps,-q.s];
+      for (let j=0;j<steps;j++) {
+        const v=j/steps;
+        color.copy(base).lerp(top,.14+.79*v);
+        if (j>=steps-2) color.lerp(crown,.38);
+        if (!i || i===p.n) {
+          solid.quad(edge(f,side,j),edge(f,side,j+1),back(f,j+1),back(f,j),color,.9+.22*Math.cos(34*v));
+        }
+        if (!i) continue;
+        solid.quad(edge(prev,side,j),edge(prev,side,j+1),edge(f,side,j+1),edge(f,side,j),
+          color,1+.17*Math.sin(32*v+.027*f.s)+.085*Math.cos(73*v),1);
+        solid.quad(back(prev,j),back(prev,j+1),back(f,j+1),back(f,j),color,.8,1);
+      }
+      if (!i) continue;
+      solid.quad(edge(prev,side,steps),edge(f,side,steps),back(f,steps),back(prev,steps),crown,.95,2);
+      if (i%5!==0) {
+        const line=(q,y)=>[q.x+side*(q.w-.32),q.y+y,-q.s];
+        lights.quad(line(prev,0),line(prev,1),line(f,1),line(f,0),ice,1.25);
+      }
+    }
+  }
+}
+
+// Ground the elevated sections in a central pier. Lift rods slide below
+// grade throughout their stroke. The visible width matches courseContact.
+function plinth(p,body,lights,rock) {
+  const color=p.metal ? panel : new THREE.Color(rock.base);
+  const post=(f,x,y)=>[f.x+x*f.w,y,-f.s];
+  const top=f=>f.y-f.h-f.edge+.1;
+  for (let i=0;i<=p.n;i++) {
+    const f=p.frames[i],a=p.frames[Math.max(0,i-1)];
+    if (Math.max(top(a),top(f))<-14) continue;
+    if (i===0 || i===p.n) {
+      body.quad(post(f,-.5,-18),post(f,.5,-18),post(f,.5,top(f)),post(f,-.5,top(f)),color);
+      if (p.metal) for (const side of [-1,1]) {
+        const stripe=(u,v)=>[f.x+side*f.w*u,v,-f.s+(i===0?.15:-.15)];
+        lights.quad(stripe(.32,-15),stripe(.36,-15),stripe(.36,top(f)),stripe(.32,top(f)),amber);
+      }
+    }
+    if (i) for (const x of [-.5,.5]) {
+      body.quad(post(a,x,-18),post(f,x,-18),post(f,x,top(f)),post(a,x,top(a)),color,.8,1);
+    }
+  }
+}
+
+// Hollow flight-director brackets. Keep the aiming reticle and firing lane
+// clear in the middle, even when several checkpoints line up in projection.
+function marker(key) {
+  const bars=new Surface();
+  for (const side of [-1,1]) for (const up of [-1,1]) {
+    const p=(a,b)=>[side*a*key.w,up*b*key.h,0];
+    bars.quad(p(.68,.10),p(.73,.10),p(.73,.35),p(.68,.35),mint,1.35);
+    bars.quad(p(.68,.35),p(.73,.35),p(.39,.70),p(.36,.65),white,1.25);
+    bars.quad(p(.39,.70),p(.36,.65),p(.14,.65),p(.14,.70),mint,1.35);
+  }
+  key.marker=bars.attach(key.section.group,new THREE.MeshBasicMaterial({
+    side:THREE.DoubleSide,vertexColors:true,toneMapped:false,transparent:true,depthWrite:false,
+  }),'Flight director');
+  key.marker.position.set(key.x,key.y,-key.s);
+}
+
+export function buildCourse(course,rock,stoneMaterial,armorTexture=null) {
+  const root=new THREE.Group();
+  root.name=course.name;
+  root.userData.noCollide=true;
+  const mat=cutaway(course.metal ? new THREE.MeshStandardMaterial({
+    vertexColors:true,map:armorTexture,metalness:.38,roughness:.45,emissive:0x0a1322,
+  }) : stoneMaterial.clone());
+  const glow=cutaway(new THREE.MeshBasicMaterial({vertexColors:true,toneMapped:false}));
+  for (const p of course.sections) {
+    const body=new Surface(), lights=new Surface();
+    p.group=new THREE.Group();
+    p.group.position.set(p.dx,p.dy,0);
+    root.add(p.group);
+    if (p.open) canyon(p,body,lights,rock);
+    else if (p.metal) conduit(p,body,lights);
+    else vault(p,body,lights,rock);
+    if (!p.open) plinth(p,body,lights,rock);
+    body.attach(p.group,mat,'Passage');
+    lights.attach(p.group,glow,'Runway lights');
+  }
+  for (const key of course.checks) marker(key);
+  return root;
+}

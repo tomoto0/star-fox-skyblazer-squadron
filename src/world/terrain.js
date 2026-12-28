@@ -1,3 +1,5 @@
+import { makeCourse, sectionType, courseContact, advanceCourse, animateCourse, markScrape, flightLine } from './course.mjs';
+import { buildCourse } from './courseMesh.mjs';
 import { basin } from './basin.mjs';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -1248,6 +1250,8 @@ export class Terrain {
     this._waterCpuEnabled = true;
     this.stage = 1;
     this.stageVariant = 0;
+    this._probe = {};
+    this._scrollStep = 0;
     this._nextVirtual = 0;
 
     this._buildWater();
@@ -1525,26 +1529,55 @@ export class Terrain {
   }
 
   /** Apply a deterministic visual identity for every campaign wave. */
-  setStage(wave, zone = this.zone, allowPasses = false) {
-    // Start far enough ahead even when the player leaves the title or an
-    // upgrade card open for a long time. Virtual Z is continuous on recycle.
-    const first = this.chunks[0];
-    const distance = first.position.z - first.userData.virtualZ;
-    this._firstPass = allowPasses ? Math.ceil((distance+220)/CHUNK_LEN) : Infinity;
+  setStage(wave, zone = this.zone, spec = null) {
     this.stage = wave;
     this.stageVariant = (wave - 1) % 3;
+    this._courseTime=0;
+    this.campaign = !!spec;
+    this.approach = !!spec?.boss;
+    this._nextVirtual = -NUM_CHUNKS * CHUNK_LEN;
     if (zone) this.zone = zone;
-    for (const chunk of this.chunks) this._populate(chunk);
+    // Keep time spent in menus and retries from advancing the approach.
+    this.chunks.forEach((chunk,i) => {
+      chunk.userData.virtualZ = -i*CHUNK_LEN;
+      chunk.position.z = chunk.userData.virtualZ + (this.approach ? 142 : 32);
+      this._populate(chunk);
+    });
   }
 
-  // A dry pass shares the same floor UVs as its neighbouring chunks.
-  _buildPass(chunk, zone, sequence) {
+  endCourse() {
+    this.campaign = false;
+    for (const chunk of this.chunks) {
+      if (chunk.userData.course || chunk.userData.pass) {
+        this._clear(chunk);
+        chunk.userData.course = chunk.userData.pass = null;
+        this._addFloor(chunk,this.zone);
+      }
+    }
+  }
+
+  _addFloor(chunk,zone) {
     if (zone.ground) chunk.add(this._groundStrip(chunk, 1400, 5.5, zone.ground.base, zone.ground.lit, null, this.floorMaterial));
     if (zone.sand) chunk.add(this._groundStrip(chunk, 1600, 18, zone.sand.shade, zone.sand.lit, zone.sand.base, this.floorMaterial));
+  }
+
+  _buildPass(chunk, zone, sequence) {
+    this._addFloor(chunk,zone);
     const route = flightRoute(zone.id, chunk.userData.virtualZ - CHUNK_LEN/2);
     const pass = passPlan(zone.id, this.stage, sequence, route.center);
     chunk.userData.pass = pass;
-    const {geo, volumes, coast, falls} = carvePass(pass, zone.rock);
+    this._ridge(chunk,zone,pass,false);
+    pass.beacons = pass.lanes.map(lane => {
+      const beacon = courseBeacon(lane);
+      beacon.position.z = pass.z;
+      beacon.userData.noCollide = true;
+      chunk.add(beacon);
+      return beacon;
+    });
+  }
+
+  _ridge(chunk, zone, pass, shouldersOnly) {
+    const {geo, volumes, coast, falls} = carvePass(pass, zone.rock, shouldersOnly);
     if (coast.length) chunk.add(surf(coast,this.waterMat.uniforms.uTime));
     for (const f of falls) {
       const mat = new THREE.MeshToonMaterial({
@@ -1572,13 +1605,87 @@ export class Terrain {
     ridge.userData.noCollide = true;
     chunk.add(ridge);
     for (const v of volumes) this._addCollider(chunk,v.x,v.y,v.z,v.r,v.hy,14);
-    pass.beacons = pass.lanes.map(lane => {
-      const beacon = courseBeacon(lane);
-      beacon.position.z = pass.z;
-      beacon.userData.noCollide = true;
-      chunk.add(beacon);
-      return beacon;
-    });
+  }
+
+  // One active section at a time. Check aircraft against actual aperture
+  // profiles instead of enclosing the entire mouth in a box collider.
+  courseAt(z,lookAhead=0) {
+    for (const chunk of this.chunks) {
+      const c=chunk.userData.course;
+      if (!c) continue;
+      const s=chunk.position.z-z;
+      if (s>=c.first-lookAhead && s<=c.last+6) return chunk;
+    }
+    return null;
+  }
+
+  avoidCourse(craft,z,pad,player=false,ground=false) {
+    const chunk=this.courseAt(z,pad);
+    if (!chunk) return null;
+    const c=chunk.userData.course, hit=this._probe;
+    if (!courseContact(c,chunk.position.z-z,craft.x,craft.y,pad,hit)) return null;
+    if (ground && hit.y!==craft.y) {
+      const frame=flightLine(c,chunk.position.z-z,this._probe);
+      hit.x=frame.x+(craft.x<frame.x?-1:1)*(frame.w+frame.edge+pad+1);
+      hit.y=craft.y;
+    }
+    const dx=hit.x-craft.x,dy=hit.y-craft.y;
+    const cx=craft.x,cy=craft.y;
+    craft.x=hit.x+Math.sign(dx)*.5;
+    if (!ground) craft.y=Math.max(3.4,hit.y+Math.sign(dy)*.5);
+    if (dx*craft.vx<0) craft.vx=0;
+    if (dy*craft.vy<0) craft.vy=0;
+    if (!player) return null;
+    craft.mesh.position.set(craft.x,craft.y,z+craft.zShift);
+    if (!markScrape(c,hit.section)) return null;
+    return {cx,cy,dmg:c.wave<5?9:12,isStructure:c.metal};
+  }
+
+  supplyLine(z,out) {
+    const chunk=this.passChunkAt(z);
+    const course=chunk?.userData.course;
+    return course ? flightLine(course,chunk.position.z-z,out) : null;
+  }
+
+  wingLine(z,out) {
+    const chunk=this.courseAt(z,94);
+    if (!chunk) return null;
+    return flightLine(chunk.userData.course,chunk.position.z-z+18,out);
+  }
+
+  // Sample in the scrolling frame. Fast bolts cannot skip a gate in a
+  // low-frame-rate update. Return the first impact, including against a roof.
+  courseImpact(shot, pad=0) {
+    return this.traceCourse(shot.previous,shot.mesh.position,pad,true);
+  }
+
+  // With no projectile this is a read-only sight line for targeting.
+  traceCourse(from,to,pad=0,projectile=false) {
+    const dz=from.z+(projectile ? this._scrollStep : 0)-to.z;
+    for (const chunk of this.chunks) {
+      const c=chunk.userData.course;
+      if (!c) continue;
+      const end=chunk.position.z-to.z;
+      const start=end-dz;
+      if (Math.max(start,end)<c.first-pad || Math.min(start,end)>c.last+pad) continue;
+      const steps=Math.max(1,Math.ceil(Math.max(Math.abs(dz),Math.abs(to.x-from.x),Math.abs(to.y-from.y))/3));
+      for (let k=0;k<=steps;k++) {
+        const t=k/steps;
+        const x=from.x+(to.x-from.x)*t,y=from.y+(to.y-from.y)*t;
+        if (courseContact(c,start+dz*t,x,y,pad,this._probe)) {
+          if (projectile) to.set(x,y,from.z+(to.z-from.z)*t);
+          return c;
+        }
+      }
+    }
+    return null;
+  }
+
+  flyCourse(distance,pilotZ,x0,y0,player) {
+    const chunk=this.courseAt(pilotZ);
+    if (!chunk) return null;
+    const end=chunk.position.z-pilotZ;
+    return advanceCourse(chunk.userData.course,end-distance,end,x0,y0,player.x,player.y);
   }
 
   flyPass(distance, pilotZ, x0, y0, player, hud) {
@@ -1611,8 +1718,8 @@ export class Terrain {
   // The pads include the extent of the scenery or the ring chain in Z.
   passChunkAt(z, pad = 0) {
     for (const chunk of this.chunks) {
-      const pass = chunk.userData.pass;
-      if (pass && Math.abs(z - (chunk.position.z + pass.z)) <= CHUNK_LEN/2 + pad) return chunk;
+      const {pass,course} = chunk.userData;
+      if ((pass || course) && Math.abs(z-(chunk.position.z-CHUNK_LEN/2)) <= CHUNK_LEN/2+pad) return chunk;
     }
     return null;
   }
@@ -1622,6 +1729,12 @@ export class Terrain {
   pickupLane(x, y, z, halfLength = 0) {
     const chunk = this.passChunkAt(z, halfLength);
     if (!chunk) return null;
+    const course = chunk.userData.course;
+    if (course) {
+      const s = chunk.position.z-z;
+      if (!halfLength && !courseContact(course,s,x,y,9,this._probe)) return null;
+      return flightLine(course,s,{});
+    }
     if (!halfLength) {
       const localZ = z - chunk.position.z;
       const blocked = chunk.userData.obstacles.some(o => {
@@ -1739,10 +1852,21 @@ export class Terrain {
     const z = this.zone;
     if (!z) return;
     const chunkOrd = Math.abs(Math.round(chunk.userData.virtualZ / CHUNK_LEN));
-    const offset = chunkOrd - this._firstPass;
-    chunk.userData.pass = null;
-    if (offset >= 0 && offset % 3 === 0) {
-      this._buildPass(chunk, z, offset/3);
+    const kind = this.campaign ? sectionType(chunkOrd,this.approach) : 'scenery';
+    chunk.userData.course = chunk.userData.pass = null;
+    if (kind === 'fork') {
+      this._buildPass(chunk, z, (chunkOrd-3)/6);
+      return;
+    }
+    if (kind === 'runway' || kind === 'course') {
+      this._addFloor(chunk,z);
+      if (kind === 'runway') this._ridge(chunk,z,passPlan(z.id,this.stage,0,0),true);
+      if (kind === 'course') {
+        const course = makeCourse(this.stage,Math.floor(chunkOrd/3),this.approach);
+        chunk.userData.course = course;
+        chunk.add(buildCourse(course,z.rock,this.cliffMaterial,terrainArmorTex));
+        if (!course.open) this._ridge(chunk,z,passPlan(z.id,this.stage,chunkOrd,0),true);
+      }
       return;
     }
     switch (z.terrain) {
@@ -3494,6 +3618,8 @@ export class Terrain {
   /* ---------- per-frame ---------- */
   update(dt, scrollSpeed) {
     this.time += dt;
+    this._scrollStep = scrollSpeed*dt;
+    this._courseTime += dt;
     this._ambientAccumulator += dt;
     const animateAmbient = this._ambientAccumulator >= this._ambientInterval;
     const ambientDt = animateAmbient ? this._ambientAccumulator : 0;
@@ -3505,6 +3631,14 @@ export class Terrain {
         chunk.userData.virtualZ = this._nextVirtual;
         this._nextVirtual -= CHUNK_LEN;
         this._populate(chunk);
+      }
+      const course = chunk.userData.course;
+      if (course) {
+        animateCourse(course,this._courseTime);
+        for (let k=course.next;k<course.checks.length;k++) {
+          const key=course.checks[k];
+          key.marker.material.opacity = k===course.next ? .95 : .24;
+        }
       }
       // Keep one chunk of overlap around the fog edge to prevent visible pop-in.
       // Hidden chunks continue to scroll/recycle but skip rendering and ambient transforms.
