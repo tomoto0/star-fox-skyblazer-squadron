@@ -11,7 +11,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#101936">
 <!-- SOCIAL_META: server.mjs injects absolute OGP and X Card tags for every HTML response. -->
-<link rel="stylesheet" href="./css/style.css?v=flight-15">
+<link rel="stylesheet" href="./css/style.css?v=flight-18">
 <script type="importmap">
 {
   "imports": {
@@ -167,6 +167,7 @@
       </div>
       <div id="title-sub">SKYBLAZER SQUADRON</div>
       <div id="title-press" class="blink">PRESS ENTER / CLICK TO START</div>
+      <div id="title-checkpoint" class="hidden" role="status"></div>
       <div id="title-controls">
         <div class="ctl"><b>MOVE</b> WASD / ARROWS / MOUSE / GAMEPAD</div>
         <div class="ctl"><b>FIRE</b> SPACE / CLICK / <b>F</b> AUTO-FIRE &nbsp;·&nbsp; <b>3× LOCK-ON</b> HOLD C / RIGHT-CLICK</div>
@@ -229,21 +230,32 @@
     </section>
   </div>
 
-  <!-- clear-data modes: only shown after the first completed campaign -->
-  <div id="mode-screen" class="hidden">
-    <div class="mode-kicker">CLEAR DATA DETECTED // SELECT SORTIE</div>
-    <div class="mode-title">AFTERBURNER ACCESS</div>
+  <!-- Available after the first checkpoint or an Afterburner+ unlock. -->
+  <div id="mode-screen" class="hidden" role="dialog" aria-modal="true" aria-labelledby="mode-title" lang="en">
+    <div class="mode-kicker">SKYBLAZER SQUADRON</div>
+    <h1 id="mode-title" class="mode-title">SELECT SORTIE</h1>
+    <div id="save-slots" class="hidden" role="group" aria-label="Select a checkpoint"></div>
     <div class="mode-cards">
-      <div class="mode-card" data-mode="standard">
-        <div class="mode-key">1 / ←</div><div class="mode-name">STANDARD REDEPLOY</div>
-        <div class="mode-desc">Begin at WAVE 1. Full campaign progression and standard loadout.</div>
-      </div>
-      <div class="mode-card ace" data-mode="afterburner">
-        <div class="mode-key">2 / →</div><div class="mode-name">AFTERBURNER+</div>
-        <div class="mode-desc">Redeploy at WAVE 13 with 5 bombs, armor piercing and the plasma upgrade unlocked.</div>
-      </div>
+      <button type="button" class="mode-card resume hidden" data-mode="continue" id="mode-continue">
+        <span class="mode-key">ENTER</span>
+        <span class="mode-name">CONTINUE</span>
+        <span id="save-course"></span>
+        <span id="save-stats"></span>
+        <svg aria-hidden="true" viewBox="0 0 52 46"><path d="m3 3 20 20L3 43M25 3l20 20-20 20"/></svg>
+      </button>
+      <button type="button" class="mode-card" data-mode="standard" id="mode-new">
+        <span class="mode-key">1</span>
+        <span class="mode-name">NEW GAME</span>
+        <span class="mode-desc">Start at Wave 1 with a fresh loadout.</span>
+      </button>
+      <button type="button" class="mode-card ace" data-mode="afterburner" id="mode-ace">
+        <span class="mode-key">2</span>
+        <span class="mode-name">AFTERBURNER+</span>
+        <span class="mode-desc">Start at Wave 13 with five bombs, piercing shots and plasma.</span>
+      </button>
     </div>
-    <div class="mode-foot">USE 1 / 2 OR ARROW KEYS &nbsp;·&nbsp; ESC TO CANCEL</div>
+    <div id="mode-help" class="mode-foot"></div>
+    <button type="button" id="mode-back">‹ &nbsp; BACK TO TITLE</button>
   </div>
 
   <!-- deliberately quiet hidden screen: appears through Q after a clear -->
@@ -266,7 +278,8 @@
       <div class="mc-row"><span>RINGS</span><b id="res-rings">0</b></div>
       <div class="mc-row total"><span>WAVE BONUS</span><b id="res-bonus">+0</b></div>
     </div>
-    <div class="mc-foot blink">NEXT WAVE INCOMING… (SPACE / ENTER TO SKIP)</div>
+    <div id="res-checkpoint" role="status" class="hidden"></div>
+    <div class="mc-foot blink">NEXT WAVE INCOMING… <span>SPACE / ENTER TO SKIP</span></div>
   </div>
 
   <div id="gameover-screen" class="menu-card hidden">
@@ -426,6 +439,6 @@
     <div class="upgrade-foot">PRESS <b>1</b> / <b>2</b> / <b>3</b> OR CLICK A MODULE TO INSTALL</div>
   </div>
 </div>
-<script type="module" src="./src/main.js?v=flight-17"></script>
+<script type="module" src="./src/main.js?v=flight-18"></script>
 </body>
 </html>

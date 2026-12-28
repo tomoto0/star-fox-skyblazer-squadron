@@ -36,6 +36,8 @@ import { WAVES, FINAL_WAVE } from './waves.js';
 import { createEmptyRanks, computeBuildStats, rollUpgradeChoices, formatUpgradeBadges } from './upgrades.js';
 import { Hud } from '../ui/hud.js';
 import { LeaderboardStore, formatRankScore, sanitizePilotName } from '../core/leaderboard.js';
+import { LocalCheckpointRepository, restoreCheckpoint } from './checkpoints.js';
+import { SortieMenu } from '../ui/sortie.js';
 
 const BASE_SCROLL = 46;
 const CLEAR_DATA_KEY = 'skyblazer-squadron-clear-data-v1';
@@ -43,7 +45,7 @@ const SETTINGS_KEY = 'skyblazer-settings-v1';
 const $ = (id) => document.getElementById(id);
 
 export class Game {
-  constructor(canvas) {
+  constructor(canvas, { checkpointRepository = new LocalCheckpointRepository() } = {}) {
     /* ---------- renderer ---------- */
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     // Post-processing scales with pixel count. 1.5 remains crisp on Retina
@@ -155,6 +157,8 @@ export class Game {
     this._fogTarget = { color: new THREE.Color(0x8f4a5e), near: 260, far: 1150 };
     this.runMode = 'standard';
     this.progress = this._loadProgress();
+    this.sortie = new SortieMenu(checkpointRepository);
+    this.sortie.refresh(this.progress.afterburnerUnlocked);
     this.leaderboard = new LeaderboardStore();
     this._pendingRankRun = null;
     this._rankEntryOffered = false;
@@ -296,16 +300,28 @@ export class Game {
       : 'WAVE 1 – 16  ·  4 COMBAT ZONES  ·  6 BOSSES';
   }
   _showModeSelect() {
-    if (!this.progress.afterburnerUnlocked) return this.startGame('standard');
+    if (this.sortie.loading) {
+      this.sortie.loading.then(() => { if (this.state === 'title') this._showModeSelect(); });
+      return;
+    }
+    if (!this.sortie.selected && !this.progress.afterburnerUnlocked) return this.startGame('standard');
     this.state = 'mode';
-    $('mode-screen').classList.remove('hidden');
+    this.sortie.open(this.progress.afterburnerUnlocked);
     audio.ui();
   }
   _chooseMode(mode) {
-    if (this.state !== 'mode' || !['standard', 'afterburner'].includes(mode)) return;
-    $('mode-screen').classList.add('hidden');
+    if (this.state !== 'mode') return;
+    const save = mode === 'continue' ? this.sortie.selected : null;
+    if (!save && mode !== 'standard' &&
+        !(mode === 'afterburner' && this.progress.afterburnerUnlocked)) return;
     audio.ui();
-    this.startGame(mode);
+    this.startGame(save?.mode ?? mode, save);
+  }
+  _cancelMode() {
+    if (this.state !== 'mode') return;
+    this.sortie.close();
+    this.state = 'title';
+    audio.ui();
   }
   _openArchive() {
     if (!this.progress.afterburnerUnlocked || this.state !== 'title') return;
@@ -465,6 +481,7 @@ export class Game {
     this.input.setTouchEnabled(false);
     $('title-screen').classList.remove('hidden');
     this._refreshUnlockUI();
+    this.sortie.refresh(this.progress.afterburnerUnlocked);
     this.state = 'title';
     audio.playTrack('title');
   }
@@ -560,7 +577,7 @@ export class Game {
     if (squadWipe) audio.pickup();
   }
 
-  startGame(mode = 'standard') {
+  startGame(mode = 'standard', checkpoint = null) {
     this.movie.reset();
     audio.setMovie(false);
     audio.unlock();
@@ -568,7 +585,7 @@ export class Game {
     this.resetRun();
     this.wave = this.runMode === 'afterburner' ? 13 : 1;
     $('title-screen').classList.add('hidden');
-    $('mode-screen').classList.add('hidden');
+    this.sortie.close();
     $('archive-screen').classList.add('hidden');
     $('gameover-screen').classList.add('hidden');
     $('victory-screen').classList.add('hidden');
@@ -581,11 +598,17 @@ export class Game {
     this.input.setTouchEnabled(true);
     this.paused = false;
     this.state = 'playing';
-    this.player.x = 0; this.player.y = 12;
+    this.input.deactivateMouse();
+    Object.assign(this.player, {
+      x:0, y:12, vx:0, vy:0, steerX:0, steerY:0, pointerReady:false,
+      invuln:0, fireCd:0, rollT:0, rollAngle:0, speedFactor:1, zShift:0,
+    });
+    this.hud.hideBoss();
     this.wingmates.reset();
+    if (checkpoint) restoreCheckpoint(this, checkpoint);
     this.wingmates.setVisible(true);
     this.loadWave(this.wave);
-    if (this.runMode === 'afterburner') {
+    if (this.runMode === 'afterburner' && !checkpoint) {
       this.hud.alert('AFTERBURNER+ // VETERAN LOADOUT ONLINE', 2.6);
       this.hud.say('REX', 'Veteran route online. Command resurgence starts now.', 3.0);
     }
@@ -916,9 +939,20 @@ export class Game {
         return;
       }
       if (this.state === 'mode') {
-        if (e.code === 'Digit1' || e.code === 'ArrowLeft') this._chooseMode('standard');
-        else if (e.code === 'Digit2' || e.code === 'ArrowRight') this._chooseMode('afterburner');
-        else if (e.code === 'Escape') { $('mode-screen').classList.add('hidden'); this.state = 'title'; audio.ui(); }
+        if (e.repeat) { e.preventDefault(); return; }
+        if (e.code === 'Escape') this._cancelMode();
+        else if (e.code === 'Digit1') this._chooseMode('standard');
+        else if (e.code === 'Digit2') this._chooseMode('afterburner');
+        else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
+          const left = e.code === 'ArrowLeft';
+          if (this.sortie.selected) this.sortie.cycle(left ? -1 : 1);
+          else this._chooseMode(left ? 'standard' : 'afterburner');
+        } else if (e.code === 'Enter' || e.code === 'Space') {
+          e.preventDefault();
+          const focused = $('mode-screen').querySelector('button:focus');
+          if (focused) focused.click();
+          else if (this.sortie.selected) this._chooseMode('continue');
+        }
         return;
       }
       if (this.state === 'options') {
@@ -945,7 +979,11 @@ export class Game {
       if (this.state === 'title' && e.code === 'KeyQ') { this._openArchive(); return; }
       if (this.state === 'title' && e.code === 'KeyR') { this._openLeaderboard(); return; }
       if (this.state === 'title' && e.code === 'KeyO') { this._openOptionsFromTitle(); return; }
-      if (e.code === 'Enter' && !this.paused) this._confirm();
+      if (e.code === 'Enter' && !this.paused) {
+        if (this.state === 'title' && e.target.closest?.('.title-actions')) return;
+        e.preventDefault();
+        if (!e.repeat) this._confirm();
+      }
       if ((e.code === 'KeyP' || e.code === 'Escape') && (this.state === 'playing' || this.paused)) {
         e.preventDefault();
         this._togglePause();
@@ -954,15 +992,14 @@ export class Game {
       if (e.code === 'KeyF' && (this.state === 'playing' || this.paused)) this._toggleAutoFire(true);
       if (e.code === 'KeyM') this._toggleMute();
     });
-    addEventListener('mousedown', (e) => {
-      if (this.state === 'title' && !e.target.closest('.title-actions, #title-ranking-button, #title-settings-button')) this._confirm();
+    // Opening the menu on pointerup lets a touch's subsequent synthetic
+    // click activate a card that just appeared beneath the finger.
+    this.renderer.domElement.addEventListener('click', () => {
+      if (this.state === 'title') this._confirm();
     });
-    this.renderer.domElement.addEventListener('pointerup', (e) => {
-      if (e.pointerType === 'touch' && this.state === 'title') {
-        e.preventDefault();
-        this._confirm();
-      }
-    }, { passive: false });
+    $('wave-results').addEventListener('click', () => {
+      if (this.state === 'waveclear' && this._waveClearElapsed >= .85) this._finishWaveClear();
+    });
     // branch & mode cards are clickable
     for (const card of document.querySelectorAll('#branch-screen .branch-card')) {
       card.addEventListener('click', () => this._chooseBranch(card.dataset.opt));
@@ -970,6 +1007,7 @@ export class Game {
     for (const card of document.querySelectorAll('#mode-screen .mode-card')) {
       card.addEventListener('click', () => this._chooseMode(card.dataset.mode));
     }
+    $('mode-back').addEventListener('click', () => this._cancelMode());
     $('title-ranking-button')?.addEventListener('click', (e) => { e.stopPropagation(); this._openLeaderboard(); });
     $('title-settings-button')?.addEventListener('click', (e) => { e.stopPropagation(); this._openOptionsFromTitle(); });
     $('leaderboard-close')?.addEventListener('click', () => this._closeLeaderboard());
@@ -2035,6 +2073,7 @@ export class Game {
     const acc = ws.shots ? Math.round((ws.hits / ws.shots) * 100) : 0;
     const bonus = ws.kills * 20 + acc * 5 + ws.rings * 30 + bossBonus;
     this.addScore(bonus);
+    this.sortie.onClear(this);
     $('res-title').textContent = `WAVE ${this.wave} CLEAR`;
     $('res-kills').textContent = String(ws.kills);
     $('res-acc').textContent = acc + '%';
@@ -2282,14 +2321,25 @@ export class Game {
       this._padIndex = 0;
     }
     if (!menu || !this.input.gamepad.connected || this.paused) return;
+    if (key === 'mode') {
+      if (this.input.justPressed('KeyB')) { this._cancelMode(); return; }
+      const cycle = Number(this.input.justPressed('RollRight')) - Number(this.input.justPressed('RollLeft'));
+      if (cycle && this.sortie.selected) {
+        this.sortie.cycle(cycle);
+        this._padIndex = 0;
+        this._padCard?.classList.remove('pad-selected');
+        this._padCard = null;
+      }
+    }
     const step = Number(this.input.justPressed('PadNext')) - Number(this.input.justPressed('PadPrevious'));
     if (!step && this._padCard?.isConnected && !this.input.justPressed('GamepadConfirm')) return;
-    const cards = document.querySelectorAll('#' + key + '-screen .' + key + '-card');
+    const cards = document.querySelectorAll('#' + key + '-screen .' + key + '-card:not(.hidden)');
     if (!cards.length) return;
     this._padIndex = (this._padIndex + step + cards.length) % cards.length;
     this._padCard?.classList.remove('pad-selected');
     this._padCard = cards[this._padIndex];
     this._padCard.classList.add('pad-selected');
+    if (key === 'mode') this._padCard.focus({preventScroll:true});
     this._padCard.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     if (this.input.justPressed('GamepadConfirm')) this._padCard.click();
   }
