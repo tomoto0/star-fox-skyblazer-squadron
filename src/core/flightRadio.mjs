@@ -1,11 +1,11 @@
-import { lessons, reactions, waveCalls } from './radio.mjs';
+import { lessons, reactions, waveCalls, RADIO_GAP } from './radio.mjs';
 
 // Priority and maximum useful age in game seconds. Do not put warnings in
 // the HUD's FIFO. An urgent rescue or a lesson may outlast the threat.
 const rules = {
-  answer:[11,1.2], warn:[10,.18], critical:[9,3], open:[8,3], last:[8,3],
+  answer:[11,RADIO_GAP+.55], warn:[10,.18], critical:[9,3], open:[8,3], last:[8,3],
   vent:[7,.38], boss:[7,4], finish:[7,2], contact:[6,1.8], scrape:[6,1.5],
-  wounded:[6,2], cover:[5,1.1], recovery:[5,3], clean:[4,2.5],
+  wounded:[6,2], cover:[5,RADIO_GAP+.55], recovery:[5,3], clean:[4,2.5],
   overdrive:[4,1.6], streak:[3,1.5], reflect:[2,1.2],
 };
 const replies = { KIT:'VEGA', VEGA:'NOVA', NOVA:'KIT' };
@@ -79,8 +79,8 @@ export class FlightRadio {
     const g=this.game;
     this.lastVoice=cue.who;
     if (g.state!=='playing') return;
-    this.quietUntil=g.waveTimer+.65;
-    this.chatAt=g.waveTimer+(g.wave<=2 ? 7 : 3.5);
+    this.quietUntil=g.waveTimer+3.2;
+    this.chatAt=g.waveTimer+(g.wave<=2 ? 12 : 9);
     // On Waves 9 and 16 finish the two-person exchange. If that costs
     // us a warning, call the next volley instead of speaking too late.
     if (cue.event==='boss' && this.calls.answer) this.signal('answer',null,cue.who);
@@ -98,16 +98,23 @@ export class FlightRadio {
 
   canChat() {
     const g=this.game;
-    if (this.pending.size || g.waveTimer<this.chatAt || g._pendingClear || g.rival.active) return false;
+    if (g.hud.radioBusy || this.pending.size || g.waveTimer<this.chatAt ||
+        g._pendingClear || g.rival.active) return false;
+    // The longest casual clip is 3.72 s. Leave space for its tail and pause.
+    return !this.reserved(4+RADIO_GAP);
+  }
+
+  reserved(seconds) {
+    const g=this.game, until=g.waveTimer+seconds;
     const lesson=lessons[g.wave]?.[g.lessonIndex];
-    if (lesson && lesson.at-g.waveTimer<4.5) return false;
-    if (g.boss && !this.used.has('warn') && g.boss.specialCd<4.4) return false;
-    if (g.waveSpec.boss && !g.boss && g.waveTimer>g.waveSpec.bossAt-4) return false;
-    for (let i=g.eventIdx;i<g.events.length && g.events[i].t<g.waveTimer+3.5;i++) {
-      const type=g.events[i].args[0];
-      if (this.calls[type] && !this.used.has(type)) return false;
+    if (lesson && lesson.at<until) return true;
+    if (g.boss && !this.used.has('warn') && g.boss.specialCd<seconds) return true;
+    if (!g.boss && until>(g.waveSpec.boss ? g.waveSpec.bossAt : g.waveSpec.length)) return true;
+    for (let i=g.eventIdx;i<g.events.length && g.events[i].t<until;i++) {
+      const e=g.events[i], type=e.args[0];
+      if (e.kind==='say' || (this.calls[type] && !this.used.has(type))) return true;
     }
-    return true;
+    return false;
   }
 
   relevant({cue,replyTo}) {
@@ -156,8 +163,9 @@ export class FlightRadio {
     for (const [key,item] of this.pending) {
       if (now>item.until) { this.pending.delete(key);continue; }
       if (g.hud.radioBusy || (best && item.priority<=best.priority)) continue;
-      if (lesson && now+item.cue.duration+.38>lesson.at) continue;
-      if (now<this.quietUntil && item.priority<7 && key!=='cover') continue;
+      const slot=item.cue.duration+RADIO_GAP+.3;
+      if (lesson && now+slot>lesson.at) continue;
+      if (item.priority<6 && key!=='cover' && (now<this.quietUntil || this.reserved(slot))) continue;
       if (this.relevant(item)) best=item;
     }
     if (!best) return;

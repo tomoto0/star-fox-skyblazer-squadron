@@ -1,6 +1,6 @@
 import {strict as assert} from 'node:assert';
 import {readdirSync, readFileSync} from 'node:fs';
-import {radio, COMMS, briefings, lessons, lessonHint} from '../../src/core/radio.mjs';
+import {radio, COMMS, briefings, lessons, lessonHint, RADIO_GAP} from '../../src/core/radio.mjs';
 import {makeCourse, courseContact, flightLine, animateCourse} from '../../src/world/course.mjs';
 import {releaseInterceptor,attackOffset} from '../../src/world/intercepts.mjs';
 
@@ -14,13 +14,17 @@ for(const w of [1,2]){
   assert(plan.some(c=>c.lesson==='charge'));
   for(const [i,c] of plan.entries()){
     assert.equal(radio.get(c.text),c);
-    if(i) assert(c.at>plan[i-1].at+plan[i-1].duration+.25);
+    if(i) assert(c.at>plan[i-1].at+plan[i-1].duration+.25+RADIO_GAP);
     for(const input of [{},{touch:{enabled:true}},{gamepad:{connected:true}}])
       assert(lessonHint(c.lesson,input).length>0);
   }
 }
 assert(lessons[1].some(c=>c.text.includes('magnetic') && c.text.includes('weak spots')));
+const signoffs=['All clear!', 'Rift closed.', 'We did it!'].map(text=>radio.get(text));
+assert(signoffs.every(c=>c.gapBefore>=.25));
+assert(.76+signoffs.reduce((t,c)=>t+c.gapBefore+c.duration+.1,0)<4.7);
 for (const [text, cue] of radio) {
+  if (!signoffs.includes(cue)) assert.equal(cue.gapBefore,undefined);
   assert.equal(cue.text,text);
   assert.ok(cue.duration>.4 && cue.duration<5);
   assert.ok(cue.id.startsWith(cue.who.toLowerCase()+'-'));

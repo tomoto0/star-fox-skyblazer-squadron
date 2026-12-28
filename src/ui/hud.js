@@ -1,4 +1,4 @@
-import { radio } from '../core/radio.mjs';
+import { radio, RADIO_GAP } from '../core/radio.mjs';
 import { audio } from '../core/audio.js';
 import { clamp } from '../core/util.js';
 
@@ -90,6 +90,7 @@ export class Hud {
 
     this._dlgQueue = [];
     this._dlgActive = null;
+    this._dlgGap = 0;
     this._dlgChar = 0; this._dlgTimer = 0;
     this._bannerT = 0; this._alertT = 0; this._score = -1;
     this._lastHpText = '';
@@ -425,7 +426,7 @@ export class Hud {
   }
 
   /* ---- dialogue ---- */
-  get radioBusy() { return !!this._dlgActive || this._dlgQueue.length>0; }
+  get radioBusy() { return !!this._dlgActive || this._dlgQueue.length>0 || this._dlgGap>0; }
   say(who, text, dur = 3.4, urgent = false, hint = '') {
     const cue=radio.get(text)?.who===who ? radio.get(text) : null;
     audio.prepareSpeech(cue);
@@ -443,6 +444,7 @@ export class Hud {
     audio.stopSpeech();
     this._dlgQueue.length = 0;
     this._dlgActive = null;
+    this._dlgGap = 0;
     this.el.dlg.classList.add('hidden');
   }
 
@@ -525,6 +527,12 @@ export class Hud {
       this._alertT -= dt;
       if (this._alertT <= 0) this.el.alert.classList.add('hidden');
     }
+    // Use the same unscaled, pause-aware clock as the subtitle. No
+    // caller, including an urgent rescue, can skip the listening gap.
+    if (this._dlgGap>0) {
+      this._dlgGap=Math.max(0,this._dlgGap-dt);
+      return;
+    }
     // dialogue typewriter
     if (!this._dlgActive && this._dlgQueue.length) {
       this._dlgActive = this._dlgQueue.shift();
@@ -550,11 +558,12 @@ export class Hud {
         if (!this._dlgActive.cue && want % 3 === 0) audio.blip();
       }
       if (this._dlgTimer > this._dlgActive.dur) {
-        const cue=this._dlgActive.cue;
+        const {cue,who}=this._dlgActive;
         if (cue) audio.stopSpeech();
         this._dlgActive = null;
-        if (cue) this.onTransmissionEnd?.(cue);
-        if (!this._dlgQueue.length) this.el.dlg.classList.add('hidden');
+        this._dlgGap=this._dlgQueue[0]?.cue?.gapBefore ?? RADIO_GAP;
+        this.el.dlg.classList.add('hidden');
+        this.onTransmissionEnd?.(cue ?? {who});
       }
     }
   }

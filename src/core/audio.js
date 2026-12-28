@@ -348,6 +348,7 @@ export class AudioEngine {
   pauseSpeech(paused) {
     const play=this._speech;
     if (!play || !!play.paused===paused) return;
+    if (!play.line) { this.stopSpeech(); return; }
     if (paused) {
       if (play.source) play.offset+=Math.max(0,this.ctx.currentTime-play.start);
       this.stopSpeech();
@@ -412,6 +413,7 @@ export class AudioEngine {
     }
     tail.connect(this.sfxBus);
     source.start(t);
+    return source;
   }
 
   /**
@@ -420,7 +422,7 @@ export class AudioEngine {
    * major, readable combat event and never queues over itself.
    */
   comms(name, gain = 0.28) {
-    if (!this.ctx || !this.enabled) return;
+    if (!this.ctx || !this.enabled || this._movie) return;
     const now = this.ctx.currentTime;
     if (this._speech || now < (this._radioFreeAt ?? 0)) return;
     const key = {
@@ -437,7 +439,11 @@ export class AudioEngine {
     level.linearRampToValueAtTime(0.52, now + 0.045);
     level.setValueAtTime(0.52, now + Math.max(0.05, buffer.duration));
     level.linearRampToValueAtTime(1, now + buffer.duration + 0.16);
-    this._playSample(key, gain, 1);
+    // Share the squad's voice slot so a quick restart stops the debrief.
+    const play = this._speech = { source:this._playSample(key, gain, 1), line:null };
+    play.source.onended = () => {
+      if (this._speech === play) this._speech = null;
+    };
   }
 
   _startExternalMusic(name) {

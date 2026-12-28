@@ -627,7 +627,6 @@ export class Game {
     this.hud.hideBoss();
     this.input.setTouchEnabled(true);
     this.lessonIndex=0;
-    this.chatterAt=0;
     this.flightRadio.begin();
     if (lessons[n]) this._flightLesson();
     else {
@@ -1946,18 +1945,10 @@ export class Game {
   _flightLesson() {
     const plan=lessons[this.wave];
     const cue=plan?.[this.lessonIndex];
-    if (!cue || this.waveTimer<cue.at) return;
+    if (!cue || this.waveTimer<cue.at || this.hud.radioBusy) return;
     this.hud.say(cue.who,cue.text,cue.duration+.25,false,lessonHint(cue.lesson,this.input));
     const next=plan[++this.lessonIndex];
     if (next) audio.prepareSpeech(next);
-  }
-
-  allowChatter() {
-    if (!this.flightRadio.canChat()) return false;
-    if (!lessons[this.wave]) return true;
-    if (this.waveTimer<this.chatterAt) return false;
-    this.chatterAt=this.waveTimer+12;
-    return true;
   }
 
   _updateWaveScript(dt) {
@@ -2219,9 +2210,10 @@ export class Game {
     this.hud.flash(1, 260);
     this.hud.clearDialogue();
     this.hud.say('BOWIE', 'Break clear!', .76);
-    this.hud.say('VEGA', 'All clear!', 1.02);
-    this.hud.say('NOVA', 'Rift closed.', 1.02);
-    this.hud.say('KIT', 'We did it!', 1.25);
+    // Keep the three voices and their pauses inside the 4.7 s flyout.
+    this.hud.say('VEGA', 'All clear!', .96);
+    this.hud.say('NOVA', 'Rift closed.', .96);
+    this.hud.say('KIT', 'We did it!', .85);
     let n = 0;
     const finaleBurst = setInterval(() => {
       if (!current()) { clearInterval(finaleBurst); return; }
@@ -2496,7 +2488,7 @@ export class Game {
         P.laserLevel++;
         const lbl = P.laserLevel >= 4 ? 'PLASMA LV.4 ONLINE!' : P.laserLevel === 3 ? 'HYPER LASER!' : 'LASER UP!';
         this.hud.callout(lbl, '◆', P.laserLevel >= 4 ? '#ffe066' : '#ffd36b');
-        if (!this.hud.radioBusy && this.flightRadio.canChat() && !lessons[this.wave])
+        if (!lessons[this.wave] && this.flightRadio.canChat())
           this.hud.say('JUNO', P.laserLevel >= 4 ? 'Overcharge Plasma LV.4 active — tear straight through them!' : P.laserLevel >= 3 ? 'Hyper lasers online!' : 'Twin lasers online!', 2.2);
       } else {
         this.addScore(Math.round(300 * (this.build?.scoreMul ?? 1)));
