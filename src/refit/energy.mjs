@@ -19,48 +19,35 @@ export function lanceShell(length, radius, sections = 28) {
   return g;
 }
 
-export function plasmaMaterial(charge = false) {
+export function plasmaMaterial() {
   return new THREE.ShaderMaterial({
     uniforms: { tint: { value:new THREE.Color(0x55eaff) }, phase:{value:0} },
-    defines: charge ? { CHARGE: 1 } : {},
     transparent:true, depthWrite:false, side:THREE.DoubleSide,
     forceSinglePass:true, blending:THREE.AdditiveBlending,
     vertexShader:`
-      varying vec3 local, n, eye;
+      varying vec3 n, eye;
       varying vec2 coords;
       uniform float phase;
       void main(){
-        local = position;
         n = normalMatrix*normal;
         coords=uv;
         vec3 p=position;
-        #ifdef CHARGE
-          p*=1.+.055*sin(phase+position.y*8.)*sin(position.z*6.+phase*.47);
-        #endif
         vec4 mv=modelViewMatrix*vec4(p,1.);
         eye=-mv.xyz;
         gl_Position=projectionMatrix*mv;
       }`,
     fragmentShader:`
-      varying vec3 local, n, eye;
+      varying vec3 n, eye;
       varying vec2 coords;
       uniform float phase;
       uniform vec3 tint;
       void main(){
         float edge=1.-abs(dot(normalize(n),normalize(eye)));
-        #ifdef CHARGE
-          vec3 p=normalize(local);
-          float stream=sin(7.*p.z+phase*.6+3.*p.y)+sin(9.*p.x-phase+3.*p.z);
-          float veins=exp(-6.*abs(stream));
-          vec3 col=tint*(.45+2.*edge+veins*2.4)+vec3(.10+veins*.75);
-          float alpha=.46+edge*.32;
-        #else
-          float front=coords.y;
-          float pulse=pow(.5+.5*cos(18.84956*coords.x),5.);
-          float speed=.5+.5*cos(18.*front-phase);
-          vec3 col=tint*(1.35+pulse*1.8+speed*.6)+vec3(pulse*speed*.69);
-          float alpha=(.08+.26*edge+.36*pulse)*smoothstep(.02,.60,front);
-        #endif
+        float front=coords.y;
+        float pulse=pow(.5+.5*cos(18.84956*coords.x),5.);
+        float speed=.5+.5*cos(18.*front-phase);
+        vec3 col=tint*(1.35+pulse*1.8+speed*.6)+vec3(pulse*speed*.69);
+        float alpha=(.08+.26*edge+.36*pulse)*smoothstep(.02,.60,front);
         gl_FragColor=vec4(col,alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -99,13 +86,17 @@ export class BlastVolume extends THREE.InstancedMesh {
           vec3 p=flow+sin(flow.zxy*2.1)*.45;
           float swirl=dot(sin(p*3.)*cos(p.yzx*2.3),vec3(.26))+.12*sin(dot(p,vec3(11.,9.,6.)));
           float facing=clamp(dot(normalize(n),normalize(eye)),0.,1.);
-          float heat=1.-age*1.25+.32*swirl+.15*facing;
+          // Thin folded flame sheets tear into cinders as the exterior cools.
+          float curl=sin(7.2*p.x+sin(p.z*11.))*sin(8.8*p.y+2.3*swirl);
+          float heat=.92-age*1.35+.51*swirl+.14*curl+.22*facing;
+          float crack=1.-smoothstep(.02,.13,abs(swirl-.17*curl));
+          heat+=crack*.23*smoothstep(.08,.36,age);
           vec3 ash=mix(vec3(.036,.025,.042),vec3(.26,.17,.154),.45+.44*n.y);
           vec3 col=mix(ash,vec3(1.5,.125,.014),smoothstep(.12,.48,heat));
           col=mix(col,vec3(3.4,1.1,.035),smoothstep(.48,.80,heat));
-          col=mix(col,vec3(5.,3.,1.1),smoothstep(.84,1.26,heat));
+          col=mix(col,vec3(4.1,2.2,.81),smoothstep(.94,1.38,heat));
           float coverage=smoothstep(.0,.52,facing+.25*swirl)*(1.-smoothstep(.42,.98,age+.22*swirl));
-          gl_FragColor=vec4(col,.86*coverage);
+          gl_FragColor=vec4(col,.86*coverage*smoothstep(5.,34.,eye.z));
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
@@ -128,6 +119,12 @@ export class BlastVolume extends THREE.InstancedMesh {
     b.x=x; b.y=y; b.z=z; b.r=radius; b.duration=duration; b.age=0;
     b.lobes=budget<.55 ? 4 : budget<.9 ? 6 : 9;
     b.seed=i*2.39996;
+  }
+
+  resetBursts() {
+    for (const slot of this.slots) slot.age=1;
+    this.next=this.count=0;
+    this.visible=false;
   }
 
   advance(dt) {

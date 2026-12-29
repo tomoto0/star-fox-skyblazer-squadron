@@ -2,7 +2,7 @@
 export const CRUISE = 46;
 export const BOOST = 2.20;
 export const BRAKE = 0.42;
-export const DRIVE_RECOVERY = 9; // gauge units per second at cruise
+export const DRIVE_RECOVERY = 8; // gauge units per second at cruise
 
 export function resetDrive(p) {
   p.drive = 0;
@@ -30,7 +30,8 @@ export function advanceDrive(p, input, dt, regen = 1) {
       p.speedFactor = 1;
     }
   } else {
-    p.meter = Math.min(100, p.meter + dt * DRIVE_RECOVERY * regen);
+    p.meter += dt * DRIVE_RECOVERY * regen;
+    if (p.meter >= 100 - 1e-8) p.meter = 100;
   }
   const target = p.drive > 0 ? BOOST : p.drive < 0 ? BRAKE : 1;
   p.speedFactor += (target - p.speedFactor) * (1 - Math.exp(-7 * dt));

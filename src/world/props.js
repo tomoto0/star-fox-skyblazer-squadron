@@ -935,6 +935,8 @@ export class Props {
     } else {
       slot.rotors = [];
     }
+    const scan = model.getObjectByName('Relay azimuth');
+    if (scan) slot.rotors.push(scan);
     inner.add(model);
     slot.holder.scale.setScalar(1);
     slot.holder.add(inner); slot.inner = inner; slot.name = name;

@@ -999,10 +999,9 @@ export class AudioEngine {
     if (o2) o2.stop(t + 0.1);
     this._chargeNodes = null;
     if (fired) {
-      this._playSample('chargedLaser', 0.22, 0.82);
-      this._osc('sawtooth', 960, t, 0.32, 0.24, { slideTo: 165, lp: 2800 });
-      this._osc('sine', 240, t, 0.26, 0.26, { slideTo: 52 });
-      this._noise(t, 0.26, 0.22, 'highpass', 1200);
+      // One ignition per salvo, even with eight locks.
+      this.missileLaunch(2);
+      this._noise(t + .034, .35, .16, 'bandpass', 1850, .68);
     }
   }
   /**
@@ -1031,15 +1030,21 @@ export class AudioEngine {
       this._noise(t, 0.50, 0.18, 'lowpass', 760);
     }
   }
-  bomb() {
+  bomb(player = false) {
     if (!this.ctx || !this.enabled) return;
     const t = this.ctx.currentTime;
     // Brief vacuum-implosion inhale right into seismic Smart Bomb Nova shockwave!
     this._osc('sine', 420, t, 0.075, 0.14, { slideTo: 95 });
-    this._playSample('explosionBig', 0.68, 0.70);
-    this._osc('sine', 210, t + 0.05, 0.56, 0.36, { slideTo: 54 });
-    this._noise(t + 0.06, 1.25, 0.56, 'lowpass', 740);
-    this._osc('sine', 86, t + 0.09, 1.05, 0.55, { slideTo: 24 });
+    const gain = player ? 1.34 : 1;
+    this._playSample('explosionBig', .68 * gain, .70);
+    this._osc('sine', 210, t + .05, .56, .36 * gain, { slideTo: 54 });
+    this._noise(t + .06, 1.25, .56 * gain, 'lowpass', 740);
+    this._osc('sine', 86, t + .09, 1.05, .55 * gain, { slideTo: 24 });
+    // Delayed pressure and midrange crackle remain audible on small speakers.
+    if (player) {
+      this._noise(t + .13, .46, .18, 'bandpass', 1380, .88);
+      this._noise(t + .31, 1.46, .24, 'lowpass', 460, .78);
+    }
     this._osc('triangle', 1480, t + 0.08, 0.38, 0.10, { slideTo: 420, delaySend: 0.28 });
   }
   ring() {

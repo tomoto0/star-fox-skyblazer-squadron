@@ -107,6 +107,11 @@ export class Debris {
     }
   }
 
+  clear() {
+    for (const mesh of this.active) mesh.visible = false;
+    this.active.length = 0;
+  }
+
   update(dt) {
     for (let i = this.active.length - 1; i >= 0; i--) {
       const m = this.active[i], u = m.userData;

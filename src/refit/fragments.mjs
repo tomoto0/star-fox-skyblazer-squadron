@@ -60,6 +60,12 @@ export class Fragments extends THREE.InstancedMesh {
     }
   }
 
+  resetBursts() {
+    for (const piece of this.pieces) piece.life=0;
+    this.head=this.count=0;
+    this.visible=false;
+  }
+
   advance(dt,scroll) {
     const o=this.pose;
     this.count=0;

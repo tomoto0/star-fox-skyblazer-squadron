@@ -3,10 +3,10 @@ import * as T from 'three';
 // The shape vocabulary follows the local geology. All samples are in the
 // rock's own coordinate frame, including the duplicate vertex at 2*pi.
 export const formations={
-  sea:['slate','stack','granite','basalt'],
-  gorge:['karst','travertine','granite','cuesta'],
-  ember:['basalt','dyke','scoria','stack'],
-  dune:['cuesta','hoodoo','sandstone','travertine']
+  sea:['slate','stack','granite','basalt','chalk','gneiss'],
+  gorge:['karst','travertine','granite','cuesta','breccia','gneiss'],
+  ember:['basalt','dyke','scoria','stack','tuff','breccia'],
+  dune:['cuesta','hoodoo','sandstone','travertine','chalk','tuff']
 };
 export function formation(zone,seed) {
   const province={rift:'ember',jade:'gorge',mesa:'dune'}[zone]||zone;
@@ -26,6 +26,22 @@ export function weathering(type,seed,a,t) {
   const shoulder=.07*s(2*u+.87*t)+.052*c(3*a+seed+t*2);
   let cut=0;
   switch(type) {
+    case 'chalk': { // surf notch under a nearly vertical fluted face
+      const notch=Math.exp(-((v-.12)**2)*153);
+      cut=.12*c(3*u)-.24*notch-.09*cleft+.042*s(12*a+v)+.048*strata;break;
+    }
+    case 'gneiss': { // folded bands wrap back around the main slab
+      const fold=v*16+3.9*s(2*u+v*3)+.63*c(5*a);
+      cut=.125*s(fold)+.057*c(fold*2.4)+.119*c(2*a+v*5)-.135*cleft;break;
+    }
+    case 'tuff': {
+      const pits=s(6*a+v*2.2)*c(13*v+u);
+      cut=.126*c(2*u-v*3.4)-.19*Math.max(0,pits)**2+.06*strata-.104*v;break;
+    }
+    case 'breccia': {
+      const clasts=c(4*a+v*13)*.63+s(9*a-v*7.6)*.34;
+      cut=.153*Math.tanh(3*clasts)-.15*cleft+.047*s(17*a+v*8);break;
+    }
     case 'slate': cut=.098*strata-.19*cleft+.063*s(2*u+v*4)-.105*s(v*5);break;
     case 'stack': cut=.12*c(u*2.0)-.14*cleft-.14*s(v*6.1)+.045*strata;break;
     case 'granite': cut=.153*s(2*a+seed+v*4)+.065*s(4*u-8*v)-.16*cleft+.085*s(7*v);break;
@@ -115,7 +131,18 @@ vec3 bedColour(vec3 albedo,vec3 p,vec3 normal,float wet,float heat,float depth){
   float shore=1.-smoothstep(1.,8.,p.y+2.2*(m.r-.5));
   float moss=smoothstep(.5,.75,.55*erosion.r+.29*m.r+.18*grit.b+.21*normal.y);
   vec3 turf=mix(vec3(.027,.09,.025),vec3(.31,.46,.075),lamina)*(.56+.74*m.r)*ao;
-  col=mix(col,turf,wet*moss*(1.-shore)*.85);
+  // Fine deposits sit on the damp side of fissures. Use a second scale
+  // for granular lichen, a darker cushion and exposed calcite stringers.
+  vec4 crust=texture2D(mineral,vec2(slope.x*.16,strata*.19)+erosion.gb*.31);
+  float joint=abs(erosion.g-.06+.069*(crust.r-.5));
+  float vein=(1.-smoothstep(.002,.017,joint)) * smoothstep(.31,.72,grit.b);
+  col+=vec3(.18,.16,.134)*vein*ao;
+  float colony=smoothstep(.49,.59,crust.r+.23*(crust.b-.4)+.18*(crust.a-.5));
+  float fringe=smoothstep(.07,.32,moss)*(1.-smoothstep(.38,.94,moss))*colony;
+  turf*=.65+.47*crust.b+.46*colony;
+  float moisture=wet*(1.-shore);
+  col=mix(col,mix(vec3(.023,.055,.014),turf,.45+.51*colony),moisture*moss*.91);
+  col=mix(col,vec3(.35,.39,.12)*(.57+.87*crust.a)*ao,fringe*moisture*.69);
   col=mix(col,col*vec3(.41,.53,.64)+.025*vec3(.4,.83,1.),shore*wet);
   col+=heat*vec3(.73,.097,.012)*(1.-seam)*smoothstep(.49,.8,erosion.b)*(.38+shore);
   return mix(albedo,col,1.-smoothstep(180.,720.,depth));

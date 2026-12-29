@@ -11,14 +11,15 @@ const sides=[-1,1];
 let reflector;
 function bowl() {
   if (!reflector) {
-    const geometry=new T.RingGeometry(.24,3,64,9);
+    const geometry=new T.RingGeometry(.24,3,96,17);
     const p=geometry.attributes.position, colors=[], c=new T.Color();
     for (let i=0;i<p.count;i++) {
       const x=p.getX(i), y=p.getY(i), r2=x*x+y*y;
       p.setZ(i,r2/9);
       const a=Math.atan2(y,x);
-      c.setHex(r2>7.9 ? steel : Math.cos(12*a)>.87 ? alloy : ceramic);
-      c.multiplyScalar(.75+.13*Math.cos(a*6)+.11*Math.sin(r2*2.58));
+      const seam=i%97, band=Math.floor(i/97);
+      c.setHex(r2>8.34 || band%6===0 ? steel : seam%8===0 ? alloy : ceramic);
+      c.multiplyScalar(.84+.082*Math.cos(a*6)+.076*Math.sin(r2*2.58));
       colors.push(c.r,c.g,c.b);
     }
     geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
@@ -45,7 +46,25 @@ export function radarDish() {
         neon(amber,x*2.99,y*2.99,1.06,.16,.18,.12,a);
       }
     }
+    // Back-to-back triangular bracing between concentric stiffeners.
+    for(let i=0;i<24;i++){
+      const a=tau*i/24,x=-Math.sin(a),y=Math.cos(a);
+      panel(alloy,x*2.24,y*2.24,.405,.068,1.58,.082,a,.46);
+      panel(steel,x*2.78,y*2.78,.73,.107,.43,.17,a,.52);
+      panel(ceramic,x*2.98,y*2.98,1.11,.102,.12,.14,a);
+      const b=a+tau/48;
+      panel(steel,-Math.sin(b)*2.1,Math.cos(b)*2.1,.319,.061,1.71,.069,
+        b+(i%2?.34:-.34),.44);
+    }
+    trim(steel,0,0,.46,2.33,.38);
+    trim(alloy,0,0,-.57,.87,.55);
+    for(const s of sides){
+      panel(steel,s*1.23,0,-.55,1.22,.32,.49);
+      panel(alloy,s*1.76,.04,-.42,.47,.73,.71);
+      panel(red,s*1.77,.04,-.01,.34,.31,.18);
+    }
     port(steel,0,0,2.19,.35,.65);
+    for(let j=0;j<4;j++)port(j%2?steel:alloy,0,0,1.93+.156*j,.38-j*.016,.067);
     port(white,0,0,2.54,.235,.09,true);
   });
   dish.add(bowl());
@@ -122,5 +141,30 @@ export function shieldBattery() {
       neon(amber,side*2.86,.66,2.84,.46,.16,.09);
     }
     for(let i=-2;i<=2;i++)panel(steel,i*.56,1.98,-1.17,.32,.21,1.41);
+  });
+}
+
+// Static AA foundations stay independent of the servo, muzzle and target sensor.
+export function perimeter() {
+  return shell('Battery perimeter',({panel,neon})=>{
+    for(let j=0;j<8;j++) {
+      const a=tau*(j+.5)/8, c=Math.cos(a),s=Math.sin(a);
+      function at(x,y,z,w,h,d,colour,lit=false,tilt=0) {
+        (lit?neon:panel)(colour,s*z+c*x,y,c*z-s*x,w,h,d,0,tilt,a);
+      }
+      at(0,1.56,9.72,6.88,2.48,.41,steel,false,-.58);
+      at(0,1.6,10,4.32,1.88,.32,recess,false,-.58);
+      for(let k=-2;k<=2;k++)
+        at(0,1.65+k*.28,10.31-k*.185,3.99,.112,.27,alloy,false,-.39);
+      for(const side of sides){
+        at(side*2.78,1.61,10.13,.68,2.92,.45,alloy,false,-.58);
+        at(side*2.78,1.63,10.42,.46,1.46,.18,red,false,-.58);
+        at(side*2.07,4.41,8.21,.46,2.66,.49,steel,false,-.4);
+        at(side*2.04,5.56,7.96,.34,.22,.31,amber,true);
+      }
+      at(0,3.46,8.79,5.36,.27,.67,ceramic);
+      at(0,4.69,8.19,2.72,.88,.31,recess,false,-.45);
+      at(0,4.7,8.4,2.41,.22,.12,white,true,-.45);
+    }
   });
 }

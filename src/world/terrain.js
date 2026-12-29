@@ -1834,8 +1834,11 @@ export class Terrain {
     const kind = this.campaign ? sectionType(chunkOrd,this.approach) : 'scenery';
     chunk.userData.course = chunk.userData.pass = chunk.userData.portal = null;
     chunk.userData.trapWave=null;
-    if(!z.frontier && this.campaign)
+    if(!z.frontier && this.campaign) {
       distantLandmarks(chunk,z,chunkOrd,this.stage,this.vistaMat);
+      const array=chunk.getObjectByName('Relay azimuth');
+      if(array)this.rotors.push({chunk,obj:array,speed:.66});
+    }
     if (kind === 'fork') {
       this._buildPass(chunk, z, (chunkOrd-3)/6);
       return;

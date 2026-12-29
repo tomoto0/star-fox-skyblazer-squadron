@@ -1,3 +1,4 @@
+import { sprigAtlas } from './sprigs.mjs';
 import { coastalStation } from './airfield.mjs';
 import { formation, weathering, mineralGLSL, reliefMap } from './bedrock.mjs';
 import * as T from 'three';
@@ -185,9 +186,10 @@ float grain(vec2 p) {
   return mix(mix(hsh(a),hsh(a+vec2(1,0)),f.x),mix(hsh(a+vec2(0,1)),hsh(a+1.),f.x),f.y);
 }`;
 
+const sprigs={value:sprigAtlas()};
 export function vistaMaterial(clock) {
   const m=new T.ShaderMaterial({
-    vertexColors:true,side:T.DoubleSide,uniforms:{clock,mineral:reliefMap},
+    vertexColors:true,side:T.DoubleSide,uniforms:{clock,mineral:reliefMap,sprigs},
     vertexShader:`
       attribute float kind;
       attribute vec2 nature;
@@ -197,8 +199,13 @@ export function vistaMaterial(clock) {
       varying vec2 coord;
       void main(){
         pos=position;c=color;n=normal;type=kind;coord=nature;
-        if(kind==1.) pos.x+=.27*sin(.09*pos.z+clock*1.4+pos.x*.06)*sin(.24*pos.y+clock);
+        if(kind==1. && nature.x> -6.) {
+          float gust=.27*sin(.09*pos.z+clock*1.4+pos.x*.06);
+          pos.x+=gust*sin(.24*pos.y+clock);
+          if(nature.x<=-3.)pos.y+=.5*gust*nature.y*sin(clock*3.+pos.z);
+        }
         if(kind==2.){
+          pos.x+=.58*nature.y*sin(clock*4.-nature.y*19.+pos.z*.38);
           pos.z+=nature.y*(.46*sin(.54*pos.z+clock*4.)+.18*sin(2.1*pos.z-clock*2.));
         }
         if(kind==6.) {
@@ -207,6 +214,9 @@ export function vistaMaterial(clock) {
             pos.x+=nature.y*14.*t;
             pos.y+=(8.+36.*nature.x)*t*(1.-t);
             pos.z+=sin(nature.x*83.)*t*4.;
+          } else if(nature.x< -3.) {
+            pos.z+=nature.y*2.36*sin(.1*pos.z+clock*1.85);
+            pos.y+=nature.y*1.58*cos(clock*2.61-pos.x*.33);
           } else pos.y+=.42*sin(.71*pos.z+clock*3.9+.38*pos.x);
         }
         if(kind==4.&&nature.x>=0.){
@@ -225,6 +235,7 @@ export function vistaMaterial(clock) {
       ${noise}
       uniform float clock;
       ${mineralGLSL}
+      uniform sampler2D sprigs;
       uniform float fogEnd;uniform vec3 fogTint;
       varying vec3 pos,n,c;
       varying float type;
@@ -246,21 +257,47 @@ export function vistaMaterial(clock) {
         float shade=(.64+.43*d+.29*fine)*(.39+.33*groove+.46*cut+.43*(b-.5));
         vec3 col=c*(diff*strata*shade);
         col+=c*.23*smoothstep(.57,.95,groove)*d;
-        if(type<.5){
+        if(type<.5 && coord.x> -12.){
           float wet=smoothstep(.8,1.4,c.g/max(.01,c.r));
           col=bedColour(col,pos,N,.53*wet,0.,gl_FragCoord.z/gl_FragCoord.w);
         }
-        if(type>.5 && type<1.5){
+        if(type<1.5 && (type>.5 || coord.x< -12.)){
           float sun=clamp(dot(N,vec3(-.45,.74,.5))*.57+.62,0.,1.);
           vec4 leaf=texture2D(mineral,uv*.89+.073*b);
-          if(coord.x>=-1.1) {
-            float margin=abs(coord.x)*.73+.59*coord.y*coord.y;
-            if(margin>leaf.r*.78+leaf.b*.72+.26*leaf.a+.03) discard;
-          }
           float fleck=smoothstep(.38,.68,leaf.b+.26*(leaf.r-.5));
           col=c*(.61+.73*sun)*(.31+.69*d+.48*fine+.54*fleck);
           col+=vec3(.095,.139,.018)*pow(leaf.r,3.)*(.34+sun);
           col+=vec3(.09,.072,.01)*pow(sun,3.)*smoothstep(.39,.76,fine);
+          if(coord.x>=-1.1) {
+            // Local u offsets 0, 3 and 6 select broadleaf, needles and grass.
+            float channel=floor((coord.x+1.5)/3.);
+            vec2 xy=vec2(.5+.5*(coord.x-channel*3.),coord.y);
+            vec3 clusters=texture2D(sprigs,xy).rgb;
+            float mask=channel<.5 ? clusters.r : channel<1.5 ? clusters.g : clusters.b;
+            float fade=smoothstep(35.,200.,gl_FragCoord.z/gl_FragCoord.w);
+            if(mask<mix(.23,.095,fade)) discard;
+            col=c*(.37+sun*.57)*(.52+1.24*mask+.18*fade)+vec3(.049,.076,.008)*fleck;
+          } else if(coord.x< -12.) {
+            vec4 turf=texture2D(mineral,pos.xz*.14+leaf.rb*.07);
+            col=c*(.52+.63*turf.r+.64*turf.b)*(.65+sun*.46);
+          } else if(coord.x< -10.) {
+            vec2 plane=vec2(pos.x*.77+pos.z*.59,pos.y+.28*pos.x-.17*pos.z);
+            vec4 clusters=texture2D(mineral,plane*.19);
+            if(clusters.b+.27*clusters.a+.19*d<.62) discard;
+            col=c*(.32+.62*sun)*(.35+clusters.b+.53*fleck);
+          } else if(coord.x< -8.) {
+            vec4 wood=texture2D(mineral,vec2(pos.x+.72*pos.z+.083*b,pos.y*.091)*.28);
+            float furrow=smoothstep(.21,.61,wood.r+.12*wood.a);
+            col=c*(.57+.65*sun)*(.41+.74*wood.b+.61*furrow);
+          } else if(coord.x<=-6.) {
+            float velvet=smoothstep(.28,.69,leaf.b+.32*(leaf.a-.5));
+            col=c*(.54+.62*velvet+.37*sun)+vec3(.082,.12,.008)*fleck;
+          } else if(coord.x<=-2.99) {
+            float vein=abs(coord.x+4.);
+            float rib=1.-smoothstep(.018,.11+fwidth(vein),vein);
+            float thread=.5+.5*sin(55.*coord.y-16.*vein);
+            col+=c*(rib*.46+.16*thread);
+          }
         }
         if(type>1.5 && type<3.5){
           bool hot=type>2.5;
@@ -287,6 +324,11 @@ export function vistaMaterial(clock) {
             col*=.74+.38*c.b;
             col+=vec3(.16,.24,.27)*(1.-smoothstep(1.,19.,pos.y));
             col+=vec3(.22,.28,.28)*pow(lace.r,3.)*coord.y;
+            float white=smoothstep(.34,1.,coord.y+.21*lace.g+.19*(flow-.5));
+            float highlight=smoothstep(.58,.83,lace.b+.18*lace.a);
+            col=mix(col,vec3(.68,.94,1.04),.49*white);
+            col+=vec3(.31,.39,.44)*highlight*(.3+.7*white);
+            if(coord.y>.32 && lace.g<.055 && braid+.36*streak<.31) discard;
           }
         }
         if(type>3.5 && type<4.5)col=c*1.42;
@@ -308,8 +350,15 @@ export function vistaMaterial(clock) {
         }
         if(type>5.5 && type<6.5){
           vec4 mist=texture2D(mineral,uv*.72-vec2(.19,.38)*clock);
-          if(coord.x<0. && mist.r+.49*mist.a<.32) discard;
-          col=mix(vec3(.036,.26,.32),vec3(.89,1.12,1.2),smoothstep(.33,.89,mist.b*.73+fine*.56));
+          if(coord.x< -3.) {
+            float fade=.54*coord.y+.27*abs(coord.x+4.);
+            float veil=mist.r*.51+mist.b*.38+mist.a*.23;
+            if(veil<.17+fade)discard;
+            col=mix(vec3(.27,.65,.77),vec3(.89,1.15,1.23),smoothstep(.28,.89,veil+.16*coord.y));
+          } else {
+            if(coord.x<0. && mist.r+.49*mist.a<.32) discard;
+            col=mix(vec3(.036,.26,.32),vec3(.89,1.12,1.2),smoothstep(.33,.89,mist.b*.73+fine*.56));
+          }
         }
         if(type>6.5){
           float plume=grain(uv*.27-vec2(.28,.93)*clock)+.44*grain(uv*.86-.84*clock);

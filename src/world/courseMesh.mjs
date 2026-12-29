@@ -1,4 +1,4 @@
-import { stoneFinish } from './bedrock.mjs';
+import { stoneFinish, reliefMap } from './bedrock.mjs';
 import * as THREE from 'three';
 import { machineGallery, geology, flowMaterial, finalGallery } from './passageDetail.mjs';
 import { bulkheads, outcrops } from './inlays.mjs';
@@ -62,6 +62,24 @@ function cutaway(mat,clock,rock=false) {
     shader.fragmentShader='varying float guideDepth,railZ;\n'+shader.fragmentShader.replace(
       '#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n if(railZ> -19. || guideDepth<20.) discard;');
     if(rock)stoneFinish(shader,mat.userData.wet??0,mat.userData.hot??0);
+    if(!rock && !clock) {
+      // Abrasion, oil staining and brushed grain are locked to the loft.
+      shader.uniforms.patina=reliefMap;
+      shader.vertexShader='varying vec2 panelUV;\n'+shader.vertexShader.replace(
+        '#include <begin_vertex>','#include <begin_vertex>\n panelUV=uv;');
+      shader.fragmentShader='uniform sampler2D patina; varying vec2 panelUV;\n'+shader.fragmentShader.replace(
+        '#include <color_fragment>',`#include <color_fragment>
+          vec4 oxide=texture2D(patina,panelUV*1.28);
+          vec4 grooves=texture2D(patina,panelUV*vec2(2.3,19.1));
+          float worn=smoothstep(.47,.72,oxide.r+.24*(grooves.b-.5));
+          float streak=smoothstep(.21,.84,grooves.r+.21*grooves.a);
+          diffuseColor.rgb*=.71+.38*streak+.18*oxide.b;
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.19,.086,.042),worn*.26);
+          diffuseColor.rgb+=vec3(.14,.18,.2)*pow(grooves.b,5.);
+        `).replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+          roughnessFactor=clamp(roughnessFactor+.28*worn-.19*streak,.22,.87);
+        `);
+    }
     if (clock) {
       shader.uniforms.runwayTime=clock;
       shader.fragmentShader='uniform float runwayTime;\n'+shader.fragmentShader.replace(

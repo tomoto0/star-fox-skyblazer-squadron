@@ -3,6 +3,19 @@ import { BOOST, CRUISE } from './drive.mjs';
 export const DRIFT = .35;
 export const SUPPORT_SPEED = 520;
 
+// Impact, wall contact and timeout resolve exactly once at the clipped point.
+// Visual scale affects the fireball, the radius upgrade also moves the front.
+export function detonateCharge(game, shot) {
+  if (!shot.active) return;
+  shot.active = shot.mesh.visible = false;
+  const p = shot.mesh.position;
+  if (game.boss?.alive && game.boss.hitTest(p, 8)) game.boss.addScorch(p);
+  const radius = 27 * (shot.radMul ?? 1);
+  game.explodeAt(p, true, { scaleMul: 1.14, lightColor: 0xffb662 });
+  game.particles.missileImpact(p, radius, shot.trailCol);
+  game._areaDamage(p, radius, 5 * (shot.dmgMul ?? 1), true);
+}
+
 export function coverCandidate(b, boss, alert) {
   return b.active && !b.deflected && b.shootable &&
     !!(b.targetWingmate || boss || (alert && (b.homing || b.splitT>0)));

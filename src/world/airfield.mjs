@@ -23,6 +23,24 @@ function airlock(panel,neon,side,w) {
     for(let j=0;j<4;j++)panel(j%2?stripe:dark,s*w,1.6+.56*j,side*7.87,.58,.33,.11,.44);
     neon(lamp,s*w*.85,.85,side*8.31,.26,.15,.18);
   }
+  // Sliding rails, cross braces, door sill and suspended task lights.
+  for(let j=-4;j<=4;j++){
+    const x=j*w*.205;
+    panel(dark,x,2.52,side*7.29,w*.16,2.39,.09);
+    panel(iron,x,2.51,side*7.36,.092,2.34,.086,j%2?.25:-.25);
+    panel(iron,x,1.17,side*7.32,w*.16,.18,.1);
+    panel(j%2?stripe:dark,x,.79,side*7.94,w*.2,.095,.56,0,0,.19*side);
+    panel(j%2?dark:silver,x,6.34,side*8.2,.49,.25,.11);
+  }
+  for(const s of sides) {
+    panel(iron,s*5.43,3.31,side*6.78,1.44,5.5,.52);
+    for(let j=0;j<8;j++){
+      panel(silver,s*5.43,2.8+j*.32,side*7.11,1.25,.16,.38,0,side*.43);
+    }
+    panel(dark,s*3.52,5.85,side*7.85,1.17,.36,.76);
+    neon(light,s*3.52,5.66,side*8.06,.85,.12,.33);
+    panel(iron,s*2.86,3.56,side*7.48,.11,4.94,.19);
+  }
   panel(silver,0,6.31,side*7.36,w*2+.59,.53,1.6);
   neon(lamp,0,5.92,side*7.81,w*.87,.18,.12);
 }
@@ -47,6 +65,20 @@ function hangar(round) {
         neon(stripe,s*7.28,8.82,z,.34,.36,.34);
       }
     }
+    // Roof access ladder with a balustrade, conduits and two vent boxes.
+    for(const s of sides){
+      panel(dark,s*7.98,3.83,0,.41,.36,14.3);
+      panel(stripe,s*8.19,3.86,0,.12,.11,14.3);
+      for(const h of [4.2,5.79])panel(silver,s*8.08,h,0,.17,.13,14.4);
+      for(let k=-3;k<=3;k++){
+        panel(iron,s*8.09,4.92,k*2.13,.19,2.01,.16);
+        panel(paint,s*6.41,1.07,k*2.13,1.75,.84,1.81,0,0,s*.16);
+      }
+      panel(iron,-5.38+s*.51,4.36,7.41,.124,8.18,.17);
+      panel(silver,s*5.1,8.34,0,.14,.12,14.67);
+      for(let k=-3;k<=3;k++)panel(iron,s*5.1,7.99,k*2.34,.12,.82,.14);
+    }
+    for(let j=0;j<17;j++)panel(silver,-5.38,.74+j*.443,7.49,1.02,.081,.11);
     if(round) {
       for(let k=-5;k<=5;k++) {
         const a=k*.218;
@@ -92,13 +124,25 @@ function tower(name) {
       }
     }else if(name==='radar') {
       drum(10.94,1.51,3.18,iron);drum(12.14,2.15,.61,silver);
-      for(const s of sides)panel(iron,s*1.63,14.11,0,.6,4.14,.64);
+      for(const s of sides){
+        panel(iron,s*1.63,14.11,0,.6,4.14,.64);
+        for(let j=0;j<4;j++){
+          panel(silver,0,12.81+j*.91,s*.18,3.2,.13,.17,s*.26);
+          panel(silver,s*1.63,12.92+j*.91,0,.79,.19,.79);
+        }
+      }
+      drum(15.91,2.02,.55,dark);
+      drum(16.12,1.79,.24,stripe);
     }
   });
   if(name==='radar'){
     const dish=radarDish();
-    dish.scale.setScalar(1.57);dish.position.set(0,16.29,0);
-    hub.add(dish);
+    const swivel=new T.Group();
+    swivel.name='Relay azimuth';
+    swivel.position.set(0,16.29,0);
+    dish.scale.setScalar(1.57);
+    swivel.add(dish);
+    hub.add(swivel);
   }else if(!hot){
     const gun=shieldBattery();
     gun.position.y=11.32;gun.rotation.y=-.38;hub.add(gun);

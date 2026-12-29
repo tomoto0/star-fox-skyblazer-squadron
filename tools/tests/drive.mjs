@@ -17,7 +17,7 @@ for (const fps of [20,30,60,120]) test('Throttle release and charge at '+fps+' H
       advanceDrive(p,input,dt);
       assert.equal(p.speedFactor,1);
     }
-    assert(Math.abs(p.meter-9)<.001);
+    assert(Math.abs(p.meter-8)<.001);
     advanceDrive(p,{[boosting?'braking':'boosting']:true},dt);
     assert.equal(p.drive,0);
     advanceDrive(p,{},dt);
@@ -25,11 +25,11 @@ for (const fps of [20,30,60,120]) test('Throttle release and charge at '+fps+' H
     assert.equal(p.drive,boosting?1:-1);
     p.meter=0;
     for(let i=0;i<fps;i++) advanceDrive(p,{},dt,1.35);
-    assert(Math.abs(p.meter-12.15)<.001);
+    assert(Math.abs(p.meter-10.8)<.001);
     assert.equal(p.speedFactor,1);
     for(const multiplier of [1,1.35,1.7]) {
       p.meter=0;
-      const ticks=Math.ceil(100*fps/(9*multiplier));
+      const ticks=Math.ceil(100*fps/(8*multiplier));
       for(let i=1;i<ticks;i++) advanceDrive(p,{},dt,multiplier);
       assert(p.meter<100);
       advanceDrive(p,{},dt,multiplier);

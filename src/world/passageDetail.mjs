@@ -69,11 +69,53 @@ export function machineGallery(course,p,solid,lights) {
         for (const sign of [-1,1]) lights.quad(at(.21,.127*sign,.52),at(.41,.127*sign,.52),
           at(.81,0,.52),at(.61,0,.52),glow,i%3===0?1.35:.64);
       }
+      // Drainage grates and raised running strips give the deck parallax.
+      if(!p.open){
+        const pt=(u,w,d)=>{
+          const mix=k=>a[k]+u*(b[k]-a[k]);
+          return [mix('x')+side*w*mix('w'),mix('y')-mix('h')+d,-mix('s')];
+        };
+        solid.quad(pt(0,.46,.12),pt(0,.57,.12),pt(1,.57,.12),pt(1,.46,.12),iron,.74,2);
+        for(let k=0;k<4;k++){
+          const u=k/4;
+          solid.quad(pt(u,.46,.18),pt(u,.57,.18),pt(u+.101,.57,.23),pt(u+.101,.46,.23),alloy,.73,2);
+        }
+        if(seam)for(let k=0;k<4;k++){
+          const u=k/4;
+          solid.quad(pt(u,.16,.15),pt(u+.1,.16,.15),pt(u+.21,.33,.15),pt(u+.11,.33,.15),gold,.98,2);
+        }
+      }
       // Ceiling cable trays and a segmented luminous spine, offset from
       // centre so the gunsight remains clear when climbing.
       const ceil=(f,u,v)=>[f.x+side*u*f.w,f.y+f.h-v,-f.s];
       solid.quad(ceil(a,.23,.35),ceil(a,.38,.35),ceil(b,.38,.35),ceil(b,.23,.35),iron,1,2);
       if (!seam) lights.quad(ceil(a,.28,.39),ceil(a,.31,.39),ceil(b,.31,.39),ceil(b,.28,.39),glow,.77);
+      // Suspended conduits follow the roof curvature in three dimensions.
+      // Keep their underside above the existing bulkhead clearance.
+      if(!p.open){
+        for(const [lane,paint] of [[.24,gold],[.36,alloy]]) {
+          tube(solid,ceil(a,lane,.55),ceil(b,lane,.55),.13,paint,5);
+        }
+        if(i%3===0){
+          const cross=(u,v,d)=>ceil({
+            x:a.x+(b.x-a.x)*u,y:a.y+(b.y-a.y)*u,w:a.w+(b.w-a.w)*u,
+            h:a.h+(b.h-a.h)*u,s:a.s+(b.s-a.s)*u
+          },v,d);
+          solid.quad(cross(.29,.2,.73),cross(.29,.41,.73),cross(.44,.41,.73),cross(.44,.2,.73),ceramic,1,2);
+          for(const u of [.29,.44])
+            solid.quad(cross(u,.2,.32),cross(u,.41,.32),cross(u,.41,.73),cross(u,.2,.73),iron,.83);
+        }
+      }
+      // Staggered latches and grilles with a visible recess behind each slot.
+      if(i%6===5)for(const h of [-.2,.2]){
+        plaque(solid,at,.44,h-.048,.56,h+.048,.72,ceramic);
+        lights.quad(at(.46,h-.021,.74),at(.54,h-.021,.74),
+          at(.54,h+.021,.74),at(.46,h+.021,.74),sand,.85);
+      }
+      if(i%6===3)for(const u of [.19,.81]){
+        plaque(solid,at,u-.024,-.29,u+.024,.29,.71,joint);
+        for(let j=-2;j<=2;j++)plaque(solid,at,u-.016,j*.12-.009,u+.016,j*.12+.009,.74,alloy);
+      }
       // Flush amber and cyan guide lights sunk into the floor.
       const floor=(f,u)=>[f.x+side*u*f.w,f.y-f.h+.18,-f.s];
       if (i%3) lights.quad(floor(a,.39),floor(a,.41),floor(b,.41),floor(b,.39),warm?white:glow,.96);
@@ -241,6 +283,21 @@ export function geology(course,p,solid,lights,flow,rock) {
           }
         }
       } else {
+        // Broken calcite fans grow from the sheltered roof. Ripple the
+        // lip laterally while keeping the tips inside the existing trim.
+        if((i+sign)%3===0)for(let tooth=0;tooth<7;tooth++) {
+          const u=(tooth+.5)/7,k=i*9+tooth*1.92;
+          const w=.18+.32*Math.abs(Math.sin(k));
+          const tip=.36+.53*Math.abs(Math.cos(k*.72));
+          const x=a.x+(b.x-a.x)*u+side*(a.w+(b.w-a.w)*u)*(.29+.13*Math.sin(k));
+          const y=a.y+(b.y-a.y)*u+a.h+(b.h-a.h)*u,z=-a.s+(a.s-b.s)*u;
+          const toothPt=(j,r,h)=>[x+r*Math.cos(j*TAU/5)+.19*h,y+h,z+r*Math.sin(j*TAU/5)];
+          for(let j=0;j<5;j++){
+            solid.quad(toothPt(j,w,1.72),toothPt(j+1,w,1.72),
+              toothPt(j+1,w*.12,-tip),toothPt(j,w*.12,-tip),
+              (j+tooth)%3?highlight:crown,.72+.19*Math.cos(j),1);
+          }
+        }
         // Cambers in the stone gallery alternate with long recessed seams.
         for (const v of [-.44,.39]) {
           const q=(f,u,d)=>[f.x+side*(f.w-d),f.y+f.h*v+u,-f.s];

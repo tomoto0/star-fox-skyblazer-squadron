@@ -4,7 +4,7 @@ const steps = 24, spacing = 1.65;
 const tangent = new THREE.Vector3(), side = new THREE.Vector3(), up = new THREE.Vector3();
 const vertical = new THREE.Vector3(0, 1, 0), lateral = new THREE.Vector3(1, 0, 0);
 
-// Two tapered plasma ribbons in a single dynamic buffer per pooled shot.
+// Two crossed exhaust ribbons in a single dynamic buffer per pooled shot.
 // Sample the actual flight path by distance so a slow frame does not lengthen
 // the trail or cut a corner when a homing charge changes direction.
 export class ChargeWake extends THREE.Mesh {
@@ -12,20 +12,41 @@ export class ChargeWake extends THREE.Mesh {
     const geometry = new THREE.BufferGeometry();
     const points = new THREE.BufferAttribute(new Float32Array((steps + 1) * 12), 3);
     geometry.setAttribute('position', points.setUsage(THREE.DynamicDrawUsage));
-    const indices = [], colors = [];
+    const indices = [], uv = [];
     for (let i = 0; i <= steps; i++) {
-      const fade = 1 - i / steps;
-      for (let j = 0; j < 4; j++) colors.push(1, 1, 1, fade * fade * 1.35);
+      for (let j = 0; j < 4; j++) uv.push(j % 2, i / steps);
       if (!i) continue;
       for (let k = 4 * (i - 1); k < 4 * i; k += 2) {
         indices.push(k, k + 1, k + 4, k + 1, k + 5, k + 4);
       }
     }
     geometry.setIndex(indices);
-    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 4));
-    super(geometry, new THREE.MeshBasicMaterial({
-      vertexColors: true, blending: THREE.AdditiveBlending, transparent: true,
-      depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, fog: false,
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    super(geometry, new THREE.ShaderMaterial({
+      uniforms: { tint: { value: new THREE.Color() }, phase: { value: 0 } },
+      blending: THREE.AdditiveBlending, transparent: true,
+      depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,
+      vertexShader: `
+        varying vec2 plume;
+        void main() {
+          plume=uv;
+          gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        }`,
+      fragmentShader: `
+        varying vec2 plume;
+        uniform vec3 tint;
+        uniform float phase;
+        void main() {
+          float t=plume.y, x=plume.x*2.-1.;
+          float ripple=sin(t*54.-phase*3.+x*2.)*.12+sin(t*33.+phase*2.)*.19;
+          float d=abs(x+t*ripple);
+          float core=exp(-17.*d*d-8.*t);
+          float fog=(1.-smoothstep(0.,.86+.12*ripple,d))*pow(1.-t,2.);
+          vec3 c=mix(tint,vec3(.65,.72,.83),smoothstep(.03,.43,t));
+          gl_FragColor=vec4(c+vec3(.9,.72,.42)*core,core*.8+fog*(.43+ripple*.47));
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
     }));
     this.name = 'Charge wake';
     this.frustumCulled = false;
@@ -35,7 +56,8 @@ export class ChargeWake extends THREE.Mesh {
 
   reset(p, color) {
     this.geometry.setDrawRange(0, 0);
-    this.material.color.set(color);
+    this.material.uniforms.tint.value.set(color);
+    this.material.uniforms.phase.value = 0;
     this.count = 0;
     this.offset = this.phase = 0;
     this.last.copy(p);
@@ -58,6 +80,7 @@ export class ChargeWake extends THREE.Mesh {
     }
     this.count = Math.min(steps, this.count + added);
     this.phase += dt * 13;
+    this.material.uniforms.phase.value = this.phase;
     path[0].copy(p);
     this.last.copy(p);
     const points = this.geometry.attributes.position;
@@ -68,15 +91,16 @@ export class ChargeWake extends THREE.Mesh {
       side.crossVectors(Math.abs(tangent.y) > .98 ? lateral : vertical, tangent).normalize();
       up.crossVectors(tangent, side);
       const u = (i ? i - 1 + this.offset / spacing : 0) / steps;
-      const angle = u * 10.6 + this.phase;
+      const angle = u * 2.6 + .1 * Math.sin(this.phase + 4 * u);
       const x = Math.cos(angle), y = Math.sin(angle);
-      const orbit = (.94 + 2.45 * u) * (1 - u * u);
+      const orbit = .54 + 1.24 * u;
       for (let j = 0; j < 4; j++) {
-        const r = (j < 2 ? 1 : -1) * (orbit + (j % 2 ? .23 : -.23) * (1 - u));
+        const r = (j % 2 ? 1 : -1) * orbit;
+        const across = j < 2 ? x : -y, lift = j < 2 ? y : x;
         points.setXYZ(i * 4 + j,
-          (center.x - p.x) / scale + r * (x * side.x + y * up.x),
-          (center.y - p.y) / scale + r * (x * side.y + y * up.y),
-          (center.z - p.z) / scale + r * (x * side.z + y * up.z));
+          (center.x - p.x) / scale + r * (across * side.x + lift * up.x),
+          (center.y - p.y) / scale + r * (across * side.y + lift * up.y),
+          (center.z - p.z) / scale + r * (across * side.z + lift * up.z));
       }
     }
     points.needsUpdate = true;

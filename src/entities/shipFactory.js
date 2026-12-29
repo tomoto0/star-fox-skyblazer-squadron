@@ -1,5 +1,5 @@
 import { interceptor } from '../refit/interceptor.mjs';
-import { radarDish } from '../world/relay.mjs';
+import { radarDish, perimeter } from '../world/relay.mjs';
 import { combatPlates } from '../refit/frontierFleet.mjs';
 import { buildThrusterPlume } from '../refit/plume.js';
 import { fitting } from '../refit/fittings.js';
@@ -1846,7 +1846,7 @@ export function buildAABattery() {
   const sensorMat = toonMat(0x17212a, { emissive: 0xff9a46, emissiveIntensity: 1.65, flat: true });
 
   const foundation = new THREE.Mesh(new THREE.CylinderGeometry(9.2, 11.6, 3.3, 8), dark);
-  foundation.position.y = 1.65; g.add(foundation);
+  foundation.position.y = 1.65; g.add(foundation, perimeter());
   const plinth = new THREE.Mesh(new THREE.CylinderGeometry(7.8, 9.5, 2.9, 8), armour);
   plinth.position.y = 4.45; g.add(plinth);
   const deck = new THREE.Mesh(new THREE.CylinderGeometry(6.6, 7.9, 1.35, 10), armourLight);

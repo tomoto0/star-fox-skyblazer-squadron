@@ -132,6 +132,11 @@ export class Sky {
             float ejecta=cloudField(moon.xy*23.+relief*2.);
             vec3 face=vec3(.022,.014,.059)*(.29+relief+.65*ejecta);
             face+=vec3(.19,.053,.025)*pow(max(0.,moon.x*.81+moon.y*.58),6.)*relief;
+            // Glancing light on the eclipse limb and a broken chromosphere.
+            float flareArc=cloudField(arc*83.+vec2(.08*uDrift,1.3));
+            float ridge=abs(r-1.015-.034*sin(arc.x*31.+arc.y*26.+uDrift*.14)*ray);
+            col+=vec3(.93,.28,.096)*exp(-ridge*133.)*smoothstep(.42,.81,flareArc);
+            face+=vec3(.16,.049,.031)*pow(min(r,1.),11.)*ejecta;
             col=mix(face,col,smoothstep(.976,1.,r));
           } else {
             float rim=abs(r-1.);
@@ -142,11 +147,16 @@ export class Sky {
               vec2 uv=vec2(atan(n.x,n.z),asin(n.y))*vec2(5.,6.);
               uv.x+=.011*uDrift;
               float landField=cloudField(uv+1.28*cloudField(uv*1.8));
+              float watershed=cloudField(uv*11.+landField*3.);
+              landField+=.087*(watershed-.5);
               float land=smoothstep(.51,.56,landField);
               vec3 ground=mix(vec3(.009,.064,.18),vec3(.033,.21,.32),landField);
               ground=mix(ground,mix(vec3(.14,.38,.29),vec3(.64,.56,.33),smoothstep(.54,.86,landField)),land);
               float coast=1.-smoothstep(.0,.046,abs(landField-.505));
               ground+=coast*vec3(.04,.22,.21);
+              float ridge=smoothstep(.51,.76,watershed)*land;
+              ground+=vec3(.36,.33,.31)*ridge;
+              ground*=.82+.37*watershed;
               float day=smoothstep(-.18,.64,dot(n,normalize(vec3(.82,-.31,.55))));
               vec2 wind=uv*1.38+vec2(.019*uDrift,0.);
               vec2 cyclone=wind-vec2(2.5,8.7);
@@ -519,6 +529,7 @@ export class Sky {
     this.uniforms.uOrbit.value=wave===26?2:wave===25?1:0;
     this.skyDecor.visible=wave<25;
     this.weather.group.visible=wave<25;
+    this.weather.setWeather(wave);
     this.giant.root.visible=wave!==22;
     // Climate ids in the gasGiant shader: 0 ringed, 1 ocean, 2 rock, 3 ice.
     const climate=[0,0,1,2,1,0,1,2,2,0,1,2,0,0,2,1,0,3,0,3,1,0,1,2,0][wave]??0;

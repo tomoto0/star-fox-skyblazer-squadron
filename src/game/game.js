@@ -1,6 +1,6 @@
 import { CRUISE as BASE_SCROLL, advanceDrive, resetDrive } from './drive.mjs';
 import { ramDistance, resolveObstacle } from './contact.mjs';
-import { incomingShot, intercepts, clipWorldShot } from './ordnance.mjs';
+import { incomingShot, intercepts, clipWorldShot, detonateCharge } from './ordnance.mjs';
 import { briefings, radio, lessons, lessonHint, lessonCue } from '../core/radio.mjs';
 import { FlightRadio } from '../core/flightRadio.mjs';
 import { courseName } from '../world/course.mjs';
@@ -654,6 +654,8 @@ export class Game {
     if (this.boss) { this.boss.destroy(); this.boss = null; }
     this.enemies.clear();
     this.pickups.clear();
+    this.particles.clear();
+    this.debris.clear();
     this.proj.clearEnemyBullets();
     this._resetWeapons();
     this._breakCombo();
@@ -1211,10 +1213,10 @@ export class Game {
     if (!b.active) return;
     b.active = false; b.mesh.visible = false;
     const bp = b.mesh.position.clone();
-    audio.bomb();
+    audio.bomb(true);
     this.hud.flash(manual ? 0.48 : 0.32, manual ? 115 : 85);
     this._flashLight(bp, manual ? 0x9cf0ff : 0xffd076, manual ? 165 : 115, manual ? 340 : 250, 5.5);
-    this.particles.bombBlast(bp.x, bp.y, bp.z, manual ? 1.4 : 1.0);
+    this.particles.bombBlast(bp.x, bp.y, bp.z, manual ? 1.4 : 1.0, true);
     this.debris.burst(bp.x, bp.y, bp.z, { count: manual ? 11 : 8, scale: manual ? 1.7 : 1.35, speed: 1.5 });
     this.shake = manual ? 1.55 : 1.2;
     this.timeScale = manual ? 0.5 : 0.7;              // brief slow-mo punch
@@ -1314,7 +1316,7 @@ export class Game {
     const p = this.player;
     p.fireCd -= dt;
 
-    // hold C / right mouse: charge a multi-lock homing volley (up to 3 simultaneous targets!)
+    // hold C / right mouse: charge a multi-lock missile volley
     if (this.input.chargeHeld) {
       if (!p.charging) {
         p.charging = true; p.charge = 0;
@@ -1697,18 +1699,12 @@ export class Game {
       if (consumed) { b.active = false; b.mesh.visible = false; }
     }
 
-    /* charge shots — proximity blast */
+    /* C missiles — proximity blast */
     for (const c of this.proj.charges) {
       if (!c.active) continue;
-      const cp = c.mesh.position;
-      const boom=this._blastContact(c,2,2.5,3);
-      if (boom==='target') this._recordHit();
-      if (boom || c.life <= 0.05) {
-        c.active = false; c.mesh.visible = false;
-        if (this.boss?.alive && this.boss.hitTest(cp, 8)) this.boss.addScorch(cp);
-        this.explodeAt(cp, true);
-        this._areaDamage(cp, 24 * (c.radMul ?? 1), 4.5 * (c.dmgMul ?? 1), true);
-      }
+      const contact = this._blastContact(c, 2, 2.5, 3);
+      if (contact === 'target') this._recordHit();
+      if (contact || c.life <= .05) detonateCharge(this, c);
     }
 
     /* bombs — detonate on enemy / boss / scenery / structure contact or fuse timeout */
@@ -2601,7 +2597,7 @@ export class Game {
     const far = this._toScreen(_v1);
     const aimTarget = !P.charging ? this._findAimAssistTarget(far) : null;
     if (near && far) this.hud.reticle(near, far, this._chargeLocks.length > 0, !!aimTarget);
-    // charge ring + multi-lock markers (up to 3 simultaneous locks)
+    // charge ring + multi-lock markers
     if (P.charging && far) this.hud.charge(P.charge, far.x, far.y);
     else this.hud.charge(0, 0, 0);
     const lockPos = [];

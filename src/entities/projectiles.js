@@ -1,3 +1,4 @@
+import { Kestrel } from '../refit/kestrel.mjs';
 import { DRIFT, SUPPORT_SPEED, FRAGMENT_SPEED, MIN_BURST_RANGE, advanceArc, clusterBurst } from '../game/ordnance.mjs';
 import { PLAYER_Z } from './player.js';
 import { lanceShell, plasmaMaterial } from '../refit/energy.mjs';
@@ -102,23 +103,20 @@ export class Projectiles {
       this.alasers.push({ previous: new THREE.Vector3(), mesh: g, core, sheath, halo, active: false, vel: new THREE.Vector3(), life: 0, dmg: 1 });
     }
 
-    /* charge shots — gyroscopic plasma singularity with twin counter-rotating energy rings */
+    // Pool the complete missile, its swing wings and path history.
     this.charges = [];
-    const cCoreGeo = new THREE.IcosahedronGeometry(1.27, 5);
-    const cGyroGeo = new THREE.TorusGeometry(1.75, 0.13, 8, 40);
     for (let i = 0; i < MAXC; i++) {
       const g = new THREE.Group();
-      const orb = new THREE.Mesh(cCoreGeo, plasmaMaterial(true));
-      const halo = glowSprite(0x59c6ff, 7.6);
-      const gyroA = new THREE.Mesh(cGyroGeo, new THREE.MeshBasicMaterial({ color: 0x70ecff, fog: false, transparent: true, opacity: 0.88, blending: THREE.AdditiveBlending, depthWrite: false }));
-      const gyroB = new THREE.Mesh(cGyroGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false }));
-      gyroB.rotation.x = Math.PI / 2;
-      gyroB.scale.setScalar(0.80);
+      const rocket = new Kestrel(glowSprite(0xffb261, 2.2));
       const wake = new ChargeWake();
-      g.add(orb, halo, gyroA, gyroB, wake);
+      g.add(rocket, wake);
       g.visible = false;
       scene.add(g);
-      this.charges.push({ previous: new THREE.Vector3(), mesh: g, orb, halo, gyroA, gyroB, wake, active: false, vel: new THREE.Vector3(), target: null, life: 0, trailCd: 0, dmgMul: 1, radMul: 1, trailCol: 0x62d8ff });
+      this.charges.push({
+        previous: new THREE.Vector3(), mesh: g, rocket, wake, active: false,
+        vel: new THREE.Vector3(), target: null, life: 0, trailCd: 0,
+        dmgMul: 1, radMul: 1, trailCol: 0xffb261, tail: new THREE.Vector3(),
+      });
     }
 
     /* bombs — a spinning finned warhead with glowing plasma collar & hot core */
@@ -254,13 +252,14 @@ export class Projectiles {
     c.trailCd = 0;
     c.dmgMul = opts?.dmgMul ?? 1;
     c.radMul = opts?.radMul ?? 1;
-    const col = opts?.crimson ? 0xff5a80 : opts?.overdrive ? 0xffe268 : 0x59c6ff;
+    const col = opts?.crimson ? 0xff5a80 : opts?.overdrive ? 0xffe268 : 0xffb261;
     c.trailCol = col;
-    c.wake.reset(from, col);
-    c.orb.material.uniforms.tint.value.set(col);
-    c.halo.material.color.set(col);
-    c.gyroA.material.color.set(opts?.crimson ? 0xff92a8 : opts?.overdrive ? 0xfff0a0 : 0x70ecff);
     c.mesh.scale.setScalar(0.95 + (c.radMul - 1) * 0.55);
+    c.rocket.orient(c.vel, 0);
+    c.rocket.halo.material.color.set(col);
+    c.rocket.exhaust(c.wake.position);
+    c.tail.copy(c.wake.position).multiplyScalar(c.mesh.scale.x).add(from);
+    c.wake.reset(c.tail, col);
     return c;
   }
 
@@ -410,20 +409,14 @@ export class Projectiles {
       }
       c.previous.copy(c.mesh.position);
       c.mesh.position.addScaledVector(c.vel, dt);
-      c.wake.advance(c.mesh.position, dt, c.mesh.scale.x);
-      c.orb.material.uniforms.phase.value = c.life * 14;
-      c.orb.rotation.y -= dt*4;
-      c.gyroA.rotation.z += dt * 11;
-      c.gyroA.rotation.x += dt * 6;
-      c.gyroB.rotation.y -= dt * 13;
-      c.gyroB.rotation.z += dt * 5;
-      c.halo.scale.setScalar(7.0 + Math.sin(c.life * 24) * 1.6);
-      if (particles?.missileTrail) {
-        c.trailCd -= dt;
-        if (c.trailCd <= 0) {
-          c.trailCd = 0.022;
-          particles.missileTrail(c.mesh.position.x, c.mesh.position.y, c.mesh.position.z, c.trailCol ?? 0x62d8ff, true);
-        }
+      c.rocket.orient(c.vel, 2.5 - c.life + dt);
+      c.rocket.exhaust(c.wake.position);
+      c.tail.copy(c.wake.position).multiplyScalar(c.mesh.scale.x).add(c.mesh.position);
+      c.wake.advance(c.tail, dt, c.mesh.scale.x);
+      c.trailCd -= dt;
+      if (particles?.missileTrail && c.trailCd <= 0) {
+        c.trailCd = .032;
+        particles.missileTrail(c.tail.x, c.tail.y, c.tail.z, c.trailCol);
       }
       c.life -= dt;
       if (c.life <= 0) { c.active = false; c.mesh.visible = false; }

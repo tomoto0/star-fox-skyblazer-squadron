@@ -112,6 +112,22 @@ export class Particles {
     this._pending = [];   // delayed emissions for multi-stage blasts
   }
 
+  // A wave can start before the last staged detonation has finished.
+  // Release active slots without discarding the shared GPU buffers.
+  clear() {
+    this._pending.length = 0;
+    this.combustion.resetBursts();
+    this.fragments.resetBursts();
+    for (const pool of [this.ringPool, this.addSprites, this.normSprites])
+      for (const item of pool) item.visible = false;
+    this.activeCount = this.head = this._addHead = this._normHead = 0;
+    this.activeIndex.fill(-1);
+    this.sizes.fill(0);
+    this.life.fill(0);
+    this.geo.attributes.size.needsUpdate = true;
+    this.points.visible = false;
+  }
+
   /** Scale particle & sprite density smoothly for lightweight / adaptive quality tiers */
   setBudget(scale = 1.0) {
     this.budgetScale = Math.max(0.25, Math.min(1.0, scale));
@@ -435,11 +451,32 @@ export class Particles {
     }
   }
 
+  missileImpact(p, radius, tint) {
+    this.fragments.burst(p.x, p.y, p.z, alloy, 1.26, false);
+    this.ring(p.x, p.y, p.z, { color: tint, radius, from: 1.8, dur: .36, opacity: .67, shell: true });
+  }
+
   /** big multi-layer bomb detonation: flash + fireball + smoke + debris + shockwaves */
-  bombBlast(x, y, z, s = 1) {
-    // A short ignition, then a curved pressure front and rolling embers.
-    this.combustion.ignite(x,y,z,19*s,1.20,this.budgetScale);
-    this.flash(x, y, z, 2.6 * s, 0xfff3d6);
+  bombBlast(x, y, z, s = 1, player = false) {
+    // The large pressure wave does not need a bigger screen flash. Enlarge
+    // the fire cloud and lift a broken crown of individually cooling lobes.
+    const scale = player ? 1.28 : 1;
+    const shock = s;
+    this.combustion.ignite(x,y,z,(player ? 30 : 19)*s,player ? 1.46 : 1.2,this.budgetScale);
+    if (player) {
+      this.fragments.burst(x,y,z,alloy,2.6,false);
+      const count = this.budgetScale < .7 ? 3 : 6;
+      for (let i=0; i<count; i++) {
+        const a = TAU*i/count + .37, distance = s*(26 + 9*Math.sin(5*a));
+        this._after(.085 + .044*i, () => {
+          const px=x+distance*Math.cos(a), py=y+s*(4+7*Math.sin(a*3)), pz=z+distance*Math.sin(a);
+          this.combustion.ignite(px,py,pz,(11+3*Math.cos(a*7))*s,1.16+.074*i,.43);
+          this.smoke(px,py+6*s,pz,2.4*s);
+        });
+      }
+    }
+    this.flash(x, y, z, (player ? 2.1 : 2.6) * s, 0xfff3d6);
+    s *= scale;
     for (let i = 0; i < Math.round(4 + s * 4); i++) {
       const a = rand(TAU), r = rand(0, 13) * s;
       this.fireball(x + Math.cos(a) * r, y + rand(-3, 10) * s, z + Math.sin(a) * r, 1.8 * s);
@@ -448,8 +485,8 @@ export class Particles {
     this.smoke(x, y, z, 3.4 * s);
     this.smoke(x, y + 7 * s, z, 2.7 * s);
     // point-sprite core layers (fine grain)
-    this.emit(x, y, z, { count: Math.round(54 * s), speed: 86 * s, color: 0xffffff, color2: 0xffe89a, life: 0.42, size: 7.5 * s, drag: 2.8, spread: 2.5 });
-    this.emit(x, y, z, { count: Math.round(66 * s), speed: 60 * s, color: 0xffc250, color2: 0xff4d1e, life: 1.15, size: 12 * s, drag: 1.6, spread: 3.5 });
+    this.emit(x, y, z, { count: Math.round(54 * shock), speed: 86 * s, color: 0xffffff, color2: 0xffe89a, life: 0.42, size: 7.5 * s, drag: 2.8, spread: 2.5 });
+    this.emit(x, y, z, { count: Math.round(66 * shock), speed: 60 * s, color: 0xffc250, color2: 0xff4d1e, life: 1.15, size: 12 * s, drag: 1.6, spread: 3.5 });
     this.emit(x, y, z, { count: Math.round(38 * s), speed: 34 * s, color: 0xff7a2a, color2: 0x8a1e10, life: 1.5, size: 14 * s, drag: 1.3, spread: 3.5 });
     // dark smoke that rises + lingers
     this.emit(x, y, z, { count: Math.round(42 * s), speed: 28 * s, color: 0x4a2c22, color2: 0x241612, life: 2.2, size: 17 * s, drag: 1.05, gravity: 8, spread: 4.5 });
@@ -457,11 +494,11 @@ export class Particles {
     this.emit(x, y, z, { count: Math.round(42 * s), speed: 120 * s, color: 0xffe6a0, color2: 0xff8040, life: 0.78, size: 2.6 * s, drag: 1.1, gravity: -34 });
     // ---- blast waves: nova, spherical front and equatorial wave ----
     this._spawnSprite(true, this.tex.spark[3], x, y, z, {
-      color: 0xffffff, life: 0.44, s0: 14 * s, s1: 76 * s, o0: 1, spin: 2.5, ease: 0.36,
+      color: 0xffffff, life: 0.44, s0: 14 * s, s1: 76 * s, o0: player ? .66 : 1, spin: 2.5, ease: 0.36,
     });
-    this.ring(x, y, z, { color: 0xfff4e6, radius: 138 * s, dur: 0.42, from: 5, opacity: 0.46 });
-    this.ring(x, y, z, { color: 0x86eaff, radius: 86 * s, dur: .68, from: 4, shell: true, opacity: .71 });
-    this.ring(x, y, z, { color: 0xffdfba, radius: 178 * s, dur: 0.85, from: 6, horizontal: true, opacity: 0.30 });
+    this.ring(x, y, z, { color: 0xfff4e6, radius: 138 * shock, dur: 0.42, from: 5, opacity: 0.46 });
+    this.ring(x, y, z, { color: 0x86eaff, radius: 86 * shock, dur: .68, from: 4, shell: true, opacity: .71 });
+    this.ring(x, y, z, { color: 0xffdfba, radius: 178 * shock, dur: 0.85, from: 6, horizontal: true, opacity: 0.30 });
     // ---- staged rolling detonations + billowing column ----
     const roll = (dly, rad, size) => this._after(dly, () => {
       for (let i = 0; i < 3; i++) {

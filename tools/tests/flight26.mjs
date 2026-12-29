@@ -29,7 +29,7 @@ test('Weathered profiles have distinct silhouettes with a closed seam at every h
       seen.add(values.join(','));
     }
   }
-  assert.equal(seen.size,11);
+  assert.equal(seen.size,15);
   const tex=reliefMap.value;
   assert(tex.generateMipmaps && tex.userData.shared);
   assert.equal(tex.minFilter,T.LinearMipmapLinearFilter);
