@@ -124,7 +124,7 @@ for(const [i,wave] of ids.entries()){
   assert(!gun.vents.visible);
   core.active=true;
   assert(!gun.paths.lines.visible);
-  const opening=({14:2.2,16:2.25,21:2.15,26:2.12})[wave] ?? 1.9;
+  const opening=({14:2.2,16:2.25,21:2.24,26:2.25})[wave] ?? 1.9;
   assert(Math.abs(gun.vent+boss.time-emitted.at(-1).time-opening)<1e-8);
   if (opening>1.9) {
     assert(boss.fireCd>=opening && boss.spawnCd>opening && boss.ringCd>opening);

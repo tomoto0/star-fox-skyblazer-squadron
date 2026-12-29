@@ -58,26 +58,6 @@ export const flightLines = [
   [12, 'last', 'VEGA', 2.076, "She's going down swinging! Stay sharp!"],
   [12, 'finish', 'NOVA', 2.109, "Hull's breaking up. Finish this pass!"],
 
-  [13, 'phantom', 'NOVA', 2.157, "Phantoms on both flanks! Eyes wide!"],
-  [13, 'clean', 'VEGA', 2.215, "Past the blast doors. Nobody blink."],
-  [13, 'dreadwing', 'KIT', 2.592, "A Dreadwing! How many more have they got?"],
-
-  [14, 'boss', 'VEGA', 2.377, "Matriarch dead ahead. Cut those guns off!"],
-  [14, 'warn', 'NOVA', 0.991, "Break diagonally!"],
-  [14, 'open', 'KIT', 2.736, "I can see the reactor! Light it up!"],
-  [14, 'last', 'NOVA', 2.129, "Overdrive! Watch the second volley!"],
-  [14, 'finish', 'KIT', 2.152, "Stay together! We're so close!"],
-
-  [15, 'phantom', 'VEGA', 2.056, "Phantoms cutting across our bows!"],
-  [15, 'clean', 'KIT', 2.579, "That spiral just turned my stomach inside out!"],
-  [15, 'siege', 'NOVA', 2.256, "Command ship in sight. Save a bomb!"],
-
-  [16, 'boss', 'NOVA', 2.899, "Four pylons. One shot at this. Stay with me."],
-  [16, 'answer', 'KIT', 2.238, "Right here, Nova. All the way."],
-  [16, 'warn', 'VEGA', 0.927, "Find the gap!"],
-  [16, 'open', 'VEGA', 2.417, "Last pylon down! Burn through that core!"],
-  [16, 'last', 'KIT', 2.139, "The whole sky's coming apart! Bowie!"],
-
   [0, 'critical', 'VEGA', 2.127, "Bowie! You're hanging by a thread!"],
   [0, 'critical', 'NOVA', 2.408, "Shields critical! Get out of their sights!"],
   [0, 'critical', 'KIT', 2.376, "Bowie, talk to me! Stay with us!"],
@@ -103,3 +83,25 @@ export const flightLines = [
   [0, 'wounded', 'NOVA', 2.509, "My shields are failing. I can hold on!"],
   [0, 'wounded', 'KIT', 2.450, "Sparks in my cockpit! I'm still here!"],
 ];
+
+fullGame: flightLines.push(
+  [13, 'phantom', 'NOVA', 2.157, "Phantoms on both flanks! Eyes wide!"],
+  [13, 'clean', 'VEGA', 2.215, "Past the blast doors. Nobody blink."],
+  [13, 'dreadwing', 'KIT', 2.592, "A Dreadwing! How many more have they got?"],
+
+  [14, 'boss', 'VEGA', 2.377, "Matriarch dead ahead. Cut those guns off!"],
+  [14, 'warn', 'NOVA', 0.991, "Break diagonally!"],
+  [14, 'open', 'KIT', 2.736, "I can see the reactor! Light it up!"],
+  [14, 'last', 'NOVA', 2.129, "Overdrive! Watch the second volley!"],
+  [14, 'finish', 'KIT', 2.152, "Stay together! We're so close!"],
+
+  [15, 'phantom', 'VEGA', 2.056, "Phantoms cutting across our bows!"],
+  [15, 'clean', 'KIT', 2.579, "That spiral just turned my stomach inside out!"],
+  [15, 'siege', 'NOVA', 2.256, "Command ship in sight. Save a bomb!"],
+
+  [16, 'boss', 'NOVA', 2.899, "Four pylons. One shot at this. Stay with me."],
+  [16, 'answer', 'KIT', 2.238, "Right here, Nova. All the way."],
+  [16, 'warn', 'VEGA', 0.927, "Find the gap!"],
+  [16, 'open', 'VEGA', 2.417, "Last pylon down! Burn through that core!"],
+  [16, 'last', 'KIT', 2.139, "The whole sky's coming apart! Bowie!"],
+);

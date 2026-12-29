@@ -8,10 +8,12 @@ export const hazards={
   meteor: {label:'METEOR', hint:'DODGE THE CORE', radius:13, damage:18, jet:false, tint:0xff8d53},
 };
 const stages={
-  4:'geyser',5:'geyser',7:'magma',8:'magma',10:'rock',11:'rock',13:'magma',
-  15:'meteor',17:'geyser',19:'rock',20:'meteor',
-  22:'geyser',23:'rock',24:'magma',25:'meteor',26:'meteor',
+  4:'geyser',5:'geyser',7:'magma',8:'magma',10:'rock',11:'rock',
 };
+fullGame: Object.assign(stages,{
+  13:'magma',15:'meteor',17:'geyser',19:'rock',20:'meteor',
+  22:'geyser',23:'rock',24:'magma',25:'meteor',26:'meteor',
+});
 const lanes=[0,24,-18,9,-37,31,-8,14,-28,20];
 const levels=[39,57,26,51,24,42,64,32];
 
@@ -69,14 +71,29 @@ export function hazardPose(a,ahead,out) {
 export function clearRailWindow(slots,depth,lateral,scroll,speed){
   if(depth<52)return false;
   const arrival=depth/(speed*depth/Math.hypot(depth,lateral)+scroll*.35);
+  // Even at maximum boost allow a roll input after the muzzle flash.
+  if (arrival<.37) return false;
   for(const {event,ahead} of slots){
     if(event && Math.abs(ahead-scroll*arrival)<event.radius+3+scroll*.22)return false;
   }
   return true;
 }
 
-// Avoid suggesting a turn back through a plume just to reach the next
-// gate. Include the lateral travel of a meteor across the contact interval.
+// Do not light CLEAR just as the pilot is banking into a jet. Predict a
+// short coast, capped at the time remaining before the impact plane.
+export function approachDirection(slot,player) {
+  const a=slot.event;
+  const now=hazardDirection(a,player.x,player.y);
+  if (now!=='◎' || slot.ahead<=0) return now;
+  const lead=Math.min(.23,slot.ahead/Math.max(1,slot.scroll));
+  const x=player.x+(player.vx??0)*lead, y=player.y+(player.vy??0)*lead;
+  const future=hazardDirection(a,x,y);
+  if (future==='◎') return now;
+  if (a.shape.jet && player.y>a.y+7) return '↑';
+  return player.x>a.x?'→':'←';
+}
+
+// Allow for the lateral travel of a meteor across the contact interval.
 export function hazardDirection(a,x,y){
   const dx=x-a.x, dy=y-a.y;
   const width=a.radius+(a.kind==='meteor'?13:7);

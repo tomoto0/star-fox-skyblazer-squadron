@@ -5,12 +5,14 @@ export const specials = {
    6: { name:'SLUICE LOCK',    cue:'SLIP BETWEEN',   color:0xffba49, warm:1.26, rest:5.3 },
    9: { name:'MAGMA BREATH',   cue:'CROSS THE ARC',  color:0xff572f, warm:1.18, rest:5.1 },
   12: { name:'BATTERY SWEEP',  cue:'CHANGE ALTITUDE',color:0xffab58, warm:1.14, rest:4.9 },
+};
+fullGame: Object.assign(specials,{
   14: { name:'ECLIPSE BLOOM',  cue:'DODGE DIAGONALLY',color:0xeb78ff,warm:1.38, rest:5.1, vent:2.2 },
   16: { name:'RIFT COLLAPSE',  cue:'FIND THE GAP',   color:0x63eaff, warm:1.34, rest:5.18, vent:2.25 },
   18: { name:'SCISSOR CUT',    cue:'BREAK DIAGONALLY',color:0xff557f,warm:1.42, rest:5.25 },
-  26: { name:'PENUMBRA',      cue:'BREAK DIAGONALLY', color:0xea92ff,warm:1.57, rest:4.95, vent:2.12 },
-  21: { name:'SOLAR TIDE',     cue:'CLIMB OR DIVE',  color:0xffac43, warm:1.48, rest:4.95, vent:2.15 },
-};
+  26: { name:'PENUMBRA',      cue:'BREAK DIAGONALLY', color:0xea92ff,warm:1.69, rest:5.18, vent:2.25 },
+  21: { name:'SOLAR TIDE',     cue:'CLIMB OR DIVE',  color:0xffac43, warm:1.60, rest:5.16, vent:2.24 },
+});
 
 // A focused beam holds its own against armour even if no laser pickup
 // was found during the short approach. Wider spreads still deal more
@@ -52,6 +54,8 @@ export function makeVolley(wave,phase,index) {
       }
       if(late) for(const s of [-1,1]) add(.98,s*32,-sign*20,final?'swarm':'cluster',96,s);
       break;
+  }
+  fullGame: switch (wave) {
     case 14:
       // Offset the second set of petals by half a sector.
       for(let j=0;j<2;j++) for(let i=0;i<8;i++) {
@@ -100,8 +104,8 @@ export function makeVolley(wave,phase,index) {
       if(late) for(const s of [-1,1])add(.93,s*33,0,'rail',167,-s);
       if(final) for(const s of [-1,1])add(1.19,0,s*29,'bolt',148,s);
       break;
-    default: throw new RangeError('No boss volley for wave '+wave);
   }
+  if (!shots.length) throw new RangeError('No boss volley for wave '+wave);
   return shots.sort((a,b)=>a.at-b.at);
 }
 

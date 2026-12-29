@@ -90,7 +90,7 @@ export function createEndingMedia({
     const range = byteRange(req.headers.range, size);
     const headers = {
       'Content-Type': type, 'Accept-Ranges': 'bytes', 'X-Content-Type-Options': 'nosniff',
-      'Cache-Control': 'public, max-age=3600, no-transform',
+      'Cache-Control': 'private, no-store, no-transform',
     };
     if (!range) {
       res.writeHead(416, { ...headers, 'Content-Range': 'bytes */' + size, 'Cache-Control': 'no-store' }).end();

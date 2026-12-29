@@ -132,7 +132,7 @@ export class BossArsenal {
     this.vents=ventMarkers(boss.weakpoints.length);
     this.pose=new THREE.Object3D();
     this.front=new PressureWave(wave,this.spec.color);
-    this.fx.add(this.paths.lines,this.pulse,this.vents,this.front.mesh);
+    this.fx.add(this.paths.lines,this.pulse,this.vents,this.front.mesh,this.front.guide);
     this.fx.visible=false;
     boss.scene.add(this.fx);
     this.center=new THREE.Vector3();
@@ -284,7 +284,8 @@ export class BossArsenal {
     this.fx.removeFromParent();
     for (const m of this.fx.children) {
       if (m.isInstancedMesh) m.dispose();
-      m.geometry.dispose();m.material.dispose();
+      if (m!==this.front.guide) m.geometry.dispose();
+      m.material.dispose();
     }
     this.plan=null;
   }

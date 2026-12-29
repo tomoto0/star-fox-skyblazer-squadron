@@ -2,7 +2,7 @@ import { bankLimit, clearWingProbe } from '../game/contact.mjs';
 import { COMMS } from '../core/radio.mjs';
 import * as THREE from 'three';
 import { buildArwing } from './shipFactory.js';
-import { coverPoint, coverCandidate } from '../game/ordnance.mjs';
+import { coverLane, coverPoint, coverCandidate } from '../game/ordnance.mjs';
 import { squadLane } from '../world/passes.mjs';
 import { flightRoute } from '../world/terrain.js';
 import { audio } from '../core/audio.js';
@@ -270,7 +270,7 @@ class Wingmate {
       if (!coverCandidate(b,game.boss?.alive,alert)) continue;
       const t=coverPoint(origin,b,scroll,_v1);
       const priority=b.targetWingmate?t:t+.32;
-      if (priority>=best || game.terrain.traceCourse(origin,_v1)) continue;
+      if (priority>=best || !coverLane(game,origin,_v1,b,t,scroll)) continue;
       best=priority;
       this._aim.copy(_v1);
     }

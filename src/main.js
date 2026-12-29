@@ -1,7 +1,12 @@
 import { Game } from './game/game.js';
 
+import { FlightAccess } from './ui/access.js';
+
 const canvas = document.getElementById('gl');
-const game = new Game(canvas);
+
+const access = await FlightAccess.connect();
+const game = new Game(canvas, { access, checkpointRepository:access.repository });
+access.attach(game);
 
 let last = performance.now();
 let contextLost = false;
@@ -31,7 +36,7 @@ document.addEventListener('visibilitychange', () => {
 
 function loop(now) {
   rafId = requestAnimationFrame(loop);
-  if (document.hidden || contextLost) {
+  if (document.hidden || contextLost || game.state === 'access' || game.state === 'loading') {
     last = now;
     return;
   }

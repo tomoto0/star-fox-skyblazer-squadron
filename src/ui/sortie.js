@@ -1,5 +1,5 @@
 import { LocalCheckpointRepository, isCheckpoint, loadCheckpoints, saveCheckpoint } from '../game/checkpoints.js';
-import { WAVES } from '../game/waves.js';
+import { WAVE_ZONE } from '../world/palettes.js';
 import { computeBuildStats } from '../game/upgrades.js';
 import { courseName } from '../world/course.mjs';
 
@@ -95,8 +95,11 @@ export class SortieMenu {
     const wave = row.clearedWave + 1;
     const button = $('mode-continue');
     const build = computeBuildStats(row.upgradeRanks, row.ringMaxHpBonus);
-    button.style.setProperty('--course-art', `url('../assets/concept/zone_${WAVES[wave].zone.id}.jpg')`);
-    $('save-course').textContent = `${waveLabel(row)}  ·  ${courseName(wave)}${veteran(row) ? '  ·  Afterburner+' : ''}`;
+    const zone = WAVE_ZONE[wave];
+    const art = zone && ['sea','gorge','ember','dune','ice','syzygy'].includes(zone.id)
+      ? 'zone_'+zone.id : 'menu_sortie';
+    button.style.setProperty('--course-art', "url('../assets/concept/"+art+".jpg')");
+    $('save-course').textContent = `${waveLabel(row)}  ·  ${zone ? courseName(wave) : 'FULL GAME'}${veteran(row) ? '  ·  Afterburner+' : ''}`;
     $('save-stats').textContent = `${row.score.toLocaleString('en-US')} PTS  ·  SHIELD ${Math.ceil(row.hp)}/${build.maxHp}  ·  ONE LIFE`;
     button.focus({preventScroll:true});
   }

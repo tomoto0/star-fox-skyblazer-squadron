@@ -20,6 +20,8 @@ const vistas=[null,
   [0x006cb8,0xffedab,0xffc584,-.51,.95,0],
   [0x2c669f,0xffb058,0xffcc68,.36,1.21,0],
   [0x142450,0xeb8682,0xab76b5,-.23,1.47,.18],
+];
+fullGame: vistas.push(
   [0x111f51,0xfe8757,0xa45bbe,-.46,1.27,.31],
   [0x160f35,0xec5363,0xfe4878,.28,1.68,.45],
   [0x281651,0xe4a3ec,0xac62df,.44,1.34,.64],
@@ -34,7 +36,7 @@ const vistas=[null,
   [0x180c24,0xff5220,0xd93022,.46,1.55,0],
   [0x010318,0x5673af,0x133b6c,-.26,.54,0],
   [0x0b0316,0xf79574,0xff9744,.34,.23,0],
-];
+);
 
 export class Sky {
   constructor(scene) {

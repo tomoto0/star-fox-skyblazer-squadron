@@ -16,6 +16,8 @@ const routes = [null,
   ['Wind Cut', 'canyon', [[-16,42,32,23],[22,55,23,21],[0,30,22,19],[-32,22,24,20]]],
   ['Sun Locks', 'lifts', [[0,30,31,19],[-18,55,27,18],[14,28,27,18]]],
   ['Buried Vault', 'vault', [[25,53,32,24],[8,28,26,19],[-16,20,24,18]]],
+];
+fullGame: routes.push(
   ['Blast Doors', 'sliders', [[-30,48,28,22],[26,26,27,20],[-18,56,26,20]]],
   ['Obsidian Cut', 'gates', [[-35,53,26,21],[23,26,24,20]]],
   ['Rift Spiral', 'tube', [[-19,28,31,23],[-26,51,27,21],[5,65,26,20],[27,42,26,20],[6,23,29,21]]],
@@ -30,7 +32,7 @@ const routes = [null,
   ['Cinder Stair','steps',[[-20,56,34,20],[18,25,29,21],[9,55,25,20],[-29,35,27,21],[-5,61,28,21]]],
   ['Periapsis Run','orbit',[[25,30,32,21],[-10,51,28,21],[-28,29,27,21],[8,38,27,20],[32,58,30,22]]],
   ['Shadow Spindle','tube',[[22,25,33,22],[-15,44,29,21],[-10,65,27,21],[16,51,27,21]]],
-];
+);
 
 // Mid-span doglegs in local right/up axes. A sin² envelope meets the
 // authored portals with zero slope. Different intervals tighten different
@@ -40,10 +42,12 @@ const doglegs = [null,
   [[-7,5],[3,-6],[8,4]], [[6,-4],[-5,5],[4,-7]], [],
   [[-8,0],[9,-4],[-10,2]], [], [[7,5],[-6,3]],
   [[4,-6],[7,4],[-6,5]], [], [[-5,3],[6,-5]],
+];
+fullGame: doglegs.push(
   [], [], [[-4,2],[-1,4],[4,0],[3,-3]], [[-2,5],[3,-3]],
   [[6,-3],[-5,6],[5,-4]], [], [[-3,3],[-3,-1],[1,-3],[3,1]], [], [[3,5],[-4,-2]],
   [], [[8,2],[-5,-2],[-4,4],[4,-5]], [[-4,4],[4,-1],[3,1],[-3,4]], [], [[-1,-3],[-5,2],[4,2]],
-];
+);
 
 const clamp = (a, lo, hi) => Math.max(lo, Math.min(hi, a));
 const mix = (a,b,t) => a+(b-a)*t;
@@ -123,22 +127,24 @@ export function animateCourse(course, time) {
     // target and physical hit volume moves with the same transform.
     if (course.wave===6) p.dy=5*Math.sin(time*1.1+p.phase);
     if (course.wave===8) p.dy=6*Math.sin(time*1.28+p.phase);
-    if (course.wave===14) {
-      p.dx=7*Math.cos(time*1.14+p.phase);
-      p.dy=6*Math.sin(time*1.14+p.phase);
-    }
     if (course.kind==='lifts') p.dy = 9*Math.sin(1.45*time + p.phase);
-    if (course.kind==='sliders') p.dx = 11*Math.sin(1.37*time + p.phase);
-    if (course.kind==='shears') p.dx=10*Math.sin(time*1.36+p.phase*1.7);
-    if (course.kind==='orbit') {
-      const t=time*.97+p.phase;
-      p.dx=8*Math.cos(t);
-      p.dy=7*Math.sin(t);
-    }
-    if (course.kind==='locks') {
-      const t=time*1.13+p.phase;
-      p.dx=9*Math.sin(t);
-      p.dy=6*Math.sin(2*t);
+    fullGame: {
+      if (course.wave===14) {
+        p.dx=7*Math.cos(time*1.14+p.phase);
+        p.dy=6*Math.sin(time*1.14+p.phase);
+      }
+      if (course.kind==='sliders') p.dx = 11*Math.sin(1.37*time + p.phase);
+      if (course.kind==='shears') p.dx=10*Math.sin(time*1.36+p.phase*1.7);
+      if (course.kind==='orbit') {
+        const t=time*.97+p.phase;
+        p.dx=8*Math.cos(t);
+        p.dy=7*Math.sin(t);
+      }
+      if (course.kind==='locks') {
+        const t=time*1.13+p.phase;
+        p.dx=9*Math.sin(t);
+        p.dy=6*Math.sin(2*t);
+      }
     }
     if (p.group) p.group.position.set(p.dx,p.dy,0);
   }

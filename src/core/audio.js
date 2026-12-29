@@ -63,6 +63,8 @@ const TRACKS = {
     hat: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
     padGain: 0.15, arpGain: 0.13, bassGain: 0.27,
   },
+};
+fullGame: Object.assign(TRACKS,{
   victory: {
     bpm: 112, swing: 0,
     chords: [[48, 55, 60, 64], [53, 60, 65, 69], [55, 62, 67, 71], [48, 55, 60, 64]],
@@ -84,22 +86,24 @@ const TRACKS = {
     hat: [0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0],
     padGain: 0.24, arpGain: 0.10, bassGain: 0.16,
   },
-};
+});
 
 // Original Canopy and Umbra loops plus the licensed campaign tracks.
 // WebAudio keeps a single decoded loop. Credits are in CREDITS_ASSETPACK.txt.
 const MUSIC_FILES = {
-  canopy: './assets/audio/music/canopy.mp3',
-  umbra: './assets/audio/music/umbra.mp3',
   title: './assets/audio/music/title.mp3',
   sea: './assets/audio/music/sea.mp3',
   gorge: './assets/audio/music/gorge.mp3',
   ember: './assets/audio/music/ember.mp3',
   dune: './assets/audio/music/dune.mp3',
   boss: './assets/audio/music/boss.mp3',
+};
+fullGame: Object.assign(MUSIC_FILES,{
+  canopy: './assets/audio/music/canopy.mp3',
+  umbra: './assets/audio/music/umbra.mp3',
   victory: './assets/audio/music/victory.mp3',
   ending: './assets/audio/music/ending_majestic.mp3',
-};
+});
 
 // ElevenLabs flight recordings and Kenney Sci-fi Sounds 1.0 (CC0) — layered quietly with the existing responsive synthesis.
 const SFX_FILES = {

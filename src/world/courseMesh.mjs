@@ -430,7 +430,7 @@ export function buildCourse(course,rock,stoneMaterial,armorTexture=null) {
       geology(course,p,body,lights,flow,rock);
       outcrops(course,p,body,lights,rock);
     }
-    if (course.wave>=17 && course.wave<=21) polarGallery(course,p,body,lights,contour);
+    fullGame: if (course.wave>=17 && course.wave<=21) polarGallery(course,p,body,lights,contour);
     else if (course.wave>=14 && course.wave<=16) finalGallery(course,p,body,lights,contour);
     if (course.wave>=25) orbitalFrame(p,body,lights,course.wave===26);
     else if (!p.open) plinth(p,body,lights,rock);

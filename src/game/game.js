@@ -1,6 +1,6 @@
 import { CRUISE as BASE_SCROLL, advanceDrive, resetDrive } from './drive.mjs';
 import { ramDistance, resolveObstacle } from './contact.mjs';
-import { incomingShot, intercepts, clipWorldShot, detonateCharge } from './ordnance.mjs';
+import { incomingShot, closestSquared, intercepts, clipWorldShot, detonateCharge } from './ordnance.mjs';
 import { briefings, radio, lessons, lessonHint, lessonCue } from '../core/radio.mjs';
 import { FlightRadio } from '../core/flightRadio.mjs';
 import { courseName } from '../world/course.mjs';
@@ -35,11 +35,11 @@ import { Wingmates } from '../entities/wingmates.js';
 import { RivalDuel } from '../entities/rival.js';
 import { BOSS_BY_WAVE } from '../entities/bosses.js';
 import { HazardField } from '../world/hazards.mjs';
-import { WAVES, FINAL_WAVE } from './waves.js';
+import { WAVES, FINAL_WAVE, FREE_THROUGH } from './waves.js';
 import { createEmptyRanks, computeBuildStats, rollUpgradeChoices, formatUpgradeBadges } from './upgrades.js';
 import { Hud } from '../ui/hud.js';
 import { LeaderboardStore, formatRankScore, sanitizePilotName } from '../core/leaderboard.js';
-import { LocalCheckpointRepository, restoreCheckpoint } from './checkpoints.js';
+import { LocalCheckpointRepository, restoreCheckpoint, captureFlight } from './checkpoints.js';
 import { SortieMenu } from '../ui/sortie.js';
 
 const CLEAR_DATA_KEY = 'skyblazer-squadron-clear-data-v1';
@@ -47,7 +47,8 @@ const SETTINGS_KEY = 'skyblazer-settings-v1';
 const $ = (id) => document.getElementById(id);
 
 export class Game {
-  constructor(canvas, { checkpointRepository = new LocalCheckpointRepository() } = {}) {
+  constructor(canvas, { checkpointRepository = new LocalCheckpointRepository(), access = null } = {}) {
+    this.access = access;
     /* ---------- renderer ---------- */
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     // Post-processing scales with pixel count. 1.5 remains crisp on Retina
@@ -127,7 +128,7 @@ export class Game {
     this.flightRadio=new FlightRadio(this,cue=>audio.prepareSpeech(cue));
     this.hud.onTransmissionEnd=cue=>this.flightRadio.heard(cue);
     this.settings = this._loadSettings();
-    this.movie = new EndingMovie(this.settings, () => this._toggleMute());
+    fullGame: this.movie = new EndingMovie(this.settings, () => this._toggleMute());
     this._applySettings();
     this._deflectPopCd = 0;
     this._wasBoosting = false;
@@ -161,6 +162,7 @@ export class Game {
     this._fogTarget = { color: new THREE.Color(0x8f4a5e), near: 260, far: 1150 };
     this.runMode = 'standard';
     this.progress = this._loadProgress();
+    if (access?.account.pilot?.checkpoint?.mode === 'afterburner') this.progress.afterburnerUnlocked = true;
     this.sortie = new SortieMenu(checkpointRepository);
     this.sortie.refresh(this.progress.afterburnerUnlocked);
     this.leaderboard = new LeaderboardStore();
@@ -299,7 +301,9 @@ export class Game {
   _refreshUnlockUI() {
     const unlocked = !!this.progress?.afterburnerUnlocked;
     $('title-unlock')?.classList.toggle('hidden', !unlocked);
-    if ($('title-foot')) $('title-foot').textContent = unlocked
+    if ($('title-foot')) $('title-foot').textContent = this.access && !this.access.full
+      ? 'WAVES 1–12 FREE  ·  WAVES 13–26 IN THE FULL GAME'
+      : unlocked
       ? 'WAVE 1 – 26  ·  10 COMBAT ZONES  ·  9 BOSSES  ·  AFTERBURNER+'
       : 'WAVE 1 – 26  ·  10 COMBAT ZONES  ·  9 BOSSES';
   }
@@ -313,12 +317,24 @@ export class Game {
     this.sortie.open(this.progress.afterburnerUnlocked);
     audio.ui();
   }
-  _chooseMode(mode) {
+  async _chooseMode(mode) {
     if (this.state !== 'mode') return;
     const save = mode === 'continue' ? this.sortie.selected : null;
     if (!save && mode !== 'standard' &&
         !(mode === 'afterburner' && this.progress.afterburnerUnlocked)) return;
     // Another tab may have ended this flight while the selection was open.
+    if (save && this.sortie.repository.verify) {
+      if (this._verifyingSave) return;
+      this._verifyingSave = true;
+      const current = await this.sortie.repository.verify(save).catch(()=>false);
+      this._verifyingSave = false;
+      if (this.state !== 'mode' || this.sortie.selected !== save) return;
+      if (!current) {
+        this._cancelMode();
+        this.sortie.refresh(this.progress.afterburnerUnlocked);
+        return;
+      }
+    }
     if (save && !this.sortie.canResume(save)) {
       this._cancelMode();
       this.sortie.refresh(this.progress.afterburnerUnlocked);
@@ -473,11 +489,11 @@ export class Game {
   _returnToTitle() {
     this.terrain.endCourse();
     this.hud.setCourse(null);
-    this.movie.reset();
+    this.movie?.reset();
     audio.setMovie(false);
     $('gameover-screen').classList.add('hidden');
-    $('victory-screen').classList.add('hidden');
-    $('ending-screen').classList.add('hidden');
+    $('victory-screen')?.classList.add('hidden');
+    $('ending-screen')?.classList.add('hidden');
     $('pause-screen')?.classList.add('hidden');
     $('pause-screen')?.setAttribute('aria-hidden', 'true');
     $('leaderboard-screen').classList.add('hidden');
@@ -589,7 +605,11 @@ export class Game {
   }
 
   startGame(mode = 'standard', checkpoint = null) {
-    this.movie.reset();
+    if (checkpoint?.clearedWave >= FREE_THROUGH && this.access && !this.access.full) {
+      this.sortie.close();
+      return this.access.gate(checkpoint);
+    }
+    this.movie?.reset();
     audio.setMovie(false);
     audio.unlock();
     this.runMode = mode === 'afterburner' && this.progress.afterburnerUnlocked ? 'afterburner' : 'standard';
@@ -600,8 +620,8 @@ export class Game {
     this.sortie.close();
     $('archive-screen').classList.add('hidden');
     $('gameover-screen').classList.add('hidden');
-    $('victory-screen').classList.add('hidden');
-    $('ending-screen').classList.add('hidden');
+    $('victory-screen')?.classList.add('hidden');
+    $('ending-screen')?.classList.add('hidden');
     $('leaderboard-screen').classList.add('hidden');
     $('rank-entry-screen').classList.add('hidden');
     $('upgrade-screen')?.classList.add('hidden');
@@ -620,6 +640,10 @@ export class Game {
     this.wingmates.reset();
     if (checkpoint) restoreCheckpoint(this, checkpoint);
     this.wingmates.setVisible(true);
+    if (checkpoint?.pendingArmory) {
+      this.wave = FREE_THROUGH;
+      return this._openUpgradeSelect(this.wave+1,{source:'boss'});
+    }
     this.loadWave(this.wave);
     if (this.runMode === 'afterburner' && !checkpoint) {
       this.hud.alert('AFTERBURNER+ // VETERAN LOADOUT ONLINE', 2.6);
@@ -636,6 +660,22 @@ export class Game {
   }
 
   loadWave(n) {
+    if (!Number.isInteger(n) || n<1 || n>FINAL_WAVE) return;
+    if (n>FREE_THROUGH && this.access) {
+      if (!this.access.full) return this.access.gate(this.gateSave);
+      fullGame: {
+        this.state = 'loading';
+        this.input.setTouchEnabled(false);
+        return this.access.wave(n).then(spec => {
+          if (spec && this.state==='loading') this._beginWave(n,{...spec,zone:WAVE_ZONE[n]});
+        });
+      }
+      return;
+    }
+    this._beginWave(n,WAVES[n]);
+  }
+
+  _beginWave(n,spec) {
     this._cancelEncounter();
     this.wave = n;
     this.player.queuedRoll = 0;
@@ -643,7 +683,7 @@ export class Game {
     this.overdriveT = 0;
     this.hud.setLaserLevel(1, this.build.maxLaserLevel);
     this.enemies.setDifficultyWave(n);
-    const spec = WAVES[n];
+    this.gateSave = null;
     this.waveSpec = spec;
     this.waveTimer = 0;
     this.events = [...spec.events].sort((a, b) => a.t - b.t);
@@ -674,7 +714,7 @@ export class Game {
       const call=briefings[n];
       this.hud.say(call.who,call.text,call.duration+.20);
     }
-    if (n===FINAL_WAVE) for (const line of ['All clear!', 'Rift closed.', 'We did it!']) {
+    fullGame: if (n===FINAL_WAVE) for (const line of ['All clear!', 'Rift closed.', 'We did it!']) {
       audio.prepareSpeech(radio.get(line));
     }
     audio.playTrack(spec.zone.music);
@@ -786,7 +826,7 @@ export class Game {
     this.input.settings.sensitivity = s.sensitivity;
     audio.setMuted(s.muted);
     audio.setVolume(s.volume);
-    this.movie.syncAudio();
+    this.movie?.syncAudio();
     this.hud.setQuickTools({ autoFire: s.autoFire, muted: s.muted || !s.volume });
 
     const setToggle = (id, on) => {
@@ -902,8 +942,10 @@ export class Game {
     audio.ui();
     const duel = this.rival.active || this._pendingClear?.kind === 'rival';
     const tier = this.rival.tier;
-    this.loadWave(this.wave);
-    if (duel) this.startRivalDuel(this._rivalReturnWave, tier);
+    const loaded = this.loadWave(this.wave);
+    if (duel) Promise.resolve(loaded).then(() => {
+      if (this.state==='playing') this.startRivalDuel(this._rivalReturnWave, tier);
+    });
   }
   _quitToTitle() {
     this._cancelEncounter();
@@ -941,10 +983,11 @@ export class Game {
     });
     window.addEventListener('pageshow', () => { if (audio.enabled) audio.resume(); });
     addEventListener('keydown', (e) => {
+      if (this.state === 'access' || this.state === 'loading') return;
       if (this.state === 'movie') {
         if (e.repeat) { e.preventDefault(); return; }
         if (e.code === 'KeyM') this._toggleMute();
-        if (e.code === 'Escape') this.movie.requestSkip();
+        if (e.code === 'Escape') this.movie?.requestSkip();
         return;
       }
       if (this.state === 'branch') {
@@ -1639,7 +1682,7 @@ export class Game {
       if (!consumed) {
         for (const eb of this.proj.ebullets) {
           if (!eb.active || eb.deflected || (!eb.homing && !eb.shootable)) continue;
-          if (intercepts(b.previous,bp,eb.previous,eb.mesh.position,4.6)) {
+          if (intercepts(b.previous,bp,eb.previous,eb.mesh.position,4.6,b.until,eb.until)) {
             eb.active = false; eb.mesh.visible = false; eb.targetWingmate = null; eb.splitT = 0;
             this._recordHit();
             this.addScore(15);
@@ -1665,7 +1708,7 @@ export class Game {
       if (b.cover) {
         for (const eb of this.proj.ebullets) {
           if (!eb.active || eb.deflected || !eb.shootable ||
-              !intercepts(b.previous,bp,eb.previous,eb.mesh.position,4)) continue;
+              !intercepts(b.previous,bp,eb.previous,eb.mesh.position,4,b.until,eb.until)) continue;
           eb.active=eb.mesh.visible=false;
           eb.targetWingmate=null;
           eb.splitT=0;
@@ -1723,7 +1766,7 @@ export class Game {
         const refMul = this.build?.reflectDmgMul ?? 1;
         for (const e of this.enemies.list) {
           if (e.dying) continue;
-          if (bp.distanceTo(e.mesh.position) < e.radius + 3.4) {
+          if (intercepts(b.previous,bp,e.previous,e.mesh.position,e.radius+3.4,b.until)) {
             this.particles.laserImpact(bp.x, bp.y, bp.z, 3, true);
             this.hud.hitConfirm(true);
             audio.enemyHit(3);
@@ -1736,7 +1779,7 @@ export class Game {
           }
         }
         if (!hitCounter && this.boss?.alive) {
-          const hit = this.boss.hitTest(bp, 2.8);
+          const hit = this.boss.hitLaser(b.previous,bp,2.8);
           if (hit) {
             this.hud.hitConfirm(true);
             audio.bossHit(true);
@@ -1757,12 +1800,7 @@ export class Game {
         continue;
       }
 
-      // Closest approach in player-relative space, including curved round offsets.
-      const a = b.previous, end = b.mesh.position;
-      const x = a.x - this._startX, y = a.y - this._startY, z = a.z - PLAYER_Z;
-      const dx = end.x - P.x - x, dy = end.y - P.y - y, dz = end.z - a.z;
-      const t = clamp(-(x*dx + y*dy + z*dz) / (dx*dx + dy*dy + dz*dz || 1), 0, 1);
-      const d = Math.hypot(x + dx*t, y + dy*t, z + dz*t);
+      const d = Math.sqrt(closestSquared(b.previous,b.mesh.position,start,playerPos,b.until));
       if (P.rolling && d < 9.5 * (this.build?.reflectRadMul ?? 1)) {
         b.deflected = true; b.wall=0;
         this.flightRadio.signal('reflect');
@@ -1814,12 +1852,10 @@ export class Game {
     for (const b of this.proj.ebullets) {
       if (!b.active || !b.targetWingmate) continue;
       const w = b.targetWingmate;
-      if (w.hidden > 0 || !w.mesh.visible || w.hp <= 0) { b.targetWingmate = null; continue; }
+      if (w.hidden > 0 || !w.mesh.visible || w.hp <= 0) { b.homing=false; b.targetWingmate = null; continue; }
       // Sweep in the wingmate's moving frame, including both ends of a
       // boost turn. A fast round can cross the entire ship in one tick.
-      const start=_v1.copy(b.previous).sub(w.previous);
-      const end=_v2.copy(b.mesh.position).sub(w.mesh.position);
-      if (sweptContact(start,end,_v3.set(0,0,0),(b.radius ?? .9)+3.4,_v3)) {
+      if (intercepts(b.previous,b.mesh.position,w.previous,w.mesh.position,(b.radius ?? .9)+3.4,b.until)) {
         b.active = false; b.mesh.visible = false; b.targetWingmate = null;
         const damage = b.radius > 1.5 ? 12 : 7;
         if (w.takeDamage(damage, this, b.btype)) {
@@ -2029,7 +2065,7 @@ export class Game {
     b.destroy();
     this.proj.clearEnemyBullets();
     if (this.wave === FINAL_WAVE) {
-      this._beginFinale(pos);
+      fullGame: this._beginFinale(pos);
     } else {
       this.hud.say('BOWIE', 'Target down! Moving on.', 3);
       this._pendingClear = { kind: "boss", remaining: 1.6 };
@@ -2048,6 +2084,11 @@ export class Game {
     const bonus = ws.kills * 20 + acc * 5 + ws.rings * 30 + bossBonus;
     this.addScore(bonus);
     this.sortie.onClear(this);
+    const gate = this.wave === FREE_THROUGH && this.access && !this.access.full;
+    if (gate) {
+      this.gateSave = captureFlight(this);
+      this.access.preserve(this.gateSave);
+    }
     $('res-title').textContent = `WAVE ${this.wave} CLEAR`;
     $('res-kills').textContent = String(ws.kills);
     $('res-acc').textContent = acc + '%';
@@ -2065,6 +2106,7 @@ export class Game {
       this._waveClearTimer = null;
       this._waveClearFinish = null;
       $('wave-results').classList.add('hidden');
+      if (gate) return this.access.gate(this.gateSave);
       if (branchHere) this._showBranch();
       else if (upgradeHere) this._openUpgradeSelect(this.wave + 1, { includeTrophy: false, source: 'boss' });
       else this.loadWave(this.wave + 1);
@@ -2214,69 +2256,73 @@ export class Game {
 
   /** Final-boss aftermath: allow the player to witness the collapse before the debrief. */
   _beginFinale(pos) {
-    this.state = 'finale';
-    this.sortie.discard();
-    this.movie.preload();
-    const runStats = this.stats;
-    const current = () => this.stats === runStats && this.state === 'finale';
-    this.timeScale = 0.42;
-    this.wingmates.setVisible(true);
-    this.hud.flash(1, 260);
-    this.hud.clearDialogue();
-    this.hud.say('BOWIE', 'Break clear!', .76);
-    // Keep the three voices and their pauses inside the 4.7 s flyout.
-    this.hud.say('VEGA', 'All clear!', .96);
-    this.hud.say('NOVA', 'Rift closed.', .96);
-    this.hud.say('KIT', 'We did it!', .85);
-    let n = 0;
-    const finaleBurst = setInterval(() => {
-      if (!current()) { clearInterval(finaleBurst); return; }
-      this.explodeAt(_v1.set(pos.x + rand(-38, 38), pos.y + rand(-22, 28), pos.z + rand(-24, 24)), true, { count: 10, scale: 1.7, color: n % 2 ? 0x62d8ff : 0xffcf70, speed: 1.55 });
-      this.hud.flash(0.75, 115);
-      if (++n >= 12) clearInterval(finaleBurst);
-    }, 190);
-    setTimeout(() => { if (current()) this.hud.banner('ZENITH ARK DOWN', 'FORM UP FOR HOME'); }, 3460);
-    setTimeout(() => { if (current()) this._victory(); }, 4700);
+    fullGame: {
+      this.state = 'finale';
+      this.sortie.discard();
+      this.movie.preload();
+      const runStats = this.stats;
+      const current = () => this.stats === runStats && this.state === 'finale';
+      this.timeScale = 0.42;
+      this.wingmates.setVisible(true);
+      this.hud.flash(1, 260);
+      this.hud.clearDialogue();
+      this.hud.say('BOWIE', 'Break clear!', .76);
+      // Keep the three voices and their pauses inside the 4.7 s flyout.
+      this.hud.say('VEGA', 'All clear!', .96);
+      this.hud.say('NOVA', 'Rift closed.', .96);
+      this.hud.say('KIT', 'We did it!', .85);
+      let n = 0;
+      const finaleBurst = setInterval(() => {
+        if (!current()) { clearInterval(finaleBurst); return; }
+        this.explodeAt(_v1.set(pos.x + rand(-38, 38), pos.y + rand(-22, 28), pos.z + rand(-24, 24)), true, { count: 10, scale: 1.7, color: n % 2 ? 0x62d8ff : 0xffcf70, speed: 1.55 });
+        this.hud.flash(0.75, 115);
+        if (++n >= 12) clearInterval(finaleBurst);
+      }, 190);
+      setTimeout(() => { if (current()) this.hud.banner('ZENITH ARK DOWN', 'FORM UP FOR HOME'); }, 3460);
+      setTimeout(() => { if (current()) this._victory(); }, 4700);
+    }
   }
 
   _victory() {
-    if (this.state !== 'finale') return;
-    this.state = 'movie';
-    this.input.setTouchEnabled(false);
-    this.timeScale = 1;
-    this.wingmates.setVisible(true);
-    audio.setMovie(true);
-    this.hud.clearDialogue();
-    this.hud.hide();
-    const acc = this.stats.shots ? Math.round((this.stats.hits / this.stats.shots) * 100) : 0;
-    const wasUnlocked = this.progress.afterburnerUnlocked;
-    this.progress.afterburnerUnlocked = true;
-    this.progress.clears += 1;
-    this.progress.bestScore = Math.max(this.progress.bestScore, this.score);
-    this.progress.bestAccuracy = Math.max(this.progress.bestAccuracy, acc);
-    this._saveProgress();
-    this._refreshUnlockUI();
-    $('ending-unlock').textContent = wasUnlocked
-      ? `AFTERBURNER+ // CLEAR DATA UPDATED — ${this.progress.clears} SORTIES`
-      : 'AFTERBURNER+ // VETERAN ROUTE UNLOCKED · SIGNAL ARCHIVE RECOVERED';
-    $('vic-score').textContent = String(this.score);
-    $('vic-kills').textContent = String(this.stats.kills);
-    $('vic-acc').textContent = acc + '%';
-    $('end-score').textContent = String(this.score).padStart(6, '0');
-    $('end-kills').textContent = String(this.stats.kills).padStart(3, '0');
-    $('end-acc').textContent = acc + '%';
-    $('victory-screen').classList.add('hidden');
-    // Save the clear before playback. Only the debrief and ranking wait on video.
-    const completedRun = this.stats;
-    this.movie.play(() => {
-      if (this.stats !== completedRun || this.state !== 'movie') return;
-      this.state = 'victory';
-      audio.setMovie(false);
-      audio.playTrack('ending');
-      audio.comms('missionCompleted', 0.32);
-      $('ending-screen').classList.remove('hidden');
-      setTimeout(() => { if (this.stats === completedRun && this.state === 'victory') this._offerRankEntry('complete'); }, 4450);
-    });
+    fullGame: {
+      if (this.state !== 'finale') return;
+      this.state = 'movie';
+      this.input.setTouchEnabled(false);
+      this.timeScale = 1;
+      this.wingmates.setVisible(true);
+      audio.setMovie(true);
+      this.hud.clearDialogue();
+      this.hud.hide();
+      const acc = this.stats.shots ? Math.round((this.stats.hits / this.stats.shots) * 100) : 0;
+      const wasUnlocked = this.progress.afterburnerUnlocked;
+      this.progress.afterburnerUnlocked = true;
+      this.progress.clears += 1;
+      this.progress.bestScore = Math.max(this.progress.bestScore, this.score);
+      this.progress.bestAccuracy = Math.max(this.progress.bestAccuracy, acc);
+      this._saveProgress();
+      this._refreshUnlockUI();
+      $('ending-unlock').textContent = wasUnlocked
+        ? `AFTERBURNER+ // CLEAR DATA UPDATED — ${this.progress.clears} SORTIES`
+        : 'AFTERBURNER+ // VETERAN ROUTE UNLOCKED · SIGNAL ARCHIVE RECOVERED';
+      $('vic-score').textContent = String(this.score);
+      $('vic-kills').textContent = String(this.stats.kills);
+      $('vic-acc').textContent = acc + '%';
+      $('end-score').textContent = String(this.score).padStart(6, '0');
+      $('end-kills').textContent = String(this.stats.kills).padStart(3, '0');
+      $('end-acc').textContent = acc + '%';
+      $('victory-screen')?.classList.add('hidden');
+      // Save the clear before playback. Only the debrief and ranking wait on video.
+      const completedRun = this.stats;
+      this.movie.play(() => {
+        if (this.stats !== completedRun || this.state !== 'movie') return;
+        this.state = 'victory';
+        audio.setMovie(false);
+        audio.playTrack('ending');
+        audio.comms('missionCompleted', 0.32);
+        $('ending-screen').classList.remove('hidden');
+        setTimeout(() => { if (this.stats === completedRun && this.state === 'victory') this._offerRankEntry('complete'); }, 4450);
+      });
+    }
   }
 
   /* ================= helpers ================= */
@@ -2312,9 +2358,10 @@ export class Game {
 
   /* ================= main update ================= */
   update(rawDt) {
+    if (this.state==='access' || this.state==='loading') return;
     if (this.state === 'movie') {
       this.input.pollGamepad();
-      if (this.input.justPressed('GamepadPause')) this.movie.requestSkip();
+      if (this.input.justPressed('GamepadPause')) this.movie?.requestSkip();
       this.input.endFrame();
       return;
     }

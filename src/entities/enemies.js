@@ -2,7 +2,7 @@ import { pursuitDepth } from '../game/drive.mjs';
 import { DRIFT, burstRoom } from '../game/ordnance.mjs';
 import { clearFork, releaseInterceptor, attackOffset } from '../world/intercepts.mjs';
 import { firingVector } from './volley.mjs';
-import { carrierAltitude, crossfireRate, enemyReloadRate, leadTime } from '../game/balance.mjs';
+import { carrierAltitude, formationDue, crossfireRate, enemyReloadRate, leadTime } from '../game/balance.mjs';
 import { clearRailWindow } from '../world/hazardPath.mjs';
 import { BULLET } from './projectiles.js';
 import { kestrel, scarab, nautilus } from '../refit/frontierFleet.mjs';
@@ -27,11 +27,6 @@ HP_BAR_GEO.userData.shared = true;
  * destruction `tier` ('small' | 'medium' | 'heavy') driving explosion scale,
  * dying spin-outs, debris burst, and hitstop punch! */
 const STATS = {
-  kestrel:     { hp: 10, r:8.4, score:255, tier:'medium', linger:2.15 },
-  scarab:      { hp: 17, r:8.8, score:325, tier:'medium', linger:2.6 },
-  nautilus:    { hp: 14, r:8.9, score:350, tier:'medium', linger:2.45 },
-  skate:       { hp: 10, r: 8.2, score: 220, tier: 'medium', linger: 2.1 },
-  weaver:      { hp: 18, r: 9.1, score: 300, tier: 'medium', linger: 3.0 },
   drone:       { hp: 3,  r: 7.2,  score: 15,   tier: 'small',  linger: 2.0 },
   lancer:      { hp: 5,  r: 8.2,  score: 35,   tier: 'medium', linger: 2.3 },
   pod:         { hp: 11, r: 8.2,  score: 60,   tier: 'medium', linger: 2.6 },
@@ -73,10 +68,15 @@ const STATS = {
   wyrm:        { hp: 15, r: 9.8,  score: 220,  tier: 'medium', linger: 2.6 },
   scorpion:    { hp: 16, r: 9.8,  score: 230,  tier: 'medium', linger: 2.5 },
 };
+fullGame: Object.assign(STATS,{
+  kestrel:     { hp: 10, r:8.4, score:255, tier:'medium', linger:2.15 },
+  scarab:      { hp: 17, r:8.8, score:325, tier:'medium', linger:2.6 },
+  nautilus:    { hp: 14, r:8.9, score:350, tier:'medium', linger:2.45 },
+  skate:       { hp: 10, r: 8.2, score: 220, tier: 'medium', linger: 2.1 },
+  weaver:      { hp: 18, r: 9.1, score: 300, tier: 'medium', linger: 3.0 },
+});
 
 const BUILDERS = {
-  kestrel, scarab, nautilus,
-  skate: buildSkate, weaver: buildWeaver,
   drone: buildDrone, lancer: buildLancer, pod: buildPod, turret: () => emplacement(false,toonGradient()), mine: buildMine, ray: buildRay,
   gunship: buildGunship, seeker: buildSeeker, sniper: buildSniper,
   strafer: buildStrafer, bomber: buildBomber, flak: () => emplacement(true,toonGradient()), aabattery: buildAABattery, hovertank: buildHovertank, launcher: buildLauncher,
@@ -89,6 +89,10 @@ const BUILDERS = {
   breacher: buildBreacher, valkyrie: buildValkyrie, vanguard: buildVanguard,
   kraken: buildKraken, silo: buildSilo, wyrm: buildWyrm, scorpion: buildScorpion,
 };
+fullGame: Object.assign(BUILDERS,{
+  kestrel, scarab, nautilus,
+  skate: buildSkate, weaver: buildWeaver,
+});
 
 const HEAVY_TYPES = new Set(['skyraider', 'carrier', 'gunship', 'bomber', 'dreadwing', 'frigate', 'gunboat', 'mech', 'quadtank', 'trilobite', 'siegecarrier', 'aabattery']);
 const ELITE_TYPES = new Set(['kestrel', 'scarab', 'nautilus', 'skate', 'weaver', 'seeker', 'sniper', 'strafer', 'fighter', 'skytalon', 'harrier', 'phantom', 'saucer', 'scout', 'relaydrone', 'breacher', 'valkyrie', 'vanguard', 'kraken', 'wyrm', 'scorpion']);
@@ -631,9 +635,8 @@ export class Enemies {
 
     // Avoid releasing an overdue ambush, an elite wave and the next
     // scheduled formation simultaneously at the mouth of a narrow pass.
-    const next=game.events?.[game.eventIdx];
     const busy=game.hazards?.imminent || !!corridor || this.queue.length>1 || this.list.length>=7 ||
-      (next && (next.kind==='form'||next.kind==='taskforce') && next.t-game.waveTimer<1.35);
+      formationDue(game.events,game.eventIdx,game.waveTimer);
     if (corridor) {
       this.eliteTimer=Math.max(this.eliteTimer??0,1.2);
       this.ambushTimer=Math.max(this.ambushTimer??0,2.15);
@@ -647,8 +650,10 @@ export class Enemies {
       const overWater = game.zone?.id === 'sea';
       const roll = Math.random();
       if (game.zone?.frontier) {
+        fullGame: {
         this.eliteTimer=rand(4.4,6.2);
         this.spawn(pick(w>=24?['nautilus','scarab','phantom']:['kestrel','scarab','harrier']),{x:rand(-80,80),y:rand(20,70)});
+        }
       } else if (overWater && roll < 0.40) {
         const pool = ['shorecannon'];
         if (w >= 4) pool.push('gunboat');
@@ -872,7 +877,7 @@ export class Enemies {
       switch (e.type) {
         case 'kestrel':
         case 'scarab':
-        case 'nautilus': {
+        case 'nautilus': fullGame: {
           const bird=e.type==='kestrel', beetle=e.type==='scarab';
           const prevX=p.x, prevY=p.y;
           // Bank into an oblique stoop, brace on the horizontal axis or
@@ -896,7 +901,7 @@ export class Enemies {
           break;
         }
         case 'skate':
-        case 'weaver': {
+        case 'weaver': fullGame: {
           const skate=e.type==='skate', t=e.age*(skate?1.85:1.33)+e.phase;
           const prev=p.x;
           // Skates dive through their turn. Weavers brake while winding up
@@ -2479,6 +2484,7 @@ export class Enemies {
   }
 
   _frontierBurst(e,player,proj,game) {
+    fullGame: {
     const bird=e.type==='kestrel', beetle=e.type==='scarab';
     const first=e.attackIdx++%2 ? -1 : 1;
     const bearing=new THREE.Vector3();
@@ -2542,6 +2548,7 @@ export class Enemies {
     };
     shoot(first,false);
     this._scheduleShot(bird?.22:beetle?.42:.48,()=>shoot(-first,true));
+    }
   }
 
   _flyIntercept(e,dt,scroll,player,proj,game) {
@@ -2593,7 +2600,7 @@ export class Enemies {
     this.ambushTimer = Math.max(2.7, rand(7.6, 10.2) - (Math.min(16,w) - 1) * 0.34);
 
     const zid = game.zone?.id ?? 'sea';
-    if (game.zone?.frontier) {
+    fullGame: if (game.zone?.frontier) {
       // No subterranean ambushes in orbit. Leave space to read a fault
       // line or falling rock before another enemy commits to a dive.
       this.ambushTimer=rand(5.3,7.7);
@@ -2992,14 +2999,16 @@ export class Enemies {
     if(p.z>PLAYER_Z-52)return;
     game?.particles?.weaponTelegraph?.(p.x, p.y, p.z + 2, 0x62ecff, 1.55);
     game?.particles?.ring?.(p.x, p.y, p.z + 2, { color: 0x62ecff, from: 1.5, radius: 13, dur: 0.34, opacity: 0.65 });
-    const lockX = player.x, lockY = player.y;
+    const offset = p.sub(e.mesh.position);
+    const aim = new THREE.Vector3(player.x,player.y,PLAYER_Z);
     this._scheduleShot(0.34, () => {
       if (!e.alive || e.dying) return;
-      const src = origin ? origin.clone() : e.mesh.position.clone();
-      const aim=new THREE.Vector3(lockX+(player.x-lockX)*.35,lockY+(player.y-lockY)*.35,PLAYER_Z);
+      // The ship continues moving while charging. Keep its muzzle with
+      // the hull and respect the original lock when the pilot dodges.
+      const src = e.mesh.position.clone().add(offset);
       if(!this._railWindow(game,src,aim) || this.terrain?.traceCourse(src,aim,1))return;
       game?.particles?.flash?.(src.x, src.y, src.z + 2, 1.0, 0xb8f8ff);
-      proj.fireEnemy(src,aim.sub(src),'rail');
+      proj.fireEnemy(src,firingVector(this._direction,src,aim,BULLET.rail.speed,this._drift),'rail');
     });
   }
 

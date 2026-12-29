@@ -302,6 +302,7 @@ export class HazardField {
       const a=slot.event;
       if(!a)continue;
       const d=slot.ahead;
+      slot.scroll=scroll;
       slot.draw(d,game.waveTimer);
       if(d<153 && d> -22){
         this.imminent=true;

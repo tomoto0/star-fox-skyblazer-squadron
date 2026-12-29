@@ -88,11 +88,36 @@ export function incomingShot(b, player, z, scroll, out) {
 
 // Compare the paths over one tick in the moving target's frame. Checking
 // only the endpoints misses two fast projectiles travelling in opposite directions.
-export function intercepts(a,b,c,d,r) {
+// The end of a wall-clipped segment may be only partway through a tick.
+// Compare both objects over the same time interval, up to the first impact.
+export function closestSquared(a,b,c,d,endA=1,endB=1) {
   const x=a.x-c.x, y=a.y-c.y, z=a.z-c.z;
-  const dx=b.x-d.x-x, dy=b.y-d.y-y, dz=b.z-d.z-z;
-  const t=Math.max(0,Math.min(1,-(x*dx+y*dy+z*dz)/(dx*dx+dy*dy+dz*dz||1)));
-  return (x+dx*t)**2+(y+dy*t)**2+(z+dz*t)**2<=r*r;
+  const until=Math.min(endA,endB);
+  if (until<=0) return x*x+y*y+z*z;
+  const dx=(b.x-a.x)/endA-(d.x-c.x)/endB;
+  const dy=(b.y-a.y)/endA-(d.y-c.y)/endB;
+  const dz=(b.z-a.z)/endA-(d.z-c.z)/endB;
+  const t=Math.max(0,Math.min(until,-(x*dx+y*dy+z*dz)/(dx*dx+dy*dy+dz*dz||1)));
+  return (x+dx*t)**2+(y+dy*t)**2+(z+dz*t)**2;
+}
+
+export function intercepts(a,b,c,d,r,endA,endB) {
+  return closestSquared(a,b,c,d,endA,endB)<=r*r;
+}
+
+// A support shot must beat its target to the protected craft and clear
+// the same solid faces that stop ordinary lasers.
+export function coverLane(game,origin,aim,round,flight,scroll) {
+  const target=round.targetWingmate;
+  if (target && (target.hidden>0 || target.hp<=0 || !target.mesh.visible ||
+      aim.z>=target.z+(target.vz??0)*flight-4)) return false;
+  if (game.terrain.traceCourse(origin,aim)) return false;
+  let clear=true;
+  const shift=scroll*flight;
+  game.forEachWorldObstacle((x,y,z,r,h)=>{
+    if (clear && wallTime(origin,aim,x,y,z+shift,r,h,shift)<=1) clear=false;
+  },aim.z-shift,origin.z);
+  return clear;
 }
 
 // The broad phase follows the projectile instead of using the pilot's
@@ -105,7 +130,8 @@ export function clipWorldShot(game, shot, pad=0) {
     const t=wallTime(a,b,x,y,z,r+pad,h+pad,scroll);
     if (t<=limit) {limit=t;surface=metal ? 2:1;}
   }, Math.min(a.z+scroll,b.z)-pad, Math.max(a.z+scroll,b.z)+pad);
-  const course=game.terrain.traceCourse(a,b,pad,true,limit);
+  shot.until=limit;
+  const course=game.terrain.traceCourse(a,b,pad,true,limit,shot);
   if (course) return course.metal ? 2:1;
   if (surface) b.lerpVectors(a,b,limit);
   return surface;

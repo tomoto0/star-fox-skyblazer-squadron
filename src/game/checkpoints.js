@@ -1,5 +1,5 @@
 import { computeBuildStats, createEmptyRanks, UPGRADE_MAP } from './upgrades.js';
-import { FINAL_WAVE } from './waves.js';
+import { FINAL_WAVE, FREE_THROUGH } from './waves.js';
 
 const VERSION = 1;
 const PILOTS = ['VEGA', 'NOVA', 'KIT'];
@@ -9,14 +9,17 @@ for (let wave = 5; wave < FINAL_WAVE; wave += 5) {
   SLOTS.push({ mode: 'afterburner', clearedWave: wave });
 }
 
+// The pre-armory save is separate from normal five-wave milestones.
+const STORAGE_SLOTS = [...SLOTS, {mode:'standard',clearedWave:FREE_THROUGH},
+  {mode:'afterburner',clearedWave:FREE_THROUGH}];
+
 export function isCheckpoint(mode, wave) {
   return SLOTS.some(s => s.mode === mode && s.clearedWave === wave);
 }
 
 const key = ({ mode, clearedWave }) => `skyblazer-checkpoint-v${VERSION}:${mode}:${clearedWave}`;
 
-// One JSON record per slot. A future authenticated repository implements
-// readAll(), write(record) and clear(). A rejected write is never reported as saved.
+// Guest saves use the same record format as signed-in pilots.
 export class LocalCheckpointRepository {
   constructor(storage) {
     // Defer the browser getter until the operation. It can throw
@@ -27,7 +30,7 @@ export class LocalCheckpointRepository {
   async readAll() {
     const records = [];
     const storage = this.storage ?? globalThis.localStorage;
-    for (const slot of SLOTS) {
+    for (const slot of STORAGE_SLOTS) {
       const raw = storage.getItem(key(slot));
       if (!raw) continue;
       try {
@@ -42,7 +45,7 @@ export class LocalCheckpointRepository {
   // Only known save keys belong to this flight. Rankings and unlocks are separate.
   clear() {
     const storage = this.storage ?? globalThis.localStorage;
-    for (const slot of SLOTS) storage.removeItem(key(slot));
+    for (const slot of STORAGE_SLOTS) storage.removeItem(key(slot));
     return true;
   }
 
@@ -64,7 +67,9 @@ const count = (v, max = Number.MAX_SAFE_INTEGER) => Number.isSafeInteger(v) && v
 const level = (v, max) => Number.isFinite(v) && v >= 0 && v <= max;
 
 export function validCheckpoint(row) {
-  if (!object(row) || row.version !== VERSION || !isCheckpoint(row.mode, row.clearedWave) ||
+  if (!object(row) || row.version !== VERSION || !(row.clearedWave===FREE_THROUGH
+        ? row.pendingArmory===true && ['standard','afterburner'].includes(row.mode)
+        : !row.pendingArmory && isCheckpoint(row.mode,row.clearedWave)) ||
       !count(row.savedAt, 8640000000000000) || !count(row.score) ||
       !count(row.lives, row.mode === 'standard' ? 3 : 4) || !count(row.ringMaxHpBonus, 80) ||
       !count(row.maxCombo) || !count(row.siphonKills) || typeof row.rollHinted !== 'boolean' ||
@@ -98,7 +103,14 @@ export async function loadCheckpoints(repository) {
 // projectile, DOM or mutable run objects cross the storage boundary.
 export async function saveCheckpoint(repository, game) {
   if (game.state !== 'waveclear' || !isCheckpoint(game.runMode, game.wave)) return false;
+  const row = captureFlight(game);
+  return row ? (await repository.write(row)) !== false : false;
+}
+
+export function captureFlight(game) {
+  if (game.state !== 'waveclear') return null;
   const row = {
+    ...(game.wave === FREE_THROUGH ? {pendingArmory:true} : {}),
     version: VERSION, mode: game.runMode, clearedWave: game.wave, savedAt: Date.now(),
     score: game.score, lives: game.lives, hp: game.hp,
     bombs: game.player.bombs, meter: game.player.meter,
@@ -110,8 +122,7 @@ export async function saveCheckpoint(repository, game) {
       bombCd: Math.max(0, w.bombCd), specialCd: Math.max(0, w.specialCd),
     }])),
   };
-  if (!validCheckpoint(row)) return false;
-  return (await repository.write(row)) !== false;
+  return validCheckpoint(row) ? row : null;
 }
 
 // Called between resetRun / wingmates.reset and the normal loadWave path.

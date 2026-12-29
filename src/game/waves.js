@@ -230,7 +230,8 @@ export const WAVES = [null,
       ev(12.0, 'say', 'THORNE', "…Careful, Bowie. Even I don't mess with that thing.", 3.4),
     ],
   },
-
+];
+serverOnly: WAVES.push(
   /* ============ AFTERBURNER — ENEMY COMMAND RESURGENCE ============ */
   {
     zone: ZONES.ember, length: 82, boss: null,
@@ -469,6 +470,9 @@ export const WAVES = [null,
       ev(21,'alert','⚠ ZENITH ARK  /  ECLIPSE'),
     ],
   },
-];
+);
 
-export const FINAL_WAVE = WAVES.length - 1;
+// The paid scripts stay on the server. A purchased browser receives
+// one script at a time, only after its session is checked.
+export const FINAL_WAVE = 26;
+export const FREE_THROUGH = 12;

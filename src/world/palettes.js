@@ -55,20 +55,6 @@ export const ZONES = {
     floorY: 0,
     music: 'ember',
   },
-  ice: {
-    id: 'ice', name: 'AURORA SHELF', terrain: 'ice', skyImage: 'sky_day', photoOpacity: .035,
-    sky: {
-      top: 0x071536, mid: 0x175381, horizon: 0x96ecea,
-      sun: 0xe5fcff, sunSize: .029, sunGlow: 0x85dbff, sunY: .17,
-      cloudTint: 0x91b6e9, clouds: .18, planet: 0x768bd3, planetRing: 0x6bf0dd,
-    },
-    fog: { color: 0x638bb8, near: 365, far: 1610 },
-    hemi: { sky: 0xe0f2ff, ground: 0x395782, i: 1.21 },
-    sun: { color: 0xffebee, i: 1.58, pos: [-.68,.48,-.64] },
-    rock: { base: 0x24487e, top: 0x76c9e3, rim: 0xd5feff },
-    ground: { base: 0x122b57, lit: 0x56a5cc },
-    floorY: 0, music: 'gorge',
-  },
   dune: {
     id: 'dune', name: 'DUNE SEA', terrain: 'dune', skyImage: 'sky_desert', photoOpacity: 0.18,
     sky: {
@@ -87,6 +73,23 @@ export const ZONES = {
   },
 };
 
+fullGame: {
+Object.assign(ZONES,{
+  ice: {
+    id: 'ice', name: 'AURORA SHELF', terrain: 'ice', skyImage: 'sky_day', photoOpacity: .035,
+    sky: {
+      top: 0x071536, mid: 0x175381, horizon: 0x96ecea,
+      sun: 0xe5fcff, sunSize: .029, sunGlow: 0x85dbff, sunY: .17,
+      cloudTint: 0x91b6e9, clouds: .18, planet: 0x768bd3, planetRing: 0x6bf0dd,
+    },
+    fog: { color: 0x638bb8, near: 365, far: 1610 },
+    hemi: { sky: 0xe0f2ff, ground: 0x395782, i: 1.21 },
+    sun: { color: 0xffebee, i: 1.58, pos: [-.68,.48,-.64] },
+    rock: { base: 0x24487e, top: 0x76c9e3, rim: 0xd5feff },
+    ground: { base: 0x122b57, lit: 0x56a5cc },
+    floorY: 0, music: 'gorge',
+  },
+});
 // Resolve each vista independently. Sky and lighting fallbacks still use
 // the local environment maps, with only a trace of the photographic layer.
 function frontier(id,name,base,sky,fog,hemi,sun,rock,music,sunPos,clouds) {
@@ -112,14 +115,18 @@ frontier('belt','PERIAPSIS','ice',[0x020824,0x0d2149,0x458abc,.29,0x589eff,0x67f
 frontier('syzygy','ECLIPSE TERMINUS','ice',[0x09021e,0x350e38,0xbf5252,.13,0x431c55,0xffbd70],
   0x502044,[0xdfcdff,0x733652],0xffc289,[0x24152f,0x694069,0xfa9460],'umbra',[-.24,.42,-.87],0);
 
+}
+
 /** wave number (1-based) -> zone */
 export const WAVE_ZONE = [null,
   ZONES.sea, ZONES.sea, ZONES.sea,
   ZONES.gorge, ZONES.gorge, ZONES.gorge,
   ZONES.ember, ZONES.ember, ZONES.ember,
   ZONES.dune, ZONES.dune, ZONES.dune,
+];
+fullGame: WAVE_ZONE.push(
   ZONES.ember, ZONES.ember,
   ZONES.dune, ZONES.dune,
   ZONES.ice, ZONES.ice, ZONES.ice, ZONES.ice, ZONES.ice,
   ZONES.jade, ZONES.mesa, ZONES.rift, ZONES.belt, ZONES.syzygy,
-];
+);

@@ -11,8 +11,6 @@ const lines = [
   ['VEGA', 'vega-wave4', 1.755, "Canyon narrows. Cut back hard!"],
   ['VEGA', 'vega-wave7', 2.305, "Over the lava! Dip, then climb again!"],
   ['VEGA', 'vega-wave12', 2.263, "Drop into the ruins. Keep it tight!"],
-  ['VEGA', 'vega-wave14', 2.005, "High to low. Watch the crossfire!"],
-  ['VEGA', 'vega-wave16', 2.072, "Climb through the crown. Last push!"],
   ['VEGA', 'vega-ambient1', 3.716, "I've got the left side. Keep your nose on the lead ship."],
   ['VEGA', 'vega-ambient2', 1.985, "Breaking high. I'll cut them off."],
   ['VEGA', 'vega-ambient3', 3.067, "Stay with me, Bowie — I've got a clean angle."],
@@ -39,12 +37,10 @@ const lines = [
   ['VEGA', 'vega-rejoin1', 2.583, "Repairs are green. I am back in it!"],
   ['VEGA', 'vega-rejoin2', 2.114, "I am rearmed and angry. Rejoining!"],
   ['VEGA', 'vega-rejoin3', 1.167, "Back on your wing, Bowie."],
-  ['VEGA', 'vega-finale', 0.841, "All clear!"],
   ['NOVA', 'nova-wave1', 2.305, "Follow the blue lights through the arches."],
   ['NOVA', 'nova-wave5', 2.378, "Under the falls. Pull up on exit."],
   ['NOVA', 'nova-wave9', 2.319, "Mind the ledge. Descend on the turn."],
   ['NOVA', 'nova-wave11', 2.009, "Gates are lifting. Match their height."],
-  ['NOVA', 'nova-wave13', 2.061, "Doors are sliding. Lead the opening."],
   ['NOVA', 'nova-ambient1', 2.015, "Your six is clear for now."],
   ['NOVA', 'nova-ambient2', 2.049, "Formation's holding. Keep the pressure up."],
   ['NOVA', 'nova-ambient3', 1.999, "I've got the center lane covered."],
@@ -71,12 +67,10 @@ const lines = [
   ['NOVA', 'nova-rejoin1', 2.059, "Systems restored. Returning to formation."],
   ['NOVA', 'nova-rejoin2', 2.376, "Repairs complete. I have your flank again."],
   ['NOVA', 'nova-rejoin3', 2.205, "Back in position. Let us finish this."],
-  ['NOVA', 'nova-finale', 0.846, "Rift closed."],
   ['KIT', 'kit-wave3', 1.923, "Climb the steps. Watch the lip!"],
   ['KIT', 'kit-wave6', 1.767, "Low gate first. Then climb!"],
   ['KIT', 'kit-wave8', 1.868, "Slalom! Swing wide between gates."],
   ['KIT', 'kit-wave10', 1.732, "Ride the ridge, then dive!"],
-  ['KIT', 'kit-wave15', 1.788, "Spiral tunnel. Follow my wings!"],
   ['KIT', 'kit-ambient1', 3.137, "I'm taking the high road — try to keep up!"],
   ['KIT', 'kit-ambient2', 1.506, "See that gap? Mine."],
   ['KIT', 'kit-ambient3', 3.143, "I'll swing wide and meet you on the other side."],
@@ -103,10 +97,18 @@ const lines = [
   ['KIT', 'kit-rejoin1', 2.676, "Fresh paint, full throttle — I am back!"],
   ['KIT', 'kit-rejoin2', 2.331, "All patched up! What did I miss?"],
   ['KIT', 'kit-rejoin3', 2.856, "Back in the sky. Let us make it count!"],
-  ['KIT', 'kit-finale', 0.654, "We did it!"],
   ['KIT', 'kit-guard', 2.834, "Thanks for holding the line, Bowie! We owe you."],
   ['KIT', 'kit-roll', 2.325, "Bowie, barrel roll to deflect their fire!"],
 ];
+fullGame: lines.push(
+  ['VEGA', 'vega-wave14', 2.005, "High to low. Watch the crossfire!"],
+  ['VEGA', 'vega-wave16', 2.072, "Climb through the crown. Last push!"],
+  ['VEGA', 'vega-finale', 0.841, "All clear!"],
+  ['NOVA', 'nova-wave13', 2.061, "Doors are sliding. Lead the opening."],
+  ['NOVA', 'nova-finale', 0.846, "Rift closed."],
+  ['KIT', 'kit-wave15', 1.788, "Spiral tunnel. Follow my wings!"],
+  ['KIT', 'kit-finale', 0.654, "We did it!"],
+);
 
 export const radio = new Map();
 export const COMMS = {};
@@ -195,6 +197,7 @@ for (const [wave,event,who,duration,text] of flightLines) {
 
 // The polar briefings reuse two recorded manoeuvre calls. Shared calls
 // retain their audio ID, duration and original speaker.
+fullGame: {
 briefings[19]=briefings[15];
 briefings[21]=briefings[16];
 for(const [wave,source] of [[22,1],[23,4],[24,7],[26,16]]) briefings[wave]=briefings[source];
@@ -208,6 +211,8 @@ for (const [wave,calls] of [
   for (const [event,from] of Object.entries(calls)) waveCalls[wave][event]=waveCalls[from][event];
 }
 
+}
+
 // Keep the clip, HUD subtitle and event as one record. Feedback is
 // triggered by play, not by a timer in the mission script.
 export const feedback = {
@@ -218,17 +223,19 @@ const polar = [
   ['drift', 'VEGA', 2.592, "Quit flying straight! Break left or right!"],
   ['3-armor', 'VEGA', 3.282, "Stop pounding the hull! Shoot the wing pods!"],
   ['12-armor', 'VEGA', 3.272, "Cut out those four turrets! Leave the hull!"],
-  ['18-move', 'VEGA', 3.212, "Sable brakes after the crossfire. Take the shot!"],
-  ['21-armor', 'VEGA', 3.362, "Track the two blue relays! Ignore the center!"],
   ['scraping', 'NOVA', 3.282, "Another wall, Bowie? Brake before the bend!"],
   ['6-armor', 'NOVA', 3.192, "Four guns around the door. Pick them off!"],
+  ['overshoot', 'KIT', 3.432, "Hey! Ease off the boost! You're all over the place!"],
+  ['9-armor', 'KIT', 3.422, "Quit chasing the head! Hit the glowing joints!"],
+  ['moving', 'KIT', 3.432, "He's banking back! Lead him into the turn!"],
+];
+fullGame: polar.push(
+  ['18-move', 'VEGA', 3.212, "Sable brakes after the crossfire. Take the shot!"],
+  ['21-armor', 'VEGA', 3.362, "Track the two blue relays! Ignore the center!"],
   ['14-armor', 'NOVA', 3.392, "Aim for the glowing guns on both wings!"],
   ['16-armor', 'NOVA', 3.252, "Those four pylons power the shield. Hit them first!"],
   ['21-move', 'NOVA', 3.252, "The iris is open. Stay on the gold core!"],
-  ['overshoot', 'KIT', 3.432, "Hey! Ease off the boost! You're all over the place!"],
-  ['9-armor', 'KIT', 3.422, "Quit chasing the head! Hit the glowing joints!"],
   ['18-armor', 'KIT', 3.402, "His wing pods, Bowie! You're wasting shots!"],
-  ['moving', 'KIT', 3.432, "He's banking back! Lead him into the turn!"],
   ['21-last', 'KIT', 3.392, "Third blast coming! Stay above it!"],
   ['wave17', 'VEGA', 1.472, "Follow the blue seam!"],
   ['18-boss', 'VEGA', 2.912, "Shoot the wing guns! Pin him down!"],
@@ -237,7 +244,7 @@ const polar = [
   ['wave18', 'NOVA', 2.772, "Sable on radar. Watch those turns."],
   ['wave20', 'NOVA', 2.992, "Moving locks. Line up with the lights."],
   ['21-open', 'NOVA', 2.622, "Both relays down! Hit the core!"],
-];
+);
 for (const [key,who,duration,text] of polar) {
   const id=who.toLowerCase()+'-polar-'+key;
   const cue={who,id,duration,text};
@@ -255,11 +262,11 @@ for (const [key,who,duration,text] of polar) {
   }
 }
 
-for (const [wave,calls] of [
+fullGame: for (const [wave,calls] of [
   [22,{clean:4,skytalon:7}], [23,{clean:15,pincer:7}],
   [24,{pincer:7,clean:11}], [25,{clean:15}],
   [26,{boss:3,armor:3,warn:14,open:3,last:14,finish:14}],
 ]) {
   for(const [event,from] of Object.entries(calls)) waveCalls[wave][event]=waveCalls[from][event];
 }
-briefings[25]=briefings[20];
+fullGame: briefings[25]=briefings[20];

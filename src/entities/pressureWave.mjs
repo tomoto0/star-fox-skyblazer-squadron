@@ -18,6 +18,8 @@ export const fronts={
     paths:()=>[path(64,t=>[154*(t-.5),14*Math.sin(t*4*pi)])]},
   12:{name:'IRON LADDER',cue:'SLIP BETWEEN DECKS',radius:2.5,
     paths:()=>[-32,0,32].map(y=>line(-72,y-11,72,y+11))},
+};
+fullGame: Object.assign(fronts,{
   14:{name:'THORN CROWN',cue:'BREAK PAST PETALS',radius:2.5,
     paths:()=>[path(144,t=>{
       const a=2*pi*t, r=39*Math.sin(2*a);
@@ -32,7 +34,7 @@ export const fronts={
   26:{name:'BLACK SUN',cue:'ESCAPE DIAGONALLY',radius:2.9,
     paths:()=>[line(-72,0,72,0),line(0,-60,0,60),
       ...[0,1,2,3].map(i=>arc(43,(i*.5-.17)*pi,(i*.5+.17)*pi))]}
-};
+});
 
 // Continuous point-to-segment distance. The gaps between nodes of the
 // visible mesh must not be holes in the hit test, or vice versa.
@@ -129,11 +131,27 @@ function plasma(color) {
   });
 }
 
+// Commit once, along with the attack. Recommend a gap on the side
+// with the most room, even at a corner of the flight envelope.
+export function escapeCue(wave,lock,bounds) {
+  if (!bounds) return;
+  const up = bounds.yMax-lock.y >= lock.y-bounds.yMin;
+  const vertical = up ? 'CLIMB' : 'DIVE';
+  const side = lock.x>0 ? 'LEFT' : 'RIGHT';
+  if (wave===6) return 'BANK '+side;
+  if (wave===12) return vertical+' BETWEEN DECKS';
+  fullGame: {
+    if (wave===21) return vertical+' PAST THE ARC';
+    if (wave===26) return vertical+' + BANK '+side;
+  }
+}
+
 const PLANE=-20;
 
 export class PressureWave {
   constructor(wave,color) {
-    this.spec=fronts[wave];
+    this.wave=wave;
+    this.spec={...fronts[wave]};
     this.paths=this.spec.paths();
     this.mesh=new THREE.Mesh(filament(this.paths,this.spec.radius),plasma(color));
     this.mesh.name=this.spec.name;
@@ -141,10 +159,15 @@ export class PressureWave {
     this.mesh.frustumCulled=false;
     this.mesh.renderOrder=4;
     this.source=new THREE.Vector3();
+    // Preserve the dashed impact silhouette as the live pulse rotates
+    // towards it. Reuse the mesh buffers and keep the predictor visual only.
+    this.guide=new THREE.Mesh(this.mesh.geometry,plasma(color));
+    this.guide.frustumCulled=false;
+    this.guide.renderOrder=3;
     this.reset();
   }
   reset() {
-    this.mesh.visible=false;
+    this.mesh.visible=this.guide.visible=false;
     this.launched=false;
     this.travel=0;
   }
@@ -156,7 +179,8 @@ export class PressureWave {
     if (elapsed<0) {
       // A dashed projection marks the fixed strike plane before launch.
       u.preview.value=1;
-      mesh.position.set(lock.x,lock.y,PLANE-23);
+      this.spec.cue=escapeCue(this.wave,lock,game.player.bounds) ?? fronts[this.wave].cue;
+      mesh.position.set(lock.x,lock.y,PLANE-10);
       mesh.scale.setScalar(1);
       mesh.rotation.z=0;
       return false;
@@ -176,6 +200,10 @@ export class PressureWave {
     const span=PLANE-this.source.z;
     this.travel+=(this.speed+DRIFT*scroll)*step/span;
     const t=Math.min(1,this.travel);
+    this.guide.visible=t<.86;
+    this.guide.position.set(lock.x,lock.y,PLANE-10);
+    this.guide.material.uniforms.clock.value=clock;
+    this.guide.material.uniforms.charge.value=.3+.5*t;
     mesh.position.lerpVectors(this.source,lock,t);
     mesh.scale.setScalar(.13+.87*t*(2-t));
     mesh.rotation.z=(1-t)**2*.98;

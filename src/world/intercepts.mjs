@@ -15,6 +15,8 @@ const runs = [null,
   ['fighter',     4, 135, 45, 'peel',         1,  .52, 2.64],
   ['scout',       4, 103, 36, 'rise',         1,  .64, 2.72],
   ['drone',       4, 105, 32, 'dive',        -1,  .42, 2.20],
+];
+fullGame: runs.push(
   ['harrier',     5, 151, 42, 'cross',       -1, -.35, 3.15],
   ['phantom',     3, 125, 57, 'cross',        1,  .62, 2.51],
   ['harrier',     5, 138, 55, 'corkscrew',    1,  .65, 3.48],
@@ -29,7 +31,7 @@ const runs = [null,
   ['kestrel',     3, 147, 57, 'rise',         1,  .54, 2.54],
   ['nautilus',    3, 126, 57, 'corkscrew',  -1,  .43, 2.37],
   ['nautilus',    3, 104, 52, 'ripple',       1,  .51, 2.35],
-];
+);
 
 export function interceptPlan(wave,sequence=0) {
   const [type,count,lead,gap,motion,side,pitch,rate]=runs[wave];

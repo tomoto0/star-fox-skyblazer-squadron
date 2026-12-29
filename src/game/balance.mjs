@@ -27,6 +27,16 @@ export function killReward(wave, type, squadWipe, random = Math.random) {
   return 'ring';
 }
 
+// Supply drops and dialogue can precede an attack on the same beat.
+export function formationDue(events,index,now) {
+  for (let i=index;i<events?.length;i++) {
+    const event=events[i];
+    if (event.t-now>=1.35) break;
+    if (event.kind==='form' || event.kind==='taskforce') return true;
+  }
+  return false;
+}
+
 export const enemyReloadRate = wave => 1.20 + .16 * difficulty(wave);
 
 // A heavy ship needs a predictable underside to duck below. Establish

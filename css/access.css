@@ -1,0 +1,143 @@
+#access-button {
+  border:1px solid #67e7e7aa; border-radius:30px; background:#102452de;
+  padding:10px 17px; font:850 13px 'Exo 2',sans-serif; letter-spacing:1.7px;
+  color:#97fff1; max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  cursor:pointer; pointer-events:auto;
+}
+#access-button:hover,#access-button:focus-visible { background:#135475; color:white; }
+#access-panel {
+  margin:auto; color:#f3f9ff; color-scheme:dark; width:min(900px,94vw);
+  max-width:calc(100vw - 20px); max-height:calc(100dvh - 26px);
+  background:radial-gradient(ellipse at top right,#142d54,transparent 60%),#091326;
+  border:1px solid #739ddb77; border-radius:22px; overflow-y:auto;
+  box-shadow:0 24px 95px #030517c9,0 0 70px #1467cc1c; cursor:auto;
+  overscroll-behavior:contain; font:600 15px/1.48 Nunito,system-ui,sans-serif;
+}
+#access-panel[open] { display:grid; grid-template-columns:39% 61%; }
+#access-panel::backdrop { background:rgba(1,6,23,.74); backdrop-filter:blur(12px); }
+#access-panel button,#access-panel input { font-family:inherit; touch-action:manipulation; }
+#access-panel button { cursor:pointer; border:0; }
+#access-panel :is(input,button):focus-visible,#access-panel input:focus-visible + span {
+  outline:3px solid #ffc36a; outline-offset:3px;
+}
+.flight-art {
+  background:
+    linear-gradient(180deg,#071533ae 0%,transparent 34%,transparent 48%,#050e25fa 97%),
+    url('../assets/concept/menu_sortie.jpg') 66% center / cover;
+  display:flex; flex-direction:column; justify-content:space-between; padding:34px 28px;
+  border-right:1px solid #9cb9e838; gap:100px; text-shadow:0 2px 12px #07142b;
+  font:800 12px/1.3 'Exo 2',sans-serif; letter-spacing:2.1px; color:#fff;
+}
+.flight-brand { display:flex; align-items:center; gap:6px; letter-spacing:1.4px; font-style:italic; }
+.flight-brand svg { width:34px; margin-right:3px; fill:#7efee8; }
+.flight-brand b,.flight-route span { color:#c4dbff; font-weight:600; }
+.flight-route>div:first-child { color:#7af8df; }
+.flight-route strong { display:block; font:900 italic 58px/1.15 'Exo 2',sans-serif; letter-spacing:-2px; }
+.flight-track { display:flex; gap:3px; margin:20px 0 12px; transform:skew(-16deg); }
+.flight-track i { display:block; flex:auto; height:7px; background:#97bee85c; }
+.flight-track i.passed { background:#65f5df; box-shadow:0 0 10px #66ffdc80; }
+.flight-route span { font-size:10px; }
+.flight-form { align-self:center; min-width:0; padding:42px clamp(24px,4vw,48px) 28px; }
+.flight-form h1 {
+  font:850 clamp(29px,3.4vw,40px)/1.1 'Exo 2',sans-serif;
+  margin:10px 0 14px; letter-spacing:-1.2px; outline:none;
+}
+.flight-form p { color:#c1d3e8; margin:10px 0; overflow-wrap:anywhere; }
+.flight-form p strong { color:#fff; }
+.flight-kicker,.flight-form legend,.flight-form form#access-auth label {
+  display:block; text-transform:uppercase; font:800 11px/1.3 'Exo 2',sans-serif;
+  letter-spacing:1.65px; color:#7df1da;
+}
+.flight-kicker { padding-right:18px; }
+.flight-form #access-close {
+  color:#c4daef; background:#7798da20; border-radius:50%; position:absolute;
+  top:16px; right:16px; font:400 24px/32px system-ui; width:34px; height:34px;
+}
+.flight-form #access-close:hover { background:#7798da46; }
+.flight-form form#access-auth label,.flight-form legend { color:#acc9e7; margin:20px 0 8px; }
+#access-auth input {
+  display:block; width:100%; background:#050f22; border:1px solid #385676; border-radius:9px;
+  margin-top:7px; padding:12px 14px; color:white; font:600 16px Nunito,sans-serif;
+  -webkit-user-select:text; user-select:text;
+}
+#access-auth input::placeholder { color:#849ab9; }
+#access-order fieldset { margin-top:22px; border:0; min-width:0; }
+.flight-prices { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }
+.flight-prices label { position:relative; cursor:pointer; }
+.flight-prices input { position:absolute; width:1px; height:1px; opacity:0; }
+.flight-prices span {
+  display:block; padding:10px 0; text-align:center; border-radius:10px; border:1px solid #324867;
+  color:#a8bfdc; font:700 11px 'Exo 2',sans-serif; letter-spacing:1px; background:#0b172d;
+}
+.flight-prices b { display:block; margin-top:2px; font-size:22px; letter-spacing:-.5px; color:white; }
+.flight-prices input:checked+span {
+  background:#12343f; border-color:#69ebd4; box-shadow:inset 0 0 0 1px #67ebd5; color:#77f4dd;
+}
+.flight-prices input:checked+span b { color:inherit; }
+.flight-consent {
+  display:flex; gap:10px; align-items:flex-start; font-size:13px; margin:20px 0 0;
+  cursor:pointer; color:#c4d2e6;
+}
+.flight-consent input { accent-color:#72f5de; flex:none; width:18px; height:18px; margin-top:2px; cursor:pointer; }
+.flight-primary {
+  color:#122038; background:linear-gradient(115deg,#ffdf88,#ffb64d);
+  width:100%; padding:14px; margin:20px 0 5px; border-radius:10px;
+  font:900 17px/1.35 'Exo 2',sans-serif !important; box-shadow:0 5px 22px #ffa7351a;
+}
+.flight-primary span { margin-left:12px; }
+.flight-primary:hover { filter:brightness(1.08); }
+.flight-primary:disabled { opacity:.5; cursor:wait!important; }
+.flight-secure { text-align:center; color:#aec5e0; font-size:12px; margin:6px 0; }
+.flight-link { display:block; background:none; font-weight:800; color:#7ef4de; font-size:14px; padding:8px 0; }
+.flight-link.exit { font-size:13px; color:#aac2df; margin-top:12px; }
+.flight-link:hover { color:white; }
+.flight-form p.flight-note { font-size:13px; }
+.flight-form p.flight-error { font-size:14px; color:#ffce8a; }
+.flight-form p:empty { display:none; }
+.flight-form[aria-busy] { opacity:.75; }
+#wave-loading { position:fixed; z-index:3000; inset:auto 0 10%; text-align:center;
+  color:#9bffef; padding:12px; background:#041332b0; font:800 14px 'Exo 2'; letter-spacing:2px; }
+@media(max-width:700px) {
+  #access-panel[open] { display:block; border-radius:16px; }
+  .flight-art { padding:18px 22px; background-position:center 47%; gap:0; }
+  .flight-route { display:none; }
+  .flight-brand { font-size:10px; }
+  .flight-form { padding:23px 22px 14px; font-size:14px; }
+  .flight-prices { gap:5px; }
+  .flight-prices b { font-size:19px; }
+  .flight-form #access-close { top:11px; right:12px; background:#051a35a8; }
+  .flight-form h1 { font-size:clamp(24px,7vw,33px); }
+  .flight-kicker { font-size:10px; letter-spacing:1.1px; padding-right:0; }
+  .flight-link.exit { margin-top:5px; }
+  .flight-consent { margin-top:15px; }
+}
+@media(max-height:550px) and (min-width:701px) {
+  #access-panel[open] { grid-template-columns:31% 69%; max-height:94dvh; }
+  .flight-form { padding:20px 28px 10px; font-size:14px; }
+  .flight-form h1 { margin:6px 0; }
+  .flight-art { gap:40px; padding:21px 16px; }
+  .flight-brand b { display:none; }
+  .flight-route strong { font-size:43px; }
+  .flight-prices span { padding:6px 0; }
+  .flight-form p,.flight-form form#access-auth label,#access-order fieldset,.flight-link.exit,.flight-primary,.flight-consent { margin-top:9px; }
+  .flight-form .flight-link { padding:5px 0; }
+  .flight-consent { font-size:12px; }
+  .flight-primary { padding:11px; }
+}
+@media (orientation:landscape) and (max-height:440px) {
+  #access-panel[open] { width:98vw; max-height:calc(100dvh - 10px); }
+  .flight-art { gap:12px; }
+  .flight-form { padding:13px 26px 9px; font-size:13px; line-height:1.35; }
+  .flight-form h1 { font-size:25px; margin:5px 0; }
+  .flight-form p { margin:5px 0; }
+  .flight-form #access-close { top:9px; right:11px; }
+  .flight-form .flight-kicker,.flight-form legend { font-size:10px; }
+  .flight-form legend { margin:0 0 4px; }
+  .flight-form .flight-prices b { font-size:17px; }
+  .flight-form .flight-prices span { padding:4px 0; }
+  .flight-form .flight-primary { padding:9px; margin:9px 0 0; }
+  .flight-form .flight-link.exit,.flight-secure { display:inline-block; margin:0; padding:6px 0; }
+  .flight-form .flight-secure { float:right; }
+  #access-auth input { padding:8px 12px; }
+  .flight-route strong { font-size:38px; }
+}

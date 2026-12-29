@@ -1,9 +1,13 @@
 import { createEndingMedia } from './server/ending-media.mjs';
-import { fileURLToPath } from 'node:url';
+import Stripe from 'stripe';
+import { createAPI } from './server/api.mjs';
+import { buildGame } from './server/bundles.mjs';
+import { database, identify } from './server/store.mjs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createServer } from 'node:http';
 import { gzipSync, deflateSync } from 'node:zlib';
-import { readFile } from 'node:fs/promises';
-import { extname, join, normalize } from 'node:path';
+import { readFile, readdir } from 'node:fs/promises';
+import { extname, join } from 'node:path';
 
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
 const PORT = Number(process.env.PORT || 8747);
@@ -13,6 +17,7 @@ const CARD_PATH = join(ROOT, 'social-card.html');
 const INDEX_PATH = join(ROOT, 'index.html');
 
 const MIME = {
+  '.gltf':'model/gltf+json', '.bin':'application/octet-stream', '.hdr':'image/vnd.radiance',
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png',
   '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml', '.woff2': 'font/woff2',
@@ -97,24 +102,48 @@ function writeHtml(req, res, status, headers, html) {
   return write(res, status, { ...headers, Vary: vary, 'Content-Length': source.length }, source);
 }
 
-const endingMedia = createEndingMedia();
-const bundledMedia = createEndingMedia({ api: '', key: '' });
-endingMedia.warm();
+// Exact file names matter on case-insensitive volumes. Only the runtime
+// asset tree is public. Never fall back to arbitrary paths in the repository.
+async function runtimeFiles() {
+  const files = new Set(['/css/style.css','/css/access.css']);
+  for (const entry of await readdir(join(ROOT,'assets'),{recursive:true,withFileTypes:true})) {
+    if (!entry.isFile()) continue;
+    const path = join(entry.parentPath,entry.name).slice(ROOT.length-1);
+    if (/^\/assets\/(audio|backgrounds|concept|fonts|models|particles|ui|og|skyboxes|textures)\/[^\\]+[.](?:hdr|woff2|glb|gltf|bin|png|jpg|jpeg|svg|mp3|m4a|wav|ogg)$/i.test(path)) files.add(path);
+  }
+  return files;
+}
+const restricted = /^\/assets\/(?:concept\/(?:zone_(?:ice|syzygy)|ending_debrief)\.|audio\/(?:music\/(?:canopy|umbra|ending_majestic|victory)\.|squad\/\w+-(?:finale|(?:live-|polar-)?(?:wave)?(?:1[3-9]|2[0-6])\b)))/;
+const video = '/assets/video/skyblazer_ending_movie.mp4';
 
-createServer(async (req, res) => {
+export async function createFlightServer(options={}) {
+  const [files,trial,full] = await Promise.all([runtimeFiles(),buildGame(false),buildGame(true)]);
+  const api = createAPI(options);
+  const endingMedia = createEndingMedia();
+  const bundledMedia = createEndingMedia({ api: '', key: '' });
+  return createServer(async (req, res) => {
   try {
-    const url = new URL(req.url, 'http://request.local');
-    const pathname = decodeURIComponent(url.pathname);
-    // Do not expose local credentials or repository files via the static server.
-    if (pathname.split('/').some(s => s.startsWith('.') && s !== '.well-known')) {
-      return write(res, 404, {}, 'not found');
+    const pathname = decodeURIComponent(new URL(req.url,'http://request.local').pathname);
+    res.setHeader('X-Content-Type-Options','nosniff');
+    res.setHeader('Referrer-Policy','same-origin');
+    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob: data:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+    const gated = pathname === '/api/media' || pathname === video || restricted.test(pathname);
+    if (pathname.startsWith('/api/') && pathname !== '/api/og-image.jpg' || gated) {
+      res.setHeader('Cache-Control','private, no-store');
+      res.setHeader('Vary','Cookie');
+      if (pathname === '/api/play.js' || gated) {
+        if (!['GET','HEAD'].includes(req.method)) return write(res,405,{},'');
+        const pilot = await identify(options.db,req);
+        if (pathname === '/api/play.js') {
+          return writeHtml(req,res,200,{'Content-Type':'text/javascript; charset=utf-8',Vary:'Cookie'},pilot?.unlocked ? full : trial);
+        }
+        if (!pilot?.unlocked) return write(res,pilot ? 403 : 401,{},'Full game required.');
+        if (pathname === '/api/media') return await endingMedia.serve(req,res);
+        if (pathname === video) return await bundledMedia.serve(req,res);
+      } else return await api(req,res,pathname);
     }
-    if (pathname === '/api/media') return await endingMedia.serve(req, res);
-    if (pathname === '/assets/video/skyblazer_ending_movie.mp4') {
-      // Keep the client retry independent of a faulty storage connection.
-      return await bundledMedia.serve(req, res);
-    }
-    const origin = getOrigin(req);
+    if (!['GET','HEAD'].includes(req.method)) return write(res,405,{},'');
+    const origin = options.origin || getOrigin(req);
 
     // Stable, same-origin, non-redirecting OGP image route. Its source asset is
     // deliberately served as image/jpeg rather than a storage or signed URL.
@@ -142,7 +171,7 @@ createServer(async (req, res) => {
 
     // The root keeps the full Canvas game for people, but crawler user agents
     // receive a compact static document so they never have to parse game assets.
-    if (pathname === '/') {
+    if (pathname === '/' || pathname === '/index.html') {
       if (isCrawler(req)) {
         const card = await readFile(CARD_PATH, 'utf8');
         return writeHtml(req, res, 200, {
@@ -161,12 +190,12 @@ createServer(async (req, res) => {
       }, renderSocialHtml(index, origin, true));
     }
 
-    const file = normalize(join(ROOT, pathname));
-    if (!file.startsWith(normalize(ROOT))) return write(res, 403, { 'Content-Type': 'text/plain; charset=utf-8' }, 'forbidden');
+    if (!files.has(pathname)) return write(res,404,{'Cache-Control':'no-store'},'not found');
+    const file = join(ROOT,pathname);
     const data = await readFile(file);
     const ext = extname(file).toLowerCase();
     const isCode = /\.(?:html|js|mjs|css)$/i.test(file);
-    const cache = (isLocal && isCode)
+    const cache = gated ? 'private, no-store' : (isLocal && isCode)
       ? 'no-store, must-revalidate'
       : /\.(?:js|mjs|css|png|jpe?g|svg|woff2|ico|mp3|m4a|ogg|wav|glb|gltf|bin)$/i.test(file)
         ? 'public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400'
@@ -177,7 +206,25 @@ createServer(async (req, res) => {
       'Cache-Control': cache,
       'X-Content-Type-Options': 'nosniff',
     }, data);
-  } catch {
-    return write(res, 404, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=60' }, 'not found');
+  } catch (error) {
+    if (res.headersSent) return res.destroy();
+    const status = error.code === 'ENOENT' ? 404 : error instanceof URIError ? 400 : 503;
+    return write(res,status,{'Cache-Control':'no-store'},'Request unavailable');
   }
-}).listen(PORT, process.env.HOST || '0.0.0.0', () => console.log(`serving on port ${PORT}`));
+  });
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const {DATABASE_URL,STRIPE_SECRET_KEY,STRIPE_WEBHOOK_SECRET} = process.env;
+  const origin = PUBLIC_ORIGIN || 'http://127.0.0.1:'+PORT;
+  const live = /^(sk|rk)_live_/.test(STRIPE_SECRET_KEY || '');
+  if (new URL(origin).origin !== origin || (!origin.startsWith('https://') &&
+      (live || process.env.NODE_ENV === 'production' || !/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(origin)))) {
+    throw new Error('Set PUBLIC_ORIGIN to the exact public HTTPS origin.');
+  }
+  const db = DATABASE_URL ? await database(DATABASE_URL) : null;
+  const stripe = STRIPE_SECRET_KEY ? new Stripe(STRIPE_SECRET_KEY,{timeout:10000,maxNetworkRetries:1}) : null;
+  if (!db || !stripe || !STRIPE_WEBHOOK_SECRET) console.warn('Checkout inactive. Free campaign available.');
+  const server = await createFlightServer({origin,db,stripe,secret:STRIPE_WEBHOOK_SECRET,live});
+  server.listen(PORT,process.env.HOST || (PUBLIC_ORIGIN?'0.0.0.0':'127.0.0.1'),()=>console.log('Serving on port '+PORT));
+}

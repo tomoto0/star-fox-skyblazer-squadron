@@ -33,17 +33,19 @@ const noise2 = makeNoise(19.77);
 // Every environmental layer reads the same route definition: terrain leaves it
 // open, installations flank it, and beacons reveal its curve at a glance.
 const ROUTE_SPECS = {
+  sea:   { amp: 56, wavelength: 740, half: 78, phase: 0.2 },
+  gorge: { amp: 44, wavelength: 580, half: 70, phase: 1.1 },
+  ember: { amp: 38, wavelength: 510, half: 66, phase: 2.0 },
+  dune:  { amp: 72, wavelength: 860, half: 84, phase: 2.7 },
+};
+fullGame: Object.assign(ROUTE_SPECS,{
   jade:  { amp:36,wavelength:481,half:73,phase:2.1 },
   mesa:  { amp:42,wavelength:536,half:67,phase:.88 },
   rift:  { amp:38,wavelength:600,half:71,phase:3.12 },
   belt:  { amp:47,wavelength:710,half:79,phase:1.26 },
   syzygy:{ amp:34,wavelength:680,half:87,phase:2.67 },
   ice:   { amp: 38, wavelength: 505, half: 70, phase: 1.3 },
-  sea:   { amp: 56, wavelength: 740, half: 78, phase: 0.2 },
-  gorge: { amp: 44, wavelength: 580, half: 70, phase: 1.1 },
-  ember: { amp: 38, wavelength: 510, half: 66, phase: 2.0 },
-  dune:  { amp: 72, wavelength: 860, half: 84, phase: 2.7 },
-};
+});
 
 export function flightRoute(zoneId, worldZ = 0) {
   const s = ROUTE_SPECS[zoneId] ?? ROUTE_SPECS.dune;
@@ -1409,7 +1411,7 @@ export class Terrain {
     this.underlay.visible = !zone.water && !zone.frontier;
     this.vistaMat.uniforms.fogTint.value.setHex(zone.fog.color);
     this.vistaMat.uniforms.fogEnd.value=zone.fog.far;
-    if(zone.frontier && !this.frontierTiles.has(zone.id) && (zone.id!=='belt' && zone.id!=='syzygy'))
+    fullGame: if(zone.frontier && !this.frontierTiles.has(zone.id) && (zone.id!=='belt' && zone.id!=='syzygy'))
       this.frontierTiles.set(zone.id,frontierFloor(zone,this.vistaClock));
     if (zone.ground) this.underlayMat.color.set(zone.ground.base);
     else if (zone.sand) this.underlayMat.color.set(zone.sand.shade);
@@ -1464,12 +1466,12 @@ export class Terrain {
   }
 
   _addFloor(chunk,zone) {
-    if(zone.frontier){
+    fullGame: if(zone.frontier){
       buildFrontier(chunk,zone,Math.abs(chunk.userData.virtualZ/CHUNK_LEN),this.stage,
         (...shape)=>this._addCollider(chunk,...shape),this.vistaMat,this.frontierTiles.get(zone.id));
       return;
     }
-    if (zone.id==='ice') {
+    fullGame: if (zone.id==='ice') {
       chunk.add(polarFloor());
       chunk.add(iceBank(Math.round(chunk.userData.virtualZ/CHUNK_LEN),this.stage,this.approach,
         (...shape)=>this._addCollider(chunk,...shape,false,true)));
@@ -1627,7 +1629,7 @@ export class Terrain {
   // Sample in the scrolling frame. Fast bolts cannot skip a gate in a
   // low-frame-rate update. Return the first impact, including against a roof.
   // With no projectile this is a read-only sight line for targeting.
-  traceCourse(from,to,pad=0,projectile=false,limit=1) {
+  traceCourse(from,to,pad=0,projectile=false,limit=1,shot=null) {
     const dz=from.z+(projectile ? this._scrollStep : 0)-to.z;
     for (const chunk of this.chunks) {
       const c=chunk.userData.course;
@@ -1649,6 +1651,7 @@ export class Terrain {
               if (courseContact(c,start+dz*u,from.x+(to.x-from.x)*u,from.y+(to.y-from.y)*u,pad,this._probe)) hi=u;
               else lo=u;
             }
+            if (shot) shot.until=hi;
             to.lerpVectors(from,to,hi);
           }
           return c;

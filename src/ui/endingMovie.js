@@ -5,6 +5,57 @@ const $ = id => document.getElementById(id);
 
 export class EndingMovie {
   constructor(settings, toggleMute) {
+    // Only the authenticated game constructs this view.
+    $('app').insertAdjacentHTML('beforeend', `
+  <div id="victory-screen" class="menu-card hidden">
+    <div class="mc-title gold">MISSION COMPLETE</div>
+    <div class="mc-rows">
+      <div class="mc-row"><span>FINAL SCORE</span><b id="vic-score">0</b></div>
+      <div class="mc-row"><span>TOTAL KILLS</span><b id="vic-kills">0</b></div>
+      <div class="mc-row"><span>ACCURACY</span><b id="vic-acc">0%</b></div>
+    </div>
+    <div class="mc-foot">THE LYLAT COAST IS SAFE. &nbsp;GREAT FLYING, BOWIE!</div>
+    <div class="mc-actions">
+      <button type="button" id="btn-vic-title" class="mc-btn primary">RETURN TO TITLE <b>ENTER</b></button>
+    </div>
+  </div>
+
+  <section id="ending-movie" class="hidden" role="dialog" aria-modal="true" aria-label="Homeward Signal" tabindex="-1">
+    <div id="movie-status" role="status" aria-live="polite"></div>
+    <div class="movie-tools">
+      <button type="button" id="movie-sound">Mute</button>
+      <button type="button" id="movie-full" aria-label="Full screen" title="Full screen">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg>
+      </button>
+      <button type="button" id="movie-skip" disabled>Skip</button>
+    </div>
+  </section>
+
+  <!-- final-boss epilogue: staged over the surviving 3D scene -->
+  <div id="ending-screen" class="hidden" aria-live="polite">
+    <div class="ending-vignette"></div>
+    <div class="ending-stars"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="ending-header">SKYBLAZER SQUADRON // FINAL DEBRIEF</div>
+    <div class="ending-track">HOMEWARD SIGNAL // ORCHESTRAL DEBRIEF</div>
+    <div class="ending-stamp">MISSION COMPLETE</div>
+    <div class="ending-subtitle">RIFT CITADEL CLOSED</div>
+    <div class="ending-comms">
+      <div class="ending-pilot"><img src="./assets/ui/portrait_vega.png" alt="Vega"><span>VEGA</span></div>
+      <div class="ending-pilot"><img src="./assets/ui/portrait_nova.png" alt="Nova"><span>NOVA</span></div>
+      <div class="ending-pilot leader"><img src="./assets/ui/portrait_bowie.png" alt="Bowie"><span>BOWIE</span></div>
+      <div class="ending-pilot"><img src="./assets/ui/portrait_kit.png" alt="Kit"><span>KIT</span></div>
+    </div>
+    <div class="ending-message"><b>REX //</b> RIFT SIGNATURE COLLAPSED. SQUADRON, FORM UP FOR HOME.</div>
+    <div class="ending-rule"></div>
+    <div class="ending-stats">
+      <div><span>FINAL SCORE</span><b id="end-score">000000</b></div>
+      <div><span>HOSTILES DOWN</span><b id="end-kills">000</b></div>
+      <div><span>FLIGHT ACCURACY</span><b id="end-acc">0%</b></div>
+    </div>
+    <div class="ending-epilogue">THE DUNE SEA IS QUIET. THE COAST IS SAFE. <em>GREAT FLYING, BOWIE.</em></div>
+    <div id="ending-unlock" class="ending-unlock">AFTERBURNER+ // VETERAN ROUTE UNLOCKED</div>
+    <button type="button" id="btn-end-title" class="ending-prompt blink">RETURN TO TITLE <span>· ENTER</span></button>
+  </div>`);
     this.settings = settings;
     this.root = $('ending-movie');
     this.sound = $('movie-sound');

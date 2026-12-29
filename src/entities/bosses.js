@@ -63,8 +63,8 @@ function loadBossModel(key, path, size, opts = {}) {
 // High-poly 3–4 MB flagship hulls matched to each boss's silhouette:
 loadBossModel('ray', 'ships/bob', 68, { tint: 0x3878a8, tintStrength: 0.34 });             // TEMPEST RAY — sleek wide manta cruiser (3.5 MB)
 loadBossModel('dread', 'ships/imperial', 78, { tint: 0x424d6e, tintStrength: 0.26 });      // DREAD SOVEREIGN — imperial dreadnought (4.3 MB)
-loadBossModel('matriarch', 'ships/insurgent', 94, { tint: 0x3b2c58, tintStrength: 0.34 }); // OBSIDIAN MATRIARCH — assault carrier (3.1 MB)
-loadBossModel('harbinger', 'external/aero_station_ring', 118, { ext: 'glb', emissiveFloor: .18, tint: 0x394866 }); // RIFT HARBINGER — orbital citadel ring
+fullGame: loadBossModel('matriarch', 'ships/insurgent', 94, { tint: 0x3b2c58, tintStrength: 0.34 }); // OBSIDIAN MATRIARCH — assault carrier (3.1 MB)
+fullGame: loadBossModel('harbinger', 'external/aero_station_ring', 118, { ext: 'glb', emissiveFloor: .18, tint: 0x394866 }); // RIFT HARBINGER — orbital citadel ring
 
 let _sharedScorchTex = null;
 
@@ -2044,6 +2044,8 @@ export class DreadSovereign extends BossBase {
   }
 }
 
+export const BOSS_BY_WAVE = { 3: TempestRay, 6: CascadeWarden, 9: EmberSerpent, 12: DreadSovereign };
+fullGame: {
 /* ============================================================================
  * WAVE 14 — OBSIDIAN MATRIARCH (Stealth Obsidian Assault Carrier Flagship)
  * Chased from behind (+Z): 3.1 MB `ships/insurgent.gltf` integrated with swept
@@ -2051,7 +2053,7 @@ export class DreadSovereign extends BossBase {
  * dorsal rotating phase-prism citadel, stern reactor bay (+Z), 4 hull-mounted
  * tracking turrets, and quad vectored violet plasma thruster pods!
  * ============================================================================ */
-export class ObsidianMatriarch extends BossBase {
+class ObsidianMatriarch extends BossBase {
   constructor(scene) {
     super(scene, 'OBSIDIAN MATRIARCH', 2600);
     this.phaseCount = 3;
@@ -2220,7 +2222,7 @@ export class ObsidianMatriarch extends BossBase {
  * - Triple nested armillary gyroscope rings spinning independently on X, Y, Z axes
  * - 8 outer perimeter stabilizer wing-vanes + 4 articulated tracking pylon cannons!
  * ============================================================================ */
-export class RiftHarbinger extends BossBase {
+class RiftHarbinger extends BossBase {
   constructor(scene) {
     super(scene, 'RIFT HARBINGER', 3500);
     this.phaseCount = 3;
@@ -2507,7 +2509,7 @@ class DualReactorBoss extends BossBase {
   }
 }
 
-export class Nightjar extends DualReactorBoss {
+class Nightjar extends DualReactorBoss {
   constructor(scene) {
     super(scene,'SABLE / NIGHTJAR',1760,nightjar(),
       {x:16,y:1.4,z:7.3,r:4.4,hp:315},{y:.56,z:15.8,r:5.6});
@@ -2552,7 +2554,7 @@ export class Nightjar extends DualReactorBoss {
   }
 }
 
-export class CoronaEngine extends DualReactorBoss {
+class CoronaEngine extends DualReactorBoss {
   constructor(scene) {
     super(scene,'CORONA ENGINE',4720,coronaEngine(),
       {x:31,y:0,z:7.2,r:5.8,hp:835},{y:0,z:16,r:7.2});
@@ -2632,7 +2634,7 @@ export class CoronaEngine extends DualReactorBoss {
   }
 }
 
-export class ZenithArk extends DualReactorBoss {
+class ZenithArk extends DualReactorBoss {
   constructor(scene) {
     super(scene,'ZENITH ARK',5280,zenithArk(),
       {x:34,y:0,z:14.4,r:6.6,hp:920},{y:0,z:22.4,r:8.3});
@@ -2701,4 +2703,5 @@ export class ZenithArk extends DualReactorBoss {
   }
 }
 
-export const BOSS_BY_WAVE = { 3: TempestRay, 6: CascadeWarden, 9: EmberSerpent, 12: DreadSovereign, 14: ObsidianMatriarch, 16: RiftHarbinger, 18: Nightjar, 21: CoronaEngine, 26: ZenithArk };
+Object.assign(BOSS_BY_WAVE, { 14: ObsidianMatriarch, 16: RiftHarbinger, 18: Nightjar, 21: CoronaEngine, 26: ZenithArk });
+}
