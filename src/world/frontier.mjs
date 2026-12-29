@@ -1,17 +1,15 @@
 import * as T from 'three';
 import { hazardPlan } from './hazardPath.mjs';
+import { meadow, scatter, cataract } from './ecology.mjs';
+import { stratovolcano } from './volcano.mjs';
 
 const TAU=2*Math.PI;
-const randomFor=seed=>()=>{
-  seed=(Math.imul(seed,1664525)+1013904223)>>>0;
-  return seed/4294967296;
-};
 const C=n=>new T.Color(n);
 const facets=new Map();
 function template(type) {
   if(!facets.has(type)){
     const geo=type==='leaf'?new T.OctahedronGeometry(1,0):
-      type==='crag'?new T.IcosahedronGeometry(1,4):
+      type==='crag'?new T.IcosahedronGeometry(1,7):
       type==='boulder'?new T.IcosahedronGeometry(1,1):
       type==='bush'?new T.IcosahedronGeometry(1,0):
       type==='hoop'?new T.TorusGeometry(1,.021,5,64):new T.BoxGeometry();
@@ -23,10 +21,10 @@ function template(type) {
 
 // Static cliff faces, individual leaves and far scenery share one
 // indexed mesh per section. Kind 1 = foliage, 2 = falling water, 3 = lava,
-// 4 = self-lit detail, 5 = pitted orbital iron, 6 = whitewater. Positions are local to avoid swimming textures.
-class Landscape {
+// 4 = self-lit detail, 5 = pitted orbital iron, 6 = whitewater, 7 = volcanic ash. Positions are local to avoid swimming textures.
+export class Landscape {
   constructor(seed) {
-    this.rand=randomFor(seed);this.xyz=[];this.rgb=[];this.kind=[];this.index=[];
+    this.rand=scatter(seed);this.detail=scatter(seed^0x7849ab);this.xyz=[];this.rgb=[];this.kind=[];this.index=[];
     this.m=new T.Matrix4();this.v=new T.Vector3();this.q=new T.Quaternion();
   }
   add(x,y,z,c,k=0,light=1) {
@@ -44,12 +42,19 @@ class Landscape {
     this.m.compose(v.set(x,y,z),this.q,new T.Vector3(w,h,d));
     for(let i=0;i<p.count;i++){
       v.fromBufferAttribute(p,i);
+      if(k===7) v.multiplyScalar(1+.18*Math.sin(7*v.x+z)*Math.sin(6*v.y+x)*Math.cos(v.z*8));
       if(k===5){
         // A smooth field sampled at shared vertices keeps cracks closed
         // even on the unindexed, flat-shaded iron faces.
         const q=v.x*4+v.z*2+x*.51, latitude=v.y*5+z*.07;
         const rough=.128*Math.sin(q)*Math.sin(latitude)+.054*Math.cos(q*2.9-latitude*1.81);
-        v.multiplyScalar(.972+rough);
+        // Two shallow bowls and their uplifted impact rims rotate with the rock.
+        const crater=Math.min(Math.hypot(v.x-.46,v.y-.38,v.z-.80),
+          Math.hypot(v.x+.71,v.y+.52,v.z-.47)*1.26);
+        const pit=.124*Math.exp(-crater*crater*12);
+        const rim=.062*Math.exp(-((crater-.37)**2)*90);
+        const chips=.031*Math.sin(16*v.x+z)*Math.cos(v.y*17+v.z*8);
+        v.multiplyScalar(.972+rough+rim-pit+chips);
       }
       v.applyMatrix4(this.m);
       this.index.push(this.add(v.x,v.y,v.z,c,k));
@@ -58,10 +63,11 @@ class Landscape {
   // Layered rock contours with undercuts. Match each collider to the
   // adjacent pair of radial sections rather than the full pillar base.
   pillar(x,z,height,r,zone,collide) {
-    const jade=zone.id==='jade',mesa=zone.id==='mesa',lava=zone.id==='rift';
+    const jade=zone.id==='jade'||zone.id==='gorge';
+    const mesa=zone.id==='mesa'||zone.id==='dune',lava=zone.id==='rift';
     const base=C(zone.rock.base), top=C(zone.rock.top),hi=C(zone.rock.rim);
-    const sides=mesa?28:24, teeth=this.rand()*19, twist=this.rand()*.41;
-    const rings=jade?[1,.84,.75,.77,.66,.63,.73,.61,.63,.57,.65,.69,.51]:
+    const sides=collide?48:32, teeth=this.rand()*19, twist=this.rand()*.41;
+    const rings=jade?[1,.89,.83,.84,.74,.67,.72,.68,.62,.64,.69,.72,.64]:
       mesa?[1,.86,.69,.68,.72,.53,.54,.49,.52,.59,.56,.7,.73,.62]:
       [1,.79,.66,.57,.41,.37,.31,.25];
     let last=-1,y0=-5;
@@ -70,15 +76,18 @@ class Landscape {
       const y=-5+(height+5)*t;
       const color=base.clone().lerp(top,.18+.75*t);
       if(mesa && [4,7,11,12].includes(i))color.lerp(hi,.44);
-      if(jade && i>=rings.length-2)color.lerp(hi,.68);
+      if(jade && i>=rings.length-2)color.lerp(C(0x608436),.78);
       if(lava && i===rings.length-1)color.copy(hi);
       const start=this.kind.length;
       for(let j=0;j<sides;j++){
         const angle=j*TAU/sides, a=angle+twist*t;
         const ridge=1+.043*Math.sin(11*angle+teeth+t*.9)+.082*Math.sin(4*angle+teeth)+.065*Math.cos(5*angle+teeth+t*4);
-        const R=r*rings[i]*ridge;
-        this.add(x+R*Math.cos(a),y+Math.sin(2*angle+teeth+1.31*t)*2.3,z+R*Math.sin(a),
-          color,0,(.79+.21*this.rand())*(i%4===2?.76:1));
+        const joint=.068*Math.cos(7*angle+teeth+t*2.7)+.047*Math.sin(angle*14-t*7.1);
+        const wear=.086*(this.detail()-.5);
+        const R=r*rings[i]*(ridge+joint+wear);
+        const bed=(.45+1.54*Math.sin(3*a+teeth)+.83*Math.cos(7*a+3*t)+wear*41)*Math.sin(t*Math.PI);
+        this.add(x+R*Math.cos(a),y+bed+Math.sin(2*angle+teeth+1.31*t)*1.65,z+R*Math.sin(a),
+          color,0,(.75+.32*this.rand()+joint*1.1)*(i%4===2?.78:1));
       }
       if(i) {
         for(let j=0;j<sides;j++){
@@ -89,7 +98,7 @@ class Landscape {
       }
       last=start;y0=y;
     }
-    const pole=this.add(x,height+1,z,jade?hi:top,lava?3:0);
+    const pole=this.add(x,height+1,z,jade?C(0x708938):top,0);
     for(let j=0;j<sides;j++)this.index.push(last+j,pole,last+(j+1)%sides);
   }
   // Cooling basalt fractures into hexagonal columns. The largest stacks
@@ -111,43 +120,6 @@ class Landscape {
         this.quad(a(h-4),rim(k),rim(k+1),b(h-4),purple,0,shade*1.36);
         if(k<2)this.quad(rim(k*3),rim(k*3+1),rim(k*3+2),rim(k*3+3),purple,0,1.48);
       }
-    }
-  }
-  tree(x,y,z,s) {
-    const r=this.rand;
-    this.put('box',x,y+s*.6,z,s*.27,s*1.67,s*.23,C(0x462f29),0,.13,0,.08);
-    for(let j=0;j<6;j++) {
-      const a=TAU*j/6;
-      const f=s*(.45+.59*r());
-      this.put('bush',x+Math.cos(a)*s*.68,y+s*(1.69+.8*r()),z+Math.sin(a)*s*.68,
-        f*1.25,f*.72,f,C([0x25814b,0x6fa942,0xbdce4d,0x17644c][j%4]),1,.17,a,.05);
-    }
-    for(let i=0;i<10;i++){
-      const a=i*2.4;
-      this.put('leaf',x+s*Math.cos(a),y+s*1.57,z+s*Math.sin(a),
-        s*.83,s*.11,s*.4,C(i%2?0x9dc83d:0x339361),1,0,-a,.44);
-    }
-  }
-  spill(x,y,z,side,hot) {
-    const c=C(hot?0xff8624:0xb5fcff);
-    for (let q=-2;q<=2;q++) {
-      let prior;
-      const width=hot?2.31:4.96;
-      for(let j=0;j<=17;j++) {
-        const t=j/17, along=side*(x-4-14*t-14*t*t),h=y*(1-t*t);
-        const w=width*(.87+.48*t),offset=z+q*width*(1+.24*t);
-        const section=[[along+side*Math.abs(q)*1.18,h,offset-w*.53],[along,h,offset+w*.53]];
-        if(prior)this.quad(...prior,section[1],section[0],c,hot?3:2,.65+.35*this.rand());
-        prior=section;
-      }
-    }
-    // Broken water at the foot of a cataract, or a dark lava delta.
-    // These are purely visual waves, flush with the water/rock surface.
-    const toe=side*(x-32);
-    for(let i=0;i<21;i++){
-      const a=i*2.4;
-      this.put('bush',toe+Math.sin(a)*8,.23,z+Math.cos(a)*14,3.3+i%4,1+i%3*.55,
-        3.7+i%3,hot?C(0x391325):c,hot?0:6,.23,a);
     }
   }
   // An overhead span breaks above the pilot. Its intact shoulders sit
@@ -194,7 +166,9 @@ export function vistaMaterial(clock) {
       varying float type;
       void main(){
         pos=position;c=color;n=normal;type=kind;
-        if(kind==1.) pos.x+=.6*sin(.09*pos.z+clock*1.4+pos.x*.06);
+        if(kind==1.) pos.x+=.27*sin(.09*pos.z+clock*1.4+pos.x*.06)*sin(.24*pos.y+clock);
+        if(kind==6.) pos.y+=.52*sin(.71*pos.z+clock*3.9+.38*pos.x);
+        if(kind==7.) pos.x+=4.3*sin(.031*pos.y+clock*.46+pos.z*.012);
         gl_Position=projectionMatrix*modelViewMatrix*vec4(pos,1.);
       }`,
     fragmentShader:`
@@ -205,31 +179,49 @@ export function vistaMaterial(clock) {
       varying float type;
       void main() {
         vec3 N=normalize(n);
-        vec2 uv=vec2((pos.x+pos.z)*.34,pos.y)*.23;
-        float b=grain(uv*.39);
-        float d=grain(uv*4.+3.*b);
-        float v=.68+.2*d+.25*b+.14*grain(uv*12.);
-        float strata=.69+.31*smoothstep(.03,.14,abs(fract(pos.y*.215+b*.73+.06*d)-.5));
-        float diff=.43+.79*max(0.,dot(N,vec3(-.52,.68,.49)));
-        // Wind-cut fissures run down the relief while sediment bends around it.
-        float groove=grain(uv*vec2(6.3,.38)+.48*b);
-        float fissure=abs(groove-.31+.08*d);
-        float cut=smoothstep(.012,.067,fissure);
-        float face=.65+.26*groove+.23*cut+.15*abs(d-b);
-        vec3 col=c*(v*diff*strata*face);
-        col+=c*(.33*diff*smoothstep(.86,.99,groove)*d);
-        if(type>.5 && type<1.5)col=c*(.55+.82*d)*(.82+.35*N.y);
+        // Two oblique projections keep strata continuous on vertical faces.
+        vec2 uv=vec2(pos.x*.61+pos.z*.78,pos.y+.22*pos.x-.11*pos.z)*.16;
+        vec2 warp=vec2(grain(uv*.41),grain(uv.yx*.33+7.));
+        float b=warp.x;
+        vec2 rock=uv+warp*1.8;
+        float d=grain(rock*3.8);
+        float fine=grain(rock*10.9+.36*d);
+        float bed=pos.y*.14+warp.y*.72+.21*b+.08*d;
+        float strata=.66+.34*smoothstep(.01,.14,abs(fract(bed)-.5));
+        float diff=.58+.76*max(0.,dot(N,vec3(-.52,.68,.49)));
+        float groove=grain(vec2(rock.x*2.7,rock.y*.35)+.33*d);
+        float cut=smoothstep(.02,.132,abs(groove-.41+.12*d+.051*fine));
+        float shade=(.64+.43*d+.29*fine)*(.39+.33*groove+.46*cut+.43*(b-.5));
+        vec3 col=c*(diff*strata*shade);
+        col+=c*.23*smoothstep(.57,.95,groove)*d;
+        if(type>.5 && type<1.5){
+          float sun=clamp(dot(N,vec3(-.45,.74,.5))*.57+.62,0.,1.);
+          col=c*(.68+.53*sun)*(.33+.75*d+.53*fine);
+          col+=vec3(.09,.072,.01)*pow(sun,3.)*smoothstep(.39,.76,fine);
+        }
         if(type>1.5 && type<3.5){
           bool hot=type>2.5;
-          vec2 stream=vec2((pos.x+pos.z)*.45,(pos.y+clock*(hot?15.:57.))*.064);
-          float flow=grain(stream)+.39*grain(stream*3.2);
-          col=hot?mix(vec3(.34,.008,.001),vec3(1.85,.71,.032),flow):
-            mix(vec3(.02,.33,.47),vec3(.94,1.32,1.29),flow);
+          float streamY=pos.y+clock*(hot?11.:59.);
+          vec2 stream=vec2(pos.z*.31+.073*pos.x,streamY*(hot?.081:.028));
+          float braid=grain(stream*.83);
+          float flow=grain(stream*vec2(4.7,2.8)+braid*1.7);
+          float streak=grain(stream*vec2(10.4,3.9)+flow);
+          if(hot) {
+            float heat=smoothstep(.21,.72,braid*.61+flow*.31+streak*.25);
+            col=mix(vec3(.19,.007,.002),vec3(1.69,.13,.003),heat);
+            col+=vec3(1.,.67,.06)*pow(heat,5.)*streak;
+          } else {
+            float foam=smoothstep(.36,.96,.41*braid+.4*flow+.31*streak);
+            col=mix(vec3(.036,.29,.41),vec3(.95,1.16,1.23),foam);
+            col*=.74+.38*c.b;
+            col+=vec3(.14,.21,.25)*(1.-smoothstep(1.,19.,pos.y));
+          }
         }
         if(type>3.5 && type<4.5)col=c*1.42;
         if(type>4.5 && type<5.5){
           vec2 plate=vec2(pos.x-.62*pos.z,pos.y+.75*pos.z);
-          float iron=grain(plate*.12+b)+.33*grain(plate*.8);
+          float regolith=grain(plate*1.73+vec2(d,warp.y));
+          float iron=grain(plate*.12+b)+.21*grain(plate*.8)+.19*regolith;
           float pit=smoothstep(.24,.49,iron);
           float edge=smoothstep(.5,.81,iron);
           float light=max(0.,dot(N,vec3(-.54,.69,-.48)));
@@ -239,8 +231,16 @@ export function vistaMaterial(clock) {
           col=col*vec3(.58,.66,.85)*(.17+pit)*(.44+.44*d);
           col+=c*(.08+.86*light+.31*frost)*(.19+.77*iron);
           col+=vec3(.78,.36,.135)*amber*(.16+.64*edge);
+          col*=.56+.68*regolith+.34*cut;
+          col+=vec3(.13,.17,.22)*smoothstep(.78,.97,regolith)*frost;
         }
-        if(type>5.5)col=mix(vec3(.036,.57,.53),vec3(1.02,1.28,1.36),grain(uv+clock*1.6)+d*.42);
+        if(type>5.5 && type<6.5)col=mix(vec3(.075,.42,.48),vec3(.97,1.07,1.16),grain(uv+clock*1.6)*.71+d*.44);
+        if(type>6.5){
+          float plume=grain(uv*.27-vec2(.28,.93)*clock)+.44*grain(uv*.86-.84*clock);
+          float ash=grain(uv*.91+warp-clock*.64);
+          col=c*(.29+.74*plume)*(.74+.37*N.y)+vec3(.069,.037,.054)*plume*ash;
+          col+=vec3(.18,.042,.008)*smoothstep(.58,.93,ash)*(.3+.7*N.y);
+        }
         float depth=gl_FragCoord.z/gl_FragCoord.w;
         col=mix(col,fogTint,smoothstep(190.,fogEnd,depth)*.97);
         gl_FragColor=vec4(col,1.);
@@ -277,23 +277,29 @@ export function frontierFloor(zone,clock) {
         float d=grain(q*2.1+2.*b);
         vec3 col;
         #if LAND==1
-          float r=grain(vec2(q.x,q.y*3.+clock*.91)+b*4.);
-          float l=grain(vec2(q.x*.85,q.y*7.-clock*1.7)+2.*r);
+          float r=grain(vec2(q.x,q.y*2.+clock*.69)+b*3.+.45*d);
+          float l=grain(vec2(q.x*2.1,q.y*8.-clock*1.7)+2.*r+1.2*d);
           vec3 N=normalize(vec3((r-.5)*.42,1.,(l-.5)*.36+.07*sin(q.y*1.2+clock)));
           vec3 V=normalize(eye), R=reflect(-V,N);
           float fresnel=.028+.97*pow(1.-max(0.,dot(V,N)),5.);
           vec3 canopy=mix(vec3(.016,.083,.049),vec3(.5,.9,.95),smoothstep(.14,.49,abs(R.y)+.2*d));
           float shoal=smoothstep(55.,176.,abs(coord.x))*.26;
           col=mix(vec3(.002,.048,.109),vec3(.016,.53,.44),b*.4+r*.24+d*.19+shoal);
-          col=mix(col,canopy,fresnel*.71);
+          col=mix(col,canopy,fresnel*(.6+.19*d));
+          col*=.86+.27*grain(q*vec2(5.,11.)+r);
           col+=vec3(1.,.97,.83)*pow(max(0.,dot(R,normalize(vec3(.26,.27,-1.)))),97.);
           col+=vec3(.54,.97,.94)*smoothstep(.67,.91,l*.52+r*.31+d*.17)*.64;
         #elif LAND==2
-          float line=sin(q.y*7.+14.*b+3.2*d);
+          float wind=q.y+.28*q.x+b*2.+.17*d;
+          float line=sin(wind*7.);
+          float ripple=.5+.5*sin(wind*35.+grain(q*3.)*2.);
+          float crest=smoothstep(.64,.92,ripple)*smoothstep(.3,.75,b);
           col=mix(vec3(.14,.044,.063),vec3(.73,.32,.12),b*.63+d*.3+.07*line);
-          col+=.066*grain(q*17.);
+          col+=.033*grain(q*17.)+vec3(.15,.069,.021)*crest;
         #else
-          vec2 p=q*.61+.29*vec2(b,d)+.03*vec2(sin(clock),clock);
+          vec2 crust=vec2(grain(q*.85+d*.27),grain(q*1.03+b));
+          vec2 fault=vec2(grain(q*2.2+b),grain(q*3.1+d*1.31));
+          vec2 p=q*.44+.57*vec2(b,d)+.48*crust+.16*fault+.016*vec2(sin(clock),clock);
           float r1=2.,r2=2.;
           for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
             vec2 k=vec2(float(i),float(j));
@@ -302,9 +308,13 @@ export function frontierFloor(zone,clock) {
             if(u<r1){r2=r1;r1=u;}else r2=min(r2,u);
           }
           float seam=sqrt(r2)-sqrt(r1);
-          float heat=.54+.28*sin(clock+4.*q.x+d)+.15*b;
+          float heat=.36+.23*sin(clock+q.x+d*4.)+.27*b;
+          float melt=grain(q*.87+crust+.04*clock);
+          seam*=.28+1.56*melt;
           col=mix(vec3(.024,.008,.023),vec3(.21,.033,.023),d);
-          col+=mix(vec3(.89,.025,.001),vec3(1.5,.52,.019),heat)*(1.-smoothstep(.021,.12,seam));
+          col*=.28+.79*crust.x+.29*grain(q*13.);
+          col+=vec3(.89,.039,.003)*exp(-seam*9.)*(.12+melt);
+          col+=mix(vec3(.89,.025,.001),vec3(1.91,.68,.026),heat)*(1.-smoothstep(.007,.094,seam));
         #endif
         col=mix(col,tint,smoothstep(90.,980.,gl_FragCoord.z/gl_FragCoord.w));
         gl_FragColor=vec4(col,1.);
@@ -319,6 +329,10 @@ export function buildFrontier(chunk,zone,ordinal,wave,collide,material,floor) {
   const space=wave>=25,jade=wave===22,mesa=wave===23;
   const g=new Landscape(ordinal*1927+wave*473);
   const rand=g.rand;
+  const layout=scatter(ordinal*1927+wave*473);
+  if(wave===24 && ordinal%4===1) {
+    stratovolcano(g,g.detail,ordinal%8===1 ? -356:356,-193,196,235,wave);
+  }
   if(!space){
     const tile=new T.Mesh(new T.PlaneGeometry(1650,300,44,18),floor);
     const {position,uv}=tile.geometry.attributes;
@@ -353,32 +367,31 @@ export function buildFrontier(chunk,zone,ordinal,wave,collide,material,floor) {
       const lava=wave===24;
       for(let i=0;i<9;i++){
         const close=i<3;
-        const z=close?-52-i*99:-rand()*300;
-        const x=close?156+rand()*27:271+rand()*350;
-        const r=close?33+rand()*18:56+rand()*61;
-        const height=close?63+rand()*70:94+rand()*220;
+        const z=close?-52-i*99:-layout()*300;
+        const x=close?156+layout()*27:271+layout()*350;
+        const r=close?33+layout()*18:56+layout()*61;
+        const height=close?63+layout()*70:94+layout()*220;
         if(lava && !close && i%2===0) {
           g.colonnade(s*x,z,height,zone);
           continue;
         }
         g.pillar(s*x,z,height,r,zone,close?collide:null);
-        if(jade){
-          for(let j=0;j<(close?5:2);j++) {
-            const a=j*TAU/5;
-            g.tree(s*x+Math.cos(a)*r*.29,height-1,z+Math.sin(a)*r*.29,5+rand()*10);
-          }
-          for(let j=0;j<16;j++) {
-            const a=j*TAU/16;
-            const l=8+rand()*17;
-            g.put('leaf',x*s+r*.61*Math.cos(a),height-l*.53,z+r*.61*Math.sin(a),
-              2.4,l,2.3,C(j%3?0x498627:0x287559),1,.12,a,.11);
+        if(jade) {
+          meadow(g,g.detail,s*x,height-.41,z,r*.63,wave,close?4:1,close);
+          if(close && (i+ordinal+(s>0?1:0))%2===0)
+            cataract(g,g.detail,s*(x-r*.48),height+1,z,s,r*.51,r*.58);
+        }
+        if(lava && close && (i+ordinal)%2===0){
+          // Basalt is exposed in hot joints that track the flank to the floor.
+          for(let k=0;k<2;k++){
+            const line=[.25,.31,.37,.41,.57,.66,.79,1];
+            const point=(j,v)=>[s*(x-r*line[j]),height-(height+4)*j/7,z+6*k-2+v+2*Math.sin(j*1.35+k)];
+            for(let j=0;j<7;j++)g.quad(point(j,-2),point(j,2),point(j+1,2),point(j+1,-2),C(0xff903b),3);
           }
         }
-        if(close && (i+ordinal+(s>0?1:0))%2===0 && !mesa)
-          g.spill(x-r*(lava?.38:.74),height,z,s,lava);
         if(mesa)for(let j=0;j<3;j++){
           const color=C(j===1?0xd9884d:0x683343);
-          g.put('boulder',s*x,height+j*2,z,r*(.75-j*.12),4,r*(.62-j*.11),color,0,0,j);
+          g.put('boulder',s*x,height-1+j*2,z,r*(.63-j*.12),5,r*(.54-j*.11),color,0,0,j);
         }
       }
     }
@@ -409,16 +422,20 @@ export function distantLandmarks(chunk,zone,ordinal,wave,material) {
     }
     g.put('hoop',x,136,z,42+variant*9,42+variant*9,54,rim,0,0,.47);
   } else if(zone.id==='gorge'){
-    g.pillar(x,z,132,63,zone,null);
-    for(let j=0;j<6;j++)g.tree(x+(j-3)*12,129,z+32*Math.sin(j),7+variant*3);
-    g.spill(Math.abs(x)-46,128,z,s,false);
+    const r=65+8*variant, h=92+27*variant+g.detail()*46;
+    g.pillar(x,z,h,r,zone,null);
+    meadow(g,g.detail,x,h-.6,z,r*.63,wave,7);
+    cataract(g,g.detail,x-s*r*.45,h+2,z,s,r*.53,r*.61);
   } else if(zone.id==='ember'){
-    for(let j=0;j<5;j++){
-      const h=66+g.rand()*136;
-      g.pillar(x+s*27*j,z+(j-2)*35,h,33,zone,null);
-      if(j%2===0)g.spill(Math.abs(x)+27*j-17,h,z+(j-2)*35,s,true);
+    if(ordinal%4===1){
+      const h=168+(wave%5)*14;
+      stratovolcano(g,g.detail,s*324,-181,191,h,wave);
+    }else {
+      g.colonnade(x,z,74+g.detail()*81,zone);
+      g.pillar(x+s*87,z-91,142+g.detail()*65,67,zone,null);
     }
   } else if(zone.id==='dune'){
+    g.pillar(x+s*62,z-63,99+variant*34,104,zone,null);
     for(let j=0;j<5;j++){
       const h=70+variant*13+38*Math.sin(j*.82);
       g.put('box',x+j*22*s,h*.45,z+j*29,19,h,21,rock,0,.21,.67,s*.22);
@@ -426,11 +443,7 @@ export function distantLandmarks(chunk,zone,ordinal,wave,material) {
       g.put('box',x+j*22*s,h*.87,z+j*29,21,1.66,23,lamp,4,.21,.67,s*.22);
     }
   } else {
-    for(let j=0;j<13;j++){
-      const h=50+g.rand()*103;
-      g.put('leaf',x+g.rand()*74*s,h*.69,z+(j-6)*14,19,h,22,
-        rim.clone().lerp(rock,.27+.56*g.rand()),0,.14,j,s*(.05+variant*.08));
-    }
+    // The polar banks already occupy three depth layers on these routes.
     if(wave%2===0)g.put('hoop',x,183,z,96,96,114,lamp,4,.87,s*.3,.35);
   }
   g.finish(chunk,material);

@@ -1,3 +1,4 @@
+import { meadow, cataract } from '../../src/world/ecology.mjs';
 import { CRUISE, BOOST, BRAKE } from '../../src/game/drive.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,7 +9,7 @@ import {WAVE_ZONE} from '../../src/world/palettes.js';
 import {makeCourse,courseContact} from '../../src/world/course.mjs';
 import {hazardPlan,hazardPose,hazardContact,hazardDirection,clearRailWindow} from '../../src/world/hazardPath.mjs';
 import {HazardField} from '../../src/world/hazards.mjs';
-import {vistaMaterial,frontierFloor,buildFrontier} from '../../src/world/frontier.mjs';
+import {vistaMaterial,frontierFloor,buildFrontier,distantLandmarks,Landscape} from '../../src/world/frontier.mjs';
 import {combatPlates,kestrel,scarab,nautilus,zenithArk} from '../../src/refit/frontierFleet.mjs';
 import {makeVolley} from '../../src/entities/volley.mjs';
 
@@ -207,4 +208,53 @@ test('Penumbra preserves a diagonal exit through all three phases',()=>{
     assert.equal(volley.length,16+phase*2);
     for(const x of [-25,25])for(const y of [-25,25])assert(volley.every(s=>Math.hypot(s.x-x,s.y-y)>=24));
   }
+});
+
+test('meadows, branches and cascades batch together with rooted plants and immersed toes',()=>{
+  const root=new Group(), material=vistaMaterial({value:0});
+  const g=new Landscape(439);
+  meadow(g,g.detail,171,90,-43,21,4,5);
+  cataract(g,g.detail,162,90,-43,1,24,41);
+  g.finish(root,material);
+  assert.equal(root.children.length,1);
+  const [mesh]=root.children;
+  assert(mesh.userData.noCollide);
+  const {position,kind}=mesh.geometry.attributes;
+  assert.deepEqual(new Set(kind.array),new Set([0,1,2,6]));
+  let waterLow=Infinity, waterHigh=-Infinity;
+  for(let i=0;i<kind.count;i++) {
+    assert(position.getX(i)>85);
+    if(kind.getX(i)===2) {
+      waterLow=Math.min(waterLow,position.getY(i));
+      waterHigh=Math.max(waterHigh,position.getY(i));
+    }
+  }
+  assert(waterLow<0 && waterHigh===90);
+  assert(mesh.geometry.index.array.every(i=>i<position.count));
+  mesh.geometry.dispose();
+  material.dispose();
+});
+
+test('volcano channels follow the cone, outside the route and repeat on reload',()=>{
+  const mat=vistaMaterial({value:0});
+  for(const w of [7,8,9,13,14,24]) {
+    const zone=WAVES[w].zone;
+    const generate=()=>{
+      const group=new Group();
+      if(w===24)buildFrontier(group,zone,1,w,()=>{},mat,mat);
+      else distantLandmarks(group,zone,1,w,mat);
+      const geo=group.children.at(-1).geometry;
+      const {position,kind}=geo.attributes;
+      const types=new Set(kind.array);
+      assert(types.has(7) && types.has(3),'missing crater or flow in wave '+w);
+      for(const a of Object.values(geo.attributes))assert(a.array.every(Number.isFinite));
+      assert(geo.index.array.every(i=>i<position.count));
+      for(let i=0;i<kind.count;i++)if(kind.getX(i)===3 || kind.getX(i)===7)
+        assert(Math.abs(position.getX(i))>80);
+      group.children.forEach(part=>part.geometry.dispose());
+      return position.array;
+    };
+    assert.deepEqual(generate(),generate());
+  }
+  mat.dispose();
 });

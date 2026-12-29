@@ -1,7 +1,9 @@
 import { ringPierOffset } from '../game/contact.mjs';
 import { radarDish, controlBlock, shieldBattery } from './relay.mjs';
 import { makeCourse, sectionType, courseContact, advanceCourse, animateCourse, markScrape, flightLine } from './course.mjs';
-import { buildFrontier, frontierFloor, vistaMaterial, distantLandmarks } from './frontier.mjs';
+import { skyNoise } from './skyMeshes.mjs';
+import { meadow, cataract } from './ecology.mjs';
+import { Landscape, buildFrontier, frontierFloor, vistaMaterial, distantLandmarks } from './frontier.mjs';
 import { polarFloor, iceBank } from './polar.mjs';
 import { buildCourse } from './courseMesh.mjs';
 import { basin } from './basin.mjs';
@@ -237,7 +239,7 @@ const emberFloorMaps = buildGeoTexturePair(256, 16, (u, v, o) => {
   o.g = tone * 0.94 + crack * 18;
   o.b = tone * 1.02 - crack * 28;
   // Molten fissure emissive glow concentrated tightly in the deepest cracks
-  const glow = Math.pow(crack, 1.45);
+  const glow = Math.pow(crack, 1.16);
   o.er = glow * 255;
   o.eg = glow * glow * 165 + glow * 45;
   o.eb = glow * glow * glow * 70;
@@ -378,7 +380,7 @@ const FLOOR_MATS = {
     vertexColors: true, gradientMap: toonGradient(),
     map: emberFloorMaps.map, normalMap: emberFloorMaps.normalMap,
     normalScale: new THREE.Vector2(0.68, 0.68),
-    emissive: new THREE.Color(0xff5a22), emissiveMap: emberFloorMaps.emissiveMap, emissiveIntensity: 0.26,
+    emissive: new THREE.Color(0xff8851), emissiveMap: emberFloorMaps.emissiveMap, emissiveIntensity: 0.36,
   }), { flatShading: true })),
   // DUNE SEA — sweeping wind-carved golden sand ripples catching crisp directional sun highlights
   dune: markShared(Object.assign(new THREE.MeshToonMaterial({
@@ -389,6 +391,25 @@ const FLOOR_MATS = {
 };
 const sandMat = FLOOR_MATS.dune;
 const emberGroundMat = FLOOR_MATS.ember;
+// Slowly advect hot pockets under the crust. The metric UVs already include
+// the virtual Z of each chunk so the main flow spans recycling boundaries.
+emberGroundMat.onBeforeCompile = shader => {
+  shader.uniforms.magmaTime=surfTime;
+  shader.vertexShader='varying vec2 lavaUV;\n'+shader.vertexShader.replace(
+    '#include <begin_vertex>', '#include <begin_vertex>\n lavaUV=uv*14.;');
+  shader.fragmentShader=skyNoise+'varying vec2 lavaUV; uniform float magmaTime;\n'+shader.fragmentShader.replace(
+    '#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+      vec2 p=lavaUV*vec2(1.,.61);
+      float crust=cloudField(p+cloudField(p*.71)*1.41);
+      float heat=noise2(p*2.+crust*.81+vec2(-.051,.12)*magmaTime);
+      float edge=abs(crust-.449+.071*(heat-.5));
+      float flow=1.-smoothstep(.003,.063,edge);
+      float core=smoothstep(.41,.78,heat)*flow;
+      diffuseColor.rgb*=.57+.72*crust;
+      totalEmissiveRadiance*=.39+heat*.81;
+      totalEmissiveRadiance+=vec3(.56,.046,.006)*flow*flow+vec3(1.31,.39,.01)*core*core;
+    `);
+};
 
 function makeWaterMaterial(opts) {
   const material = new THREE.ShaderMaterial({
@@ -501,7 +522,7 @@ function makeWaterMaterial(opts) {
         float hC = waveHeight(wp, t);
         float hX = waveHeight(wp + vec2(eps, 0.0), t);
         float hZ = waveHeight(wp + vec2(0.0, eps), t);
-        float slope = (uMode > 1.5 && uMode < 2.5) ? 0.18 : 0.46;
+        float slope = (uMode > 1.5 && uMode < 2.5) ? 0.18 : 0.32;
         vec3 N = normalize(vWorldNormal + vec3((hC - hX) * slope, 0.0, (hC - hZ) * slope));
 
         // Fade small features before subpixel sampling produces scintillation.
@@ -512,14 +533,14 @@ function makeWaterMaterial(opts) {
         float chop = flowNoise(warped * vec2(.28, .56));
         float flecks = flowNoise(warped.yx * vec2(.93, .42) - t * .42);
         vec2 ripples = vec2(chop + .34 * flecks - .67, flecks + .6 * swell - .8);
-        if (uMode < 1.5) N = normalize(N + vec3(ripples.x,0.,ripples.y) * .37 * detail);
+        if (uMode < 1.5) N = normalize(N + vec3(ripples.x,0.,ripples.y) * .26 * detail);
         float hNorm = clamp(hC * 0.5 + 0.5, 0.0, 1.0);
         float longWave = sin(wp.y * uScale - t + sin(wp.x * uScale * 0.62) * 1.7) * 0.5 + 0.5;
         float crossWave = sin(wp.x * uScale * 1.42 + t * 0.72 - wp.y * uScale * 0.32) * 0.5 + 0.5;
         float tiny = ripplePattern(wp * (uScale * 1.38) + vec2(t * 0.18, -t * 0.85));
         float crest = smoothstep(0.70, 0.96, hNorm * 0.64 + crossWave * 0.36);
 
-        vec3 col = mix(uDeep, uShallow, clamp(hNorm * 0.56 + longWave * 0.24 + tiny * 0.16, 0.0, 1.0));
+        vec3 col = mix(uDeep, uShallow, clamp(hNorm * .43 + longWave * .13 + tiny * .09, 0., 1.));
         float foam = (crest * .58 + tiny * .30) * uFoam;
         col *= .8 + .3 * swell + .17 * (chop - .5) * detail;
 
@@ -548,13 +569,15 @@ function makeWaterMaterial(opts) {
           foam = clamp(foam + eddy * (.14 + .25 * detail) + rapidLine * 0.28 + bankFoam * 0.52, 0.0, 0.92);
         } else if (uMode < 2.5) {
           // EMBER CANYON LAVA (STAR_FOX_2): cooled obsidian crust plates & incandescent magma veins
-          float plateA = sin(wp.x * 0.22 + sin(wp.y * 0.16) * 1.5 - t * 0.22) * 0.5 + 0.5;
-          float plateB = sin(wp.y * 0.29 - wp.x * 0.14 + sin(wp.x * 0.12) * 1.8 - t * 0.16) * 0.5 + 0.5;
-          float cooling = smoothstep(0.42, 0.86, plateA * 0.55 + plateB * 0.45) * uCrust;
-          float fissure = pow(max(1.0 - cooling, 0.0001), 2.4);
-          col = mix(uShallow * 1.15, uDeep * 0.62, cooling * 0.86);
-          col += uFoamColor * uGlow * (0.18 + fissure * 0.88 + crest * 0.35);
-          foam = fissure * 0.42;
+          vec2 field=wp*vec2(.10,.067)+vec2(.04,-.09)*t;
+          float vein=flowNoise(field+vec2(swell,chop)*.61);
+          float crack=abs(vein+.093*flecks-.51);
+          float fissure=1.-smoothstep(.012,.064+chop*.094,crack);
+          float cooling=smoothstep(.04,.21,crack)*uCrust;
+          col=mix(vec3(.16,.025,.024),uDeep*.57,cooling)*(.48+.94*chop);
+          col+=vec3(1.66,.21,.017)*fissure*(.28+.84*swell);
+          col+=vec3(1.34,.76,.041)*pow(fissure,4.)*flecks;
+          foam=.12*fissure;
         } else {
           // DUNE SEA OASIS (STAR_FOX_3): luminous turquoise spring with sparkling refracted caustics
           float caust = ripplePattern(wp * 0.16 + vec2(t * 0.35, -t * 0.45))
@@ -576,7 +599,7 @@ function makeWaterMaterial(opts) {
           float froth = smoothstep(.53, .82, chop * .55 + flecks * .45);
           foam = foam * (.78 + detail * froth) + froth * crest * .33 * detail;
         } else if (uMode < 2.5) {
-          float seam = abs(sin(wp.x*.34 + sin(wp.y*.28) + t*.19) + .65*sin(wp.y*.6));
+          float seam = abs(chop-.47+.16*(swell-.5));
           col += detail * (1.0-smoothstep(.015,.095,seam)) * uGlow * uFoamColor * .48;
         }
         col = mix(col, uFoamColor, clamp(foam * 0.64,0.,1.));
@@ -585,6 +608,10 @@ function makeWaterMaterial(opts) {
           // The reflected horizon and sun track the actual sky transition.
           // Vary the roughness along the wind for broken specular streaks.
           vec3 sky=mix(uHorizon,uSky,smoothstep(.0,.56,abs(R.y)));
+          // Reflections narrow into dark, rippled bands along the banks.
+          float bank=smoothstep(49.,180.,abs(wp.x)+swell*29.);
+          float shade=1.-smoothstep(.03,.48,abs(R.y)+.23*chop);
+          sky=mix(sky,uDeep*(.67+.51*chop),bank*shade*.8);
           float gust=smoothstep(.26,.81,swell*.62+chop*.38);
           float shimmer=pow(max(dot(R,L),0.),mix(340.,105.,gust));
           float broken=smoothstep(.28,.76,.55*flecks+.45*chop);
@@ -1052,26 +1079,6 @@ function snowCap(radius) {
   return new THREE.Mesh(geo, snowCapMat);
 }
 
-/** Multi-tiered alpine conifer with flared root trunk & sunlit foliage graduation */
-function conifer(scale, trunkCol = 0x6b4a2e, leafCol = 0x3f9b46) {
-  const g = new THREE.Group();
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.42 * scale, 0.88 * scale, 3.6 * scale, 6), toonMat(trunkCol, { flat: true }));
-  trunk.position.y = 1.8 * scale;
-  g.add(trunk);
-  const baseLeaf = new THREE.Color(leafCol);
-  const darkLeaf = baseLeaf.clone().multiplyScalar(0.76);
-  const litLeaf = baseLeaf.clone().lerp(new THREE.Color(0xb8e87c), 0.24);
-  for (let i = 0; i < 4; i++) {
-    const t = i / 3;
-    const col = darkLeaf.clone().lerp(litLeaf, t).getHex();
-    const cone = new THREE.Mesh(new THREE.ConeGeometry((2.7 - i * 0.52) * scale, (3.1 - i * 0.25) * scale, 7), toonMat(col, { flat: true }));
-    cone.position.set(rand(-0.18, 0.18) * scale, (2.8 + i * 1.78) * scale, rand(-0.18, 0.18) * scale);
-    cone.rotation.set(rand(-0.06, 0.06), i * 0.7, rand(-0.06, 0.06));
-    g.add(cone);
-  }
-  return g;
-}
-
 /** Faceted volcanic obsidian & glowing magma crystal geode cluster */
 function crystal(h, color) {
   const g = new THREE.Group();
@@ -1228,80 +1235,6 @@ function meteorImpactSite(radius, base, top, accent, material = cliffMat) {
   return g;
 }
 
-/* ---------------- high-res painterly waterfall cascade texture (cached) -- */
-let _waterfallTex = null;
-// Give the falling water a rounded lip and a flared, corrugated splash
-// rather than leaving a straight edge when viewed from the side.
-function cascade(width, height) {
-  const geo = new THREE.PlaneGeometry(width, height, 12, 14);
-  const { position, uv } = geo.attributes;
-  for (let i = 0; i < position.count; i++) {
-    const x = uv.getX(i) * 2 - 1, down = 1 - uv.getY(i);
-    const lip = Math.exp(-down * 14);
-    const spray = down ** 6;
-    const fold = Math.sin(x * 11 + down * 3) * .034 + Math.cos(x * 5 - down) * .04;
-    position.setX(i, x * width * (.43 + .12 * lip + .2 * spray));
-    position.setZ(i, width * (fold - .24 * lip + .19 * spray - x * x * .097));
-    uv.setY(i, 1 - Math.sqrt(down));
-  }
-  geo.computeVertexNormals();
-  return geo;
-}
-
-function waterfallTexture() {
-  if (_waterfallTex) return _waterfallTex;
-  const W = 256, H = 512;
-  const c = document.createElement('canvas');
-  c.width = W; c.height = H;
-  const g = c.getContext('2d');
-  // Deep cobalt-sapphire vertical torrent core with soft misty feathered alpha edges (STAR_FOX_1.jpeg)
-  const grad = g.createLinearGradient(0, 0, W, 0);
-  grad.addColorStop(0.00, 'rgba(130, 215, 255, 0.00)');
-  grad.addColorStop(0.10, 'rgba(65, 162, 240, 0.68)');
-  grad.addColorStop(0.26, 'rgba(24, 102, 216, 0.94)');
-  grad.addColorStop(0.50, 'rgba(16, 76, 192, 0.98)');
-  grad.addColorStop(0.74, 'rgba(24, 102, 216, 0.94)');
-  grad.addColorStop(0.90, 'rgba(65, 162, 240, 0.68)');
-  grad.addColorStop(1.00, 'rgba(130, 215, 255, 0.00)');
-  g.fillStyle = grad;
-  g.fillRect(0, 0, W, H);
-
-  // Layered falling cascade curtains & luminous froth ribbons (seamless vertically)
-  const drawWrappedRibbon = (x, y, w, h, color, alpha) => {
-    g.globalAlpha = alpha;
-    g.fillStyle = color;
-    g.fillRect(x, y, w, h);
-    if (y + h > H) g.fillRect(x, 0, w, y + h - H);
-  };
-  for (let i = 0; i < 64; i++) {
-    const u = rand(0.08, 0.92);
-    const edgeFade = Math.sin(u * Math.PI);
-    const x = u * W;
-    const w = rand(3, 14);
-    const y = rand(0, H), h = rand(48, 190);
-    const col = pick(['#2c86e8', '#68c4ff', '#b8ecff', '#eefbff']);
-    drawWrappedRibbon(x, y, w, h, col, rand(0.32, 0.85) * edgeFade);
-  }
-  // Crisp bright white sunlit foam chutes & fine water mist streaks
-  for (let i = 0; i < 52; i++) {
-    const u = rand(0.12, 0.88);
-    const edgeFade = Math.sin(u * Math.PI);
-    const x = u * W;
-    const w = rand(1.5, 4.5);
-    const y = rand(0, H), h = rand(26, 115);
-    drawWrappedRibbon(x, y, w, h, '#ffffff', rand(0.42, 0.92) * edgeFade);
-  }
-  g.globalAlpha = 1;
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.ClampToEdgeWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(1, 2.2);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  _waterfallTex = markShared(tex);
-  return tex;
-}
-
 /* ============================================================
  *  Terrain — chunked, endlessly recycling, zone aware, wide field
  * ========================================================== */
@@ -1315,7 +1248,6 @@ export class Terrain {
     this.vistaMat=vistaMaterial(this.vistaClock);
     this.frontierTiles=new Map();
     this.chunks = [];
-    this.waterfallMats = [];
     this.glows = [];           // pulsing emissive decorations
     this.rotors = [];          // chunk-owned rotating radar dishes & beacon rings
     this.naturalEffects = [];  // chunk-owned visual phenomena; transform-only update
@@ -1484,7 +1416,8 @@ export class Terrain {
     }
     // Population is deliberately deferred to setStage(). Game applies both in
     // sequence, so this avoids rebuilding every chunk twice at each Wave change.
-    this.cliffMaterial = CLIFF_MATS[zone.id] ?? cliffMat;
+    const rockFamily={jade:'gorge',mesa:'dune',rift:'ember'}[zone.id] ?? zone.id;
+    this.cliffMaterial = CLIFF_MATS[rockFamily] ?? cliffMat;
     _activeCliffMat = this.cliffMaterial;
     this._zoneChanged = prev?.id !== zone.id;
   }
@@ -1549,28 +1482,32 @@ export class Terrain {
   }
 
   _ridge(chunk, zone, pass, shouldersOnly) {
-    const {geo, volumes, coast, falls} = carvePass(pass, zone.rock, shouldersOnly);
+    const {geo, volumes, coast, falls, ledges} = carvePass(pass, zone.rock, shouldersOnly);
     if (coast.length) chunk.add(surf(coast,this.waterMat.uniforms.uTime));
-    for (const f of falls) {
-      const mat = new THREE.MeshToonMaterial({
-        map:waterfallTexture(), gradientMap:toonGradient(), transparent:true, opacity:.89,
-        side:THREE.DoubleSide, depthWrite:false, emissive:0x408fd0, emissiveIntensity:.23,
-      });
-      mat.chunk = chunk;
-      this.waterfallMats.push(mat);
-      const geo = cascade(f.width, f.height);
-      const pos = geo.attributes.position;
-      for (let i=0; i<pos.count; i++) {
-        // Curl the lip back into the cliff and let the curtain fall clear.
-        const t = .5+pos.getY(i)/f.height;
-        pos.setZ(i, pos.getZ(i)-f.width*.77*Math.pow(t,5));
+    if (ledges.length) {
+      const g = new Landscape(this.stage*347+chunk.userData.virtualZ);
+      const coastal=zone.id==='sea';
+      for (const ledge of ledges) {
+        const {x,y,z,radius,base}=ledge;
+        // The outer shelves carry trees. Keep the central slalom bare.
+        const trees=coastal ? (g.detail()<.48 ? 0:2) : 2+Math.floor(g.detail()*3);
+        meadow(g,g.detail,x,y-1.1,z,radius*.94,this.stage,trees);
+        // Low, lush terraces at selected rock toes, embedded in the outer
+        // shoulder. The central reward lanes and the boss arena stay clear.
+        if(base>31 && Math.abs(x)>144 && g.detail()<.66) {
+          const r=base*.41;
+          const foot=x-Math.sign(x)*base*.78, bankZ=z+base*.32;
+          g.put('boulder',foot,1,bankZ,r*1.28,6,r*1.25,new THREE.Color(zone.rock.base));
+          meadow(g,g.detail,foot,5,bankZ,r,this.stage,coastal?0:1);
+        }
+        for (let j=0;j<6;j++) {
+          const a=j*2.4, r=base*(.041+.16*g.detail());
+          g.put('boulder',x+base*.97*Math.cos(a),1-r*.38,z+base*Math.sin(a),
+            r*1.35,r,r,new THREE.Color(zone.rock.base),0,.24,a);
+        }
       }
-      geo.computeVertexNormals();
-      const fall = new THREE.Mesh(geo,mat);
-      fall.position.set(f.x,f.height/2,f.z);
-      fall.rotation.y = -f.sign*Math.PI/2;
-      fall.userData.noCollide = true;
-      chunk.add(fall);
+      for (const f of falls) cataract(g,g.detail,f.x,f.height,f.z,f.sign,f.width,f.reach);
+      g.finish(chunk,this.vistaMat);
     }
     const ridge = new THREE.Mesh(geo, this.cliffMaterial);
     ridge.name = 'Split ridge';
@@ -1851,10 +1788,9 @@ export class Terrain {
       });
     }
     chunk.userData.obstacles.length = 0;
-    // drop this chunk's glow + waterfall + rotor refs so they don't leak on recycle
+    // drop this chunk's glow + rotor refs so they don't leak on recycle
     this.glows = this.glows.filter((gr) => gr.chunk !== chunk);
     this.rotors = this.rotors.filter((r) => r.chunk !== chunk);
-    this.waterfallMats = this.waterfallMats.filter((w) => w.chunk !== chunk);
     for (const fx of this.naturalEffects) if (fx.chunk === chunk) fx.mat?.dispose?.();
     this.naturalEffects = this.naturalEffects.filter((fx) => fx.chunk !== chunk);
   }
@@ -2502,16 +2438,11 @@ export class Terrain {
     if (coastOrdinal % 3 === (this.stageVariant + 1) % 3) {
       const side = coastOrdinal % 2 ? -1 : 1;
       const fallW = rand(18, 32), fallH = rand(52, 86);
-      const tex = waterfallTexture();
-      const mat = new THREE.MeshToonMaterial({ map: tex, gradientMap: toonGradient(), transparent: true, opacity: 0.86, depthWrite: false, side: THREE.DoubleSide, emissive: 0x2c86c8, emissiveIntensity: 0.22 });
-      mat.chunk = chunk; this.waterfallMats.push(mat);
-      const fall = new THREE.Mesh(cascade(fallW, fallH), mat);
-      const fallX = side * rand(352, 424), fallZ = -rand(52, CHUNK_LEN - 48);
-      fall.position.set(fallX, fallH * 0.48, fallZ);
-      fall.rotation.y = side > 0 ? -Math.PI * 0.46 : Math.PI * 0.46;
-      fall.userData.noCollide = true; chunk.add(fall);
-      const impact = new THREE.Sprite(new THREE.SpriteMaterial({ map: dotTexture(), color: 0xdff9f4, transparent: true, opacity: 0.30, depthWrite: false, fog: true }));
-      impact.position.set(fallX - side * 3, 3.0, fallZ); impact.scale.set(fallW * 1.8, fallW * 0.62, 1); impact.userData.noCollide = true; chunk.add(impact);
+      const x=side*rand(352,424), zz=-rand(52,CHUNK_LEN-48);
+      const g=new Landscape(coastOrdinal*197+this.stage);
+      g.pillar(x,zz,fallH,73,z,null);
+      cataract(g,g.detail,x-side*9,fallH,zz,side,fallW,58);
+      g.finish(chunk,this.vistaMat);
     }
     // distant mesa silhouettes at two depth layers for parallax
     for (let i = 0; i < 3; i++) {
@@ -2527,6 +2458,7 @@ export class Terrain {
   /* ================= GORGE ================= */
   _popGorge(chunk, z) {
     // Sunlit sandstone canyon walls curve gracefully along the winding river corridor (STAR_FOX_1.jpeg)
+    const grove=new Landscape(919*this.stage+chunk.userData.virtualZ);
     for (let side = -1; side <= 1; side += 2) {
       let zz = 0;
       while (zz < CHUNK_LEN) {
@@ -2542,44 +2474,17 @@ export class Terrain {
         cliffFoam.userData.noCollide = true;
         chunk.add(cliffFoam);
         if (Math.random() < 0.85) {
-          const moss = mossLedge(w * rand(0.84, 1.2), z.rock.moss);
-          moss.position.copy(rock.userData.summit).add(rock.position);
-          moss.position.y -= 1.2;
-          chunk.add(moss);
-          for (let t = 0; t < 3; t++) {
-            const tree = conifer(rand(1.6, 2.7), 0x6b4a2e, z.rock.moss);
-            tree.position.copy(moss.position);
-            tree.position.x += rand(-w, w) * .23;
-            tree.position.z += rand(-w, w) * .19;
-            tree.position.y -= 1.5;
-            chunk.add(tree);
-          }
+          const summit=rock.userData.summit.clone().add(rock.position);
+          meadow(grove,grove.detail,summit.x,summit.y-1,summit.z,w*.46,this.stage,4);
         }
-        // Cascading waterfall + animated plunge spray & multi-layered foaming splash collar
-        if (Math.random() < 0.65) {
-          const fw = rand(14, 28), fh = rock.userData.summit.y * rand(.78, .92);
-          const tex = waterfallTexture();
-          const mat = new THREE.MeshToonMaterial({ map: tex, gradientMap: toonGradient(), transparent: true, opacity: 0.95, depthWrite: false, side: THREE.DoubleSide, emissive: 0x3b9ee6, emissiveIntensity: 0.28 });
-          mat.chunk = chunk;
-          this.waterfallMats.push(mat);
-          const fall = new THREE.Mesh(cascade(fw, fh), mat);
-          fall.position.set(x - side * (w * 0.72), fh / 2 + 1, -zz);
-          fall.rotation.y = side > 0 ? -Math.PI / 2 * 0.92 : Math.PI / 2 * 0.92;
-          fall.userData.noCollide = true;
-          chunk.add(fall);
-          const splashRing = shoreFoam(.09*fw,1.69*fw);
-          splashRing.position.set(fall.position.x - side * 2.5, 1.55, -zz);
-          splashRing.userData.noCollide = true;
-          chunk.add(splashRing);
-          const spray = new THREE.Sprite(new THREE.SpriteMaterial({ map: dotTexture(), color: 0xeafcff, transparent: true, opacity: 0.54, depthWrite: false, fog: true }));
-          spray.position.set(fall.position.x - side * 4, 9.5, -zz);
-          spray.scale.set(fw * 2.5, fw * 1.25, 1);
-          spray.userData.noCollide = true;
-          chunk.add(spray);
+        if (grove.detail() < .65) {
+          const fw=14+14*grove.detail(), fh=rock.userData.summit.y*(.78+.14*grove.detail());
+          cataract(grove,grove.detail,x-side*w*.21,fh,-zz,side,fw,w*.89);
         }
         zz += rand(58, 102);
       }
     }
+    grove.finish(chunk,this.vistaMat);
     // Broad, stepped cliff shoulders break the evenly-spaced wall rhythm and create
     // a second depth layer. They stay beyond the collision corridor by design.
     for (let i = 0; i < 2; i++) {
@@ -2926,27 +2831,15 @@ export class Terrain {
         root.add(beacon);
         this.glows.push({ chunk, mat: bMat, base: 1.5, amp: 0.5, off: side });
       } else if (z.id === 'gorge') {
-        // Cascading canyon waterfall ribbon pouring down the arch shoulder!
-        const fh = R * 0.46;
-        const tex = waterfallTexture();
-        const wfMat = new THREE.MeshToonMaterial({ map: tex, gradientMap: toonGradient(), transparent: true, opacity: 0.86, emissive: 0x5cc4f5, emissiveIntensity: 0.22, depthWrite: false, side: THREE.DoubleSide });
-        wfMat.chunk = chunk; this.waterfallMats.push(wfMat);
-        const fall = new THREE.Mesh(cascade(14, fh), wfMat);
-        fall.position.set(cx + side * (R * 0.84), fh * 0.5 + 1, zpos + 4);
-        fall.rotation.y = side > 0 ? -Math.PI * 0.42 : Math.PI * 0.42;
-        root.add(fall);
+        const spray=new Landscape(Math.floor(369*zpos)+side);
+        cataract(spray,spray.detail,cx+side*R*.91,R*.46,zpos,-side,14,tube*1.2);
+        spray.finish(root,this.vistaMat);
       }
     }
     if (z.rock.moss) {
-      const moss = mossLedge(tube * 2.6, z.rock.moss);
-      moss.position.set(cx, 8 + R * 0.88 + tube * 0.9, zpos);
-      root.add(moss);
-      // Crown-top alpine conifers perched along the natural canyon bridge!
-      for (const tx of [-28, -8, 12, 30]) {
-        const pine = conifer(rand(1.8, 2.8), 0x6b4a2e, z.rock.moss);
-        pine.position.set(cx + tx, 8 + R * 0.88 + tube * 0.72 - Math.abs(tx) * 0.14, zpos + rand(-6, 6));
-        root.add(pine);
-      }
+      const summit=new Landscape(Math.floor(322*zpos));
+      meadow(summit,summit.detail,cx,8+R*.88+tube*.72,zpos,tube*1.74,this.stage,5);
+      summit.finish(root,this.vistaMat);
     }
     if (z.id === 'ember' && z.rock.glow) {
       for (const side of [-1, 1]) {
@@ -3612,7 +3505,7 @@ export class Terrain {
   }
 
   _groundStrip(chunk, width, amp, cShade, cLit, cMid = null, mat = rockMat) {
-    const segX = 144, segZ = 48;
+    const segX = 176, segZ = 56;
     const geo = new THREE.PlaneGeometry(width, CHUNK_LEN, segX, segZ);
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position;
@@ -3641,9 +3534,12 @@ export class Terrain {
       h = h * amp * (0.2 + 0.8 * flatten);
       // Wind-carved secondary dunes and cooled lava ribs. Sink to the
       // original floor in the flight lane to retain ground-unit contact.
-      const lip = clamp((Math.abs(x) - 205) / 120, 0, 1);
+      const lip = clamp((Math.abs(x) - 205) / 114, 0, 1);
       const ripple = Math.sin(zz*.043 + wind*.22 + x*.015);
-      h += lip * (dune ? 9.5 : 4.2) * Math.pow(.5+.5*ripple, 3);
+      const slip=Math.sin(zz*.026+x*.024+.34*wind);
+      const crest=.5+.5*Math.sin(zz*.043+wind*.22+x*.015+.79*slip);
+      h += lip * (dune ? 18 : 5.8) * crest**2;
+      if(dune) h+=lip*12*Math.max(0,slip-.22*ripple)**2;
       pos.setY(i, h - 1.5);
       const k = clamp(h / amp * 0.5 + 0.5, 0, 1);
       if (hasMid) {
@@ -3653,7 +3549,7 @@ export class Terrain {
         _tcOut.copy(_tc1).lerp(_tc2, k);
       }
       if (dune) {
-        const windBand = .95 + .125 * Math.sin(zz * .07 + x * .018 + wind * .26);
+        const windBand=.87+.19*Math.sin(zz*.065+x*.018+wind*.26)+.12*slip;
         const route = flightRoute('dune', zz);
         const corridor = clamp(1 - Math.abs(x - route.center) / (route.halfWidth * 1.7), 0, 1);
         _tcOut.multiplyScalar(windBand).lerp(_tc1, corridor * 0.12);
@@ -3703,7 +3599,6 @@ export class Terrain {
         if (o.userData.float) o.position.y = o.userData.float.y0 + Math.sin(this.time * 0.6 + o.userData.float.off) * 3;
       }
     }
-    if (animateAmbient && _waterfallTex && this.waterfallMats.length) _waterfallTex.offset.y += ambientDt * 2.05;
     if (animateAmbient) for (const fx of this.naturalEffects) {
       const u = this.time * fx.speed + fx.phase;
       const pulse = 0.5 + 0.5 * Math.sin(u);

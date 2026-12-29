@@ -66,7 +66,7 @@ export function carvePass(pass, rock, shouldersOnly = false) {
     base.setHex(0x75402f); top.setHex(0xe79c58); crown.setHex(0xffe1a6);
   }
   const c = new THREE.Color();
-  const falls = [], coast = [];
+  const falls = [], coast = [], ledges = [];
   function pinnacle(cx, cz, radius, h, seed, core = false) {
     const slices = core ? 42 : late ? 34 : 26, levels = core ? 32 : late ? 28 : 19;
     const first = p.length/3;
@@ -102,10 +102,12 @@ export function carvePass(pass, rock, shouldersOnly = false) {
         const striation = Math.sin(tau*t*strata + Math.sin(a*3 + seed)*1.36 + seed);
         const fluting=obsidian ? .06*Math.cos(a*11+seed) :
           rift ? .048*Math.cos(a*5+v*9+seed) : crownRock ? .052*Math.cos(8*a+seed) : 0;
-        const rr = r*(1 + cut + fluting + .018*striation + .027*Math.sin(a*9+v*11+seed));
+        const fracture=.044*Math.sin(a*11+seed+v*3)*Math.cos(v*16+a*3)+.032*Math.cos(7*a+seed+v*5.7);
+        const rr = r*(1 + cut + fluting + .035*striation + .027*Math.sin(a*9+v*11+seed)+fracture);
         const x = rr*Math.cos(a), z = rr*Math.sin(a);
         sum += rr;
-        const y = cy + Math.sin(a*2 + seed)*Math.sin(Math.PI*v)*Math.min(2.8,h*.045);
+        const y = cy + (Math.sin(a*2+seed)+.46*Math.sin(5*a+seed+v*5)+.21*Math.sin(a*9+v*9))*
+          Math.sin(Math.PI*v)*Math.min(3.6,h*.043);
         p.push(cx+x+bend*v, y, cz+z);
         uv.push(i/slices*radius/11 + v*.10 + .05*seed, y/58 + .034*Math.sin(a*2+seed));
         c.copy(base).lerp(top, .12+.75*t)
@@ -127,10 +129,13 @@ export function carvePass(pass, rock, shouldersOnly = false) {
       }
       radii.push(sum/(slices+1));
     }
+    if ((zoneId==='sea' || zoneId==='gorge') && Math.abs(cx-center)>90) {
+      ledges.push({x:cx+bend, y:h, z:cz, radius:radii[levels-2], base:radius});
+    }
     if (zoneId==='sea' || zoneId==='gorge') coast.push({cx,cz,r: radii[Math.round(6*levels/(h+6))]});
     if (zoneId==='gorge' && (cz === -120 || cz === -180) && (cz+150)*(cx-center)>0 && radius<40) {
       const sign = Math.sign(cx-center);
-      falls.push({ x: cx-sign*radius*1.13, z: cz, sign, height:h*.68, width:radius*.54 });
+      falls.push({ x:cx+bend*.68-sign*radius*.32, z:cz, sign, height:h*.68, width:radius*.54, reach:radius*.61 });
     }
     const end = first+levels*(slices+1);
     for (let i=1;i<slices-1;i++) indices.push(end,end+i+1,end+i,first,first+i,first+i+1);
@@ -174,7 +179,7 @@ export function carvePass(pass, rock, shouldersOnly = false) {
   geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
   geo.setIndex(indices);
   geo.computeVertexNormals();
-  return {geo, volumes, coast, falls};
+  return {geo, volumes, coast, falls, ledges};
 }
 
 // Open flight cues, deliberately distinct from a solid torus or pickup ring.

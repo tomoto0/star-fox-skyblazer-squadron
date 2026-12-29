@@ -475,6 +475,12 @@ export class Hud {
       this._dlgQueue.splice(i<0 ? this._dlgQueue.length : i,0,line);
     } else this._dlgQueue.push(line);
   }
+  clearNotices() {
+    clearTimeout(this._calloutT);
+    this._alertT = this._bannerT = 0;
+    for (const notice of [this.el.callout, this.el.waveBanner, this.el.alert]) notice.classList.add('hidden');
+  }
+
   clearDialogue() {
     audio.stopSpeech();
     this._dlgQueue.length = 0;

@@ -114,7 +114,12 @@ export class Sky {
             col+=rim*exp(-radial/(spikes+.14*ray));
             col+=vec3(1.,.82,.54)*exp(-radial*53.);
             col+=vec3(.83,.18,.32)*exp(-abs(disk.y-.13)*90.-abs(disk.x-.97));
-            col=mix(vec3(.024,.012,.068)+.055*ray*vec3(.31,.18,.37),col,smoothstep(.976,1.,r));
+            vec3 moon=vec3(disk,sqrt(max(0.,1.-r*r)));
+            float relief=cloudField(moon.xy*5.+moon.z*2.1);
+            float ejecta=cloudField(moon.xy*23.+relief*2.);
+            vec3 face=vec3(.022,.014,.059)*(.29+relief+.65*ejecta);
+            face+=vec3(.19,.053,.025)*pow(max(0.,moon.x*.81+moon.y*.58),6.)*relief;
+            col=mix(face,col,smoothstep(.976,1.,r));
           } else {
             float rim=abs(r-1.);
             if(r<1.){
@@ -131,10 +136,16 @@ export class Sky {
               ground+=coast*vec3(.04,.22,.21);
               float day=smoothstep(-.18,.64,dot(n,normalize(vec3(.82,-.31,.55))));
               vec2 wind=uv*1.38+vec2(.019*uDrift,0.);
+              vec2 cyclone=wind-vec2(2.5,8.7);
+              float spin=3.7*exp(-dot(cyclone,cyclone)*.81);
+              wind+=mat2(cos(spin),sin(spin),-sin(spin),cos(spin))*cyclone-cyclone;
               float cloudCover=cloudField(wind*.64);
               float storm=cloudField(wind*3.+cloudCover*4.);
               float vapour=smoothstep(.42,.74,storm*.61+cloudCover*.39);
-              vec3 air=mix(ground*(1.-.35*vapour),vec3(.78,.89,1.),vapour);
+              float ice=smoothstep(.88,.99,n.y+.14*(landField-.5));
+              ground=mix(ground,vec3(.71,.91,.99),ice*.77);
+              float white=cloudField(wind*12.+storm*3.);
+              vec3 air=mix(ground*(1.-.35*vapour),vec3(.78,.89,1.)*(.69+.65*white),vapour);
               col=air*(.045+.92*day)+vec3(.026,.081,.22)*(1.-n.z);
               col+=vec3(.12,.39,.77)*pow(1.-n.z,2.);
               col+=vec3(1.,.54,.23)*coast*step(.97,hash21(floor(uv*46.)))*(1.-day)*.73;
@@ -174,12 +185,14 @@ export class Sky {
             float crest=.23+.081*sin(a*5.+uDrift)+.031*cos(a*11.-uDrift);
             float dy=h-crest;
             float sheet=smoothstep(-.028,.01,dy)*exp(-max(0.,dy)*7.);
-            float rays=.71+.18*sin(a*162.+sin(a*17.)*7.+uDrift)+.11*cos(a*81.-uDrift);
+            float ripple=cloudField(vec2(a*17.+dy*2.,dy*6.+uDrift*.14));
+            float rays=.41+.53*ripple+.18*sin(a*162.+ripple*9.+uDrift)+.11*cos(a*81.-uDrift);
             col+=mix(vec3(.1,.9,.93),vec3(.62,.22,.99),smoothstep(0.,.16,dy))*uAurora*sheet*rays;
           }
           if(uAurora>1. && h>0.){
             float a=atan(dir.x,-dir.z);
             float fold=a+.08*sin(8.*a-uDrift*.4)+.025*sin(24.*a+uDrift);
+            fold+=.045*noise2(vec2(a*34.+h,uDrift));
             float t=h-.15-.06*sin(fold*6.+uDrift*.55);
             float curtain=smoothstep(-.01,.012,t)*exp(-max(0.,t)*12.);
             float strand=.70+.21*sin(fold*171.+4.*h)+.09*cos(fold*370.-uDrift);
@@ -466,6 +479,13 @@ export class Sky {
     this.skyDecor.visible=wave<25;
     this.weather.group.visible=wave<25;
     this.giant.root.visible=wave!==22;
+    // Climate ids in the gasGiant shader: 0 ringed, 1 ocean, 2 rock, 3 ice.
+    const climate=[0,0,1,2,1,0,1,2,2,0,1,2,0,0,2,1,0,3,0,3,1,0,1,2,0][wave]??0;
+    this.giant.climate.value=climate;
+    this.giant.rings.visible=climate===0;
+    this.giant.phase.value=.19+.63*Math.cos(wave*1.81);
+    this.weather.group.rotation.y=.17*Math.sin(wave*2.1);
+    this.weather.group.scale.y=.91+.21*Math.cos(wave*.71);
     const dusk=wave>=13 && wave<=21 || wave===12 || wave===9;
     target.top.setHex(zenith);
     target.horizon.setHex(horizon);
@@ -479,7 +499,7 @@ export class Sky {
     const root=this.giant.root;
     root.position.set(1340*Math.sin(azimuth),390+76*Math.cos(wave*1.7),-1340*Math.cos(azimuth));
     root.lookAt(0,0,0);
-    root.scale.setScalar(.84+.055*(wave%5));
+    root.scale.setScalar(.74+.082*(wave%5)+(climate===1?.15:0));
     for (const [index,range] of this.mountainRanges.entries()) {
       range.mesh.scale.y=relief*(1-index*.04);
       range.mesh.rotation.y=.06*Math.sin(wave+index);

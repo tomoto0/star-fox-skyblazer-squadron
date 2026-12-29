@@ -11,7 +11,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#101936">
 <!-- SOCIAL_META: server.mjs injects absolute OGP and X Card tags for every HTML response. -->
-<link rel="stylesheet" href="./css/style.css?v=flight-22">
+<link rel="stylesheet" href="./css/style.css?v=flight-23">
 <script type="importmap">
 {
   "imports": {
@@ -69,7 +69,7 @@
     <!-- top right : score + lives + quick tools -->
     <div id="score-panel">
       <div id="score">0000</div>
-      <div id="lives"><span class="ship-icon">✈</span><span id="lives-num">x 3</span></div>
+      <div id="lives"><span class="ship-icon">✈</span><span id="lives-num">x 1</span></div>
       <div id="hud-tools" aria-label="Quick controls">
         <button type="button" class="hud-tool" id="btn-hud-autofire" title="Auto-Fire (F)">AUTO</button>
         <button type="button" class="hud-tool" id="btn-hud-mute" title="Toggle Audio (M)">SFX</button>
@@ -239,7 +239,6 @@
   <div id="mode-screen" class="hidden" role="dialog" aria-modal="true" aria-labelledby="mode-title" lang="en">
     <div class="mode-kicker">SKYBLAZER SQUADRON</div>
     <h1 id="mode-title" class="mode-title">SELECT SORTIE</h1>
-    <div id="save-slots" class="hidden" role="group" aria-label="Select a checkpoint"></div>
     <div class="mode-cards">
       <button type="button" class="mode-card resume hidden" data-mode="continue" id="mode-continue">
         <span class="mode-key">ENTER</span>
@@ -256,7 +255,7 @@
       <button type="button" class="mode-card ace" data-mode="afterburner" id="mode-ace">
         <span class="mode-key">2</span>
         <span class="mode-name">AFTERBURNER+</span>
-        <span class="mode-desc">Start at Wave 13 with five bombs, piercing shots and plasma.</span>
+        <span class="mode-desc">Wave 1 with five bombs, piercing shots and plasma.</span>
       </button>
     </div>
     <div id="mode-help" class="mode-foot"></div>
@@ -294,7 +293,7 @@
       <div class="mc-row"><span>REACHED</span><b id="go-wave">WAVE 1</b></div>
     </div>
     <div class="mc-actions">
-      <button type="button" id="btn-go-retry" class="mc-btn primary">RETRY SORTIE <b>ENTER</b></button>
+      <button type="button" id="btn-go-retry" class="mc-btn primary">RESTART WAVE 1 <b>ENTER</b></button>
       <button type="button" id="btn-go-title" class="mc-btn">TITLE SCREEN</button>
     </div>
   </div>
@@ -444,6 +443,6 @@
     <div class="upgrade-foot">PRESS <b>1</b> / <b>2</b> / <b>3</b> OR CLICK A MODULE TO INSTALL</div>
   </div>
 </div>
-<script type="module" src="./src/main.js?v=flight-22"></script>
+<script type="module" src="./src/main.js?v=flight-23"></script>
 </body>
 </html>

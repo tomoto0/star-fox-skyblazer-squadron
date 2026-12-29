@@ -1,4 +1,4 @@
-// Afterburner+ starts at Wave 13, so use the course number, not elapsed waves.
+// A resumed flight keeps the difficulty of its current course.
 function difficulty(wave) {
   return Math.min(1, Math.max(0, (wave - 1) / 15));
 }

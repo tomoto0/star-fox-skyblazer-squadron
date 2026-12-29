@@ -318,6 +318,12 @@ export class Game {
     const save = mode === 'continue' ? this.sortie.selected : null;
     if (!save && mode !== 'standard' &&
         !(mode === 'afterburner' && this.progress.afterburnerUnlocked)) return;
+    // Another tab may have ended this flight while the selection was open.
+    if (save && !this.sortie.canResume(save)) {
+      this._cancelMode();
+      this.sortie.refresh(this.progress.afterburnerUnlocked);
+      return;
+    }
     audio.ui();
     this.startGame(save?.mode ?? mode, save);
   }
@@ -499,7 +505,7 @@ export class Game {
 
   resetRun() {
     const veteran = this.runMode === 'afterburner';
-    this.score = 0; this.lives = veteran ? 4 : 3;
+    this.score = 0; this.lives = 1;
     this.upgradeRanks = createEmptyRanks();
     this.ringMaxHpBonus = 0;
     this.overdriveT = 0;
@@ -588,7 +594,8 @@ export class Game {
     audio.unlock();
     this.runMode = mode === 'afterburner' && this.progress.afterburnerUnlocked ? 'afterburner' : 'standard';
     this.resetRun();
-    this.wave = this.runMode === 'afterburner' ? 13 : 1;
+    this.wave = 1;
+    if (!checkpoint) this.sortie.discard();
     $('title-screen').classList.add('hidden');
     this.sortie.close();
     $('archive-screen').classList.add('hidden');
@@ -608,6 +615,7 @@ export class Game {
       x:0, y:12, vx:0, vy:0, steerX:0, steerY:0, pointerReady:false,
       invuln:0, fireCd:0, rollT:0, rollAngle:0,
     });
+    this.player.mesh.visible = true;
     this.hud.hideBoss();
     this.wingmates.reset();
     if (checkpoint) restoreCheckpoint(this, checkpoint);
@@ -954,9 +962,9 @@ export class Game {
         else if (e.code === 'Digit1') this._chooseMode('standard');
         else if (e.code === 'Digit2') this._chooseMode('afterburner');
         else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
-          const left = e.code === 'ArrowLeft';
-          if (this.sortie.selected) this.sortie.cycle(left ? -1 : 1);
-          else this._chooseMode(left ? 'standard' : 'afterburner');
+          const cards = [...document.querySelectorAll('#mode-screen .mode-card:not(.hidden)')];
+          const step = e.code === 'ArrowLeft' ? -1 : 1;
+          cards[(cards.indexOf(document.activeElement) + step + cards.length) % cards.length].focus();
         } else if (e.code === 'Enter' || e.code === 'Space') {
           e.preventDefault();
           const focused = $('mode-screen').querySelector('button:focus');
@@ -1268,27 +1276,25 @@ export class Game {
   }
 
   _loseLife() {
-    this.lives--;
+    if (this.state !== 'playing') return;
+    this.state = 'gameover';
+    this.hp = 0;
+    this.lives = 0;
+    this.player.mesh.visible = false;
+    this.sortie.discard();
+    this._cancelEncounter();
     this.explodeAt(_v1.set(this.player.x, this.player.y, PLAYER_Z), true);
-    this.hud.flash(0.7, 120);
-      if (this.lives < 0) {
-      this.state = 'gameover';
-      this.input.setTouchEnabled(false);
-      audio.stopMusic();
-      this.wingmates.setVisible(false);
-      this.hud.clearDialogue();
-      $('go-score').textContent = String(this.score);
-      $('go-wave').textContent = 'WAVE ' + this.wave;
-      $('gameover-screen').classList.remove('hidden');
-      const failedRun = this.stats;
-      setTimeout(() => { if (this.stats === failedRun && this.state === 'gameover') this._offerRankEntry('failed'); }, 650);
-      return;
-    }
-    this.hp = this.maxHp ?? 100;
-    this.player.invuln = 2.6;
-    this.flightRadio.respawn();
-    this.player.laserLevel = Math.max(1, this.player.laserLevel - 1);
-    this.hud.say('JUNO', 'Bowie! Pull up — shields restored. Go get them!', 2.8);
+    this.hud.hide();
+    this.input.setTouchEnabled(false);
+    audio.stopMusic();
+    this.wingmates.setVisible(false);
+    this.hud.clearDialogue();
+    this.hud.clearNotices();
+    $('go-score').textContent = String(this.score);
+    $('go-wave').textContent = 'WAVE ' + this.wave;
+    $('gameover-screen').classList.remove('hidden');
+    const failedRun = this.stats;
+    setTimeout(() => { if (this.stats === failedRun && this.state === 'gameover') this._offerRankEntry('failed'); }, 650);
   }
 
   addScore(v) { this.score += v; }
@@ -1830,6 +1836,7 @@ export class Game {
         this.particles.impact(bp.x, bp.y, bp.z, b.btype, b.radius > 1.5 ? 1.3 : 1);
         const pan = clamp((bp.x - P.x) / 9, -0.82, 0.82);
         this.damagePlayer(this._enemyDamage(b.btype, b.radius), 'bullet', { btype: b.btype, pan });
+        if (this.state === 'gameover') return;
       }
     }
 
@@ -1875,6 +1882,7 @@ export class Game {
         const step=clamp(this.wave ?? 1,1,16)-1;
         const ramDmg=Math.round(glancing ? 6+step*.30 : 12+step*.76);
         this.damagePlayer(ramDmg, 'ram', { pan });
+        if (this.state === 'gameover') return;
       }
     }
 
@@ -2239,6 +2247,7 @@ export class Game {
   /** Final-boss aftermath: allow the player to witness the collapse before the debrief. */
   _beginFinale(pos) {
     this.state = 'finale';
+    this.sortie.discard();
     this.movie.preload();
     const runStats = this.stats;
     const current = () => this.stats === runStats && this.state === 'finale';
@@ -2319,16 +2328,7 @@ export class Game {
       this._padIndex = 0;
     }
     if (!menu || !this.input.gamepad.connected || this.paused) return;
-    if (key === 'mode') {
-      if (this.input.justPressed('KeyB')) { this._cancelMode(); return; }
-      const cycle = Number(this.input.justPressed('RollRight')) - Number(this.input.justPressed('RollLeft'));
-      if (cycle && this.sortie.selected) {
-        this.sortie.cycle(cycle);
-        this._padIndex = 0;
-        this._padCard?.classList.remove('pad-selected');
-        this._padCard = null;
-      }
-    }
+    if (key === 'mode' && this.input.justPressed('KeyB')) { this._cancelMode(); return; }
     const step = Number(this.input.justPressed('PadNext')) - Number(this.input.justPressed('PadPrevious'));
     if (!step && this._padCard?.isConnected && !this.input.justPressed('GamepadConfirm')) return;
     const cards = document.querySelectorAll('#' + key + '-screen .' + key + '-card:not(.hidden)');

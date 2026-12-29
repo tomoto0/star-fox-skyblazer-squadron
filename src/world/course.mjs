@@ -90,7 +90,11 @@ export function makeCourse(wave, sequence = 0, approach = false) {
       const flare = !separate ? Math.max(0, 1-Math.min(s-a,b-s)/27) : 0;
       const ripple = Math.sin(.099*s+wave) + .44*Math.sin(.32*s+sequence);
       const edge = open ? 25+4*ripple : metal ? 8 : 14+2*ripple;
-      const floor = open ? (kind === 'steps' || wave === 9 || wave === 10 ? y-h : -4) : y-h;
+      // Raised beds grow out of the plain. Use this profile for both the mesh
+      // and courseSlice so there is no invisible wall above the entrance.
+      const ramp=easing(clamp(Math.min(s-a,b-s)/13,0,1));
+      const raised=kind==='steps' || wave===9 || wave===10;
+      const floor=open ? (raised ? mix(-4,y-h,ramp) : -4) : y-h;
       frames.push({
         s,x,y,w:w+flare*(open?22:6),h,edge,floor,
         rim:open ? (kind==='steps' ? 75 : 104)+10*ripple : y+h+edge,

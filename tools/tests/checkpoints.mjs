@@ -29,7 +29,7 @@ test('only a completed milestone can replace its own save', async () => {
   for (let wave = 1; wave <= FINAL_WAVE; wave++) {
     const eligible = [5,10,15,20,25].includes(wave);
     assert.equal(isCheckpoint('standard', wave), eligible);
-    assert.equal(isCheckpoint('afterburner', wave), [15,20,25].includes(wave));
+    assert.equal(isCheckpoint('afterburner', wave), eligible);
     if (eligible) assert.equal(WAVES[wave].boss, null);
     assert.equal(await saveCheckpoint(repo, run(wave)), eligible);
   }
@@ -70,7 +70,7 @@ test('remote repository round-trip keeps the wave-clear snapshot independent of 
   restoreCheckpoint(next, row);
   assert.equal(next.wave,11);
   assert.equal(next.hp,42);
-  assert.equal(next.lives,0);
+  assert.equal(next.lives,1);
   assert.equal(next.build.maxHp,135);
   assert.equal(next.player.bombs,6);
   assert.equal(next.player.meter,32.75);
@@ -88,7 +88,7 @@ test('remote repository round-trip keeps the wave-clear snapshot independent of 
 test('unknown versions and invalid records cannot become a continue option', async () => {
   let saved;
   await saveCheckpoint({write:row=>{saved=row;}},run(5));
-  const bad = [{version:2}, {clearedWave:7}, {mode:'afterburner'}, {hp:136},
+  const bad = [{version:2}, {clearedWave:7}, {mode:'unknown'}, {hp:136},
     {lives:-1}, {bombs:7}, {meter:Infinity}, {stats:{}}, {wingmates:{}}, {score:NaN},
     {upgradeRanks:{aegis:4}}, {upgradeRanks:{constructor:1}}, {upgradeRanks:{unknown:1}}]
     .map(patch=>({...saved,...patch}));
@@ -98,4 +98,46 @@ test('unknown versions and invalid records cannot become a continue option', asy
   const list = await loadCheckpoints({async readAll(){return [newer,...bad,saved];}});
   assert.deepEqual(list,[newer]);
   assert(!await saveCheckpoint({write:async()=>false},run(10)));
+});
+
+test('defeat clears both modes immediately, but preserves unrelated storage', async () => {
+  const records = new Map([['ranking','kept'], ['settings','on']]);
+  const repo = new LocalCheckpointRepository({
+    getItem:k=>records.get(k), setItem:(k,v)=>records.set(k,v), removeItem:k=>records.delete(k),
+  });
+  for (const mode of ['standard','afterburner']) {
+    for (const wave of [5,10,15,20,25]) assert(await saveCheckpoint(repo,run(wave,mode)));
+  }
+  const [row] = await loadCheckpoints(repo);
+  assert(repo.isCurrent(row));
+  const { SortieMenu } = await import('../../src/ui/sortie.js');
+  const menu = new SortieMenu(repo);
+  assert(!menu.canResume(null));
+  menu.selected = row;
+  assert(menu.canResume(row));
+  const cleared = menu.discard();
+  assert(!menu.selected);
+  assert(!menu.canResume(row));
+  assert(!repo.isCurrent(row));
+  assert.deepEqual([...records], [['ranking','kept'], ['settings','on']]);
+  assert(await cleared);
+  assert.deepEqual(await loadCheckpoints(repo), []);
+});
+
+test('discard follows in-flight cloud writes and precedes a fresh flight', async () => {
+  const { SortieMenu } = await import('../../src/ui/sortie.js');
+  const events = [];
+  const menu = new SortieMenu({ async clear() { events.push('clear'); } });
+  let end;
+  menu._mutate(() => new Promise(resolve => { end = () => { events.push('old'); resolve(); }; }));
+  const discarded = menu.discard();
+  const fresh = menu._mutate(() => events.push('new'));
+  end();
+  assert(await discarded);
+  assert(await fresh);
+  assert.deepEqual(events,['old', 'clear', 'new']);
+  assert(!menu.blocked);
+  menu.repository.clear = async () => false;
+  assert.equal(await menu.discard(),false);
+  assert(menu.blocked);
 });

@@ -16,6 +16,17 @@ for (let wave=1; wave<=26; wave++) {
   const boss = bosses.includes(wave);
   const course = makeCourse(wave,0,boss);
   names.add(course.name);
+  for(const section of course.sections) if(section.open) {
+    const frames=section.frames;
+    assert.equal(frames[0].floor,-4,course.name+' entry must meet the ground');
+    assert.equal(frames.at(-1).floor,-4,course.name+' exit must meet the ground');
+    if([9,10,17,24].includes(wave)) {
+      assert(frames.some(f=>f.floor>0));
+      for(const f of [frames[1],frames[2],frames.at(-2)]) {
+        assert(Math.abs(flightLine(course,f.s,{}).floor-f.floor)<1e-7);
+      }
+    }
+  }
   assert.equal(sectionType(0,boss),'runway');
   assert.equal(sectionType(1,boss),'course');
   for (let i=2;i<32;i++) {

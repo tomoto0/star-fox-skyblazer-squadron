@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { scatter } from './ecology.mjs';
+import { skyNoise } from './skyMeshes.mjs';
 
 // The ice sheet follows the scrolling chunks. Use a periodic field in Z so
 // the pressure ridges line up across the join even when a section recycles.
@@ -16,12 +18,26 @@ export function polarFloor() {
         '#include <begin_vertex>\nfloe=position.xz/25.;');
       shader.fragmentShader=`
         varying vec2 floe;
+        ${skyNoise}
+        // Integer octave periods meet at both ends of each 300-unit tile.
+        float frostField(vec2 point, float scale) {
+          vec2 q=point*scale,a=floor(q),f=fract(q);
+          f=f*f*(3.-2.*f);
+          float period=12.*scale;
+          vec2 lo=vec2(a.x,mod(a.y,period));
+          vec2 hi=vec2(a.x,mod(a.y+1.,period));
+          return mix(mix(hash21(lo),hash21(lo+vec2(1,0)),f.x),
+                     mix(hash21(hi),hash21(hi+vec2(1,0)),f.x),f.y);
+        }
         vec2 nuclei(vec2 p){
           p.y=mod(p.y,12.);
           return .13+.74*fract(sin(vec2(dot(p,vec2(13.3,71.5)), dot(p,vec2(51.1,17.3))))*4183.34);
         }
       `+shader.fragmentShader.replace('#include <color_fragment>',`
-        vec2 q=floe+.06*sin(floe.yx*3.14159265)+.022*cos(floe.xy*12.56637);
+        float drift=.63*frostField(floe,.5)+.37*frostField(floe,2.);
+        float dust=.54*frostField(floe+.67*drift,3.)+.46*frostField(floe,6.);
+        float pressure=frostField(floe+.19*dust,13.);
+        vec2 q=floe+vec2(drift,dust)*vec2(.47,.32)+.044*pressure;
         vec2 local=fract(q);
         vec2 dist=vec2(5.);
         float facet=0.;
@@ -37,8 +53,12 @@ export function polarFloor() {
         float fade=1.-smoothstep(85.,340.,vViewPosition.z);
         float line=1.-smoothstep(.004,.02+min(.03,fwidth(edge)),edge);
         float veil=.5+.5*sin(q.x*3.+sin(q.y*1.5707963)+q.y*3.141593);
-        diffuseColor.rgb=mix(vec3(.031,.10,.24),vec3(.085,.35,.48),.48*facet+.45*veil);
-        diffuseColor.rgb+=vec3(.14,.42,.46)*fade*(line+.24*exp(-edge*12.));
+        vec3 layer=mix(vec3(.008,.052,.133),vec3(.031,.36,.48),.29*facet+.16*veil+.74*drift);
+        float pack=smoothstep(.47,.78,.54*drift+.36*dust+.18*pressure);
+        layer*=1.-.73*exp(-edge*12.);
+        layer+=vec3(.12,.35,.42)*line*smoothstep(.24,.51,dust);
+        diffuseColor.rgb=mix(layer,vec3(.58,.81,.93),pack*.84)*(.74+.45*pressure*fade);
+        diffuseColor.rgb+=vec3(.041,.13,.18)*pow(1.-abs(normalize(vViewPosition).y),4.);
       `);
     };
     sheet = new THREE.Mesh(plane,mat);
@@ -53,8 +73,8 @@ export function polarFloor() {
 // follow the leaning spine, including the narrow top of each foreground shard.
 export function iceBank(index,wave,arena,collider) {
   const xyz=[], rgb=[], faces=[];
-  let seed=((index+11)*17713+wave*131)>>>0;
-  const unit=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+  const seed=((index+11)*17713+wave*131)>>>0;
+  const unit=scatter(seed);
   const blue=new THREE.Color(0x122854), aqua=new THREE.Color(0x44bee2);
   const snow=new THREE.Color(0xddfbff), vein=new THREE.Color(0x75fff8);
   const color=new THREE.Color();
@@ -64,34 +84,71 @@ export function iceBank(index,wave,arena,collider) {
     for(let k=0;k<4;k++) rgb.push(col.r*lum,col.g*lum,col.b*lum);
     faces.push(offset,offset+1,offset+2,offset,offset+2,offset+3);
   };
-  function shard(x,z,r,h,lean) {
-    const n=6+Math.floor(unit()*3), spin=unit(), twist=.28*unit();
-    const rays=Array.from({length:n},(_,i)=>[i*2*Math.PI/n+spin,.89+unit()*.16,unit()*.11]);
-    const ledge=.38+.20*unit(), cap=.71+unit()*.12;
-    const profile=[[0,1],[.19,.96],[ledge-.02,.83],[ledge,.85],[ledge+.016,.81],
-      [cap-.025,.68],[cap,.72],[cap+.04,.68],[.94,.24],[1,.015]];
-    let prev;
-    for(const [j,[u,w]] of profile.entries()) {
-      const ring=rays.map(([a,scale,crown])=>[
-        x+u*lean+Math.cos(a+twist*u)*r*w*scale,
-        -4+h*(u-crown*Math.sin(u*Math.PI)),
-        z+Math.sin(a+twist*u)*r*w*scale,
-      ]);
+  const facet=scatter((index+161)*923+wave*9533);
+  // Broad, wind-scoured tables in the foreland, serrated ridges farther up.
+  // A separate stream means changing an ice face cannot move its neighbour.
+  const profiles=[
+    [.80,.91,.85,.77,.69], [.93,.84,.74,.66,.52], [.97,.94,.98,.92,.88],
+    [.89,.77,.68,.52,.40], [.84,.69,.58,.41,.23],
+  ];
+  function serac(x,z,r,h,lean,far=false) {
+    const floe=h<21;
+    const spin=facet()*Math.PI, rays=floe?7:far?9:14;
+    const layout=profiles[wave-17]??profiles[0];
+    const buttress=facet()*.12, tilt=facet()*.09;
+    const spire=far && !floe && facet()<.57;
+    const levels=[0,.12,.25,.39,.48,.51,.66,.79,.87,.925,.958,.98,1];
+    const radial=[1,.95,.93,layout[0],layout[1],layout[1]+.028,layout[2],layout[2]-.03,
+      layout[3],layout[3]+.025,layout[4]+buttress,layout[4]+.032,layout[4]*.86];
+    const safe=arena?157:79;
+    const sign=Math.sign(x);
+    const spine=(u,w)=>sign*Math.max(safe+r*w,Math.abs(x)+u*lean*sign);
+    const dirs=Array.from({length:rays},(_,i)=>{
+      const a=i*2*Math.PI/rays+spin;
+      return [Math.sign(Math.cos(a))*Math.abs(Math.cos(a))**.73,
+        Math.sign(Math.sin(a))*Math.abs(Math.sin(a))**.73,.86+facet()*.13,facet()];
+    });
+    let prev, lastWidth=1, lastHeight=0;
+    const cuts=floe?[0,7,10,12]:far?[0,2,4,6,8,10,12]:[0,1,2,3,4,5,6,7,8,9,10,11,12];
+    for(const j of cuts) {
+      const u=levels[j];
+      const width=radial[j]*(spire ? 1-.82*u**3:1), cx=spine(u,width);
+      const ring=dirs.map(([dx,dz,w,notch],k)=>{
+        const cut=1-(k%4===1?.16:0)*Math.sin(u*Math.PI);
+        const d=r*width*w*cut*(.966+.034*facet());
+        const dip=tilt*(.48+.51*dx)+.083*notch;
+        return [cx+dx*d,-4+h*(u-dip*u**3+.015*Math.sin(u*7+spin+dz)*Math.sin(u*Math.PI)),z+dz*d*.98];
+      });
       if(prev){
-        for(let k=0;k<n;k++){
-          const next=(k+1)%n;
-          color.copy(blue).lerp(aqua,u*u);
-          if(j===3 || j===6) color.lerp(vein,.75);
-          if(j>=7) color.lerp(snow,j===7?.82:.46);
-          quad(prev[k],ring[k],ring[next],prev[next],color,.73+.47*unit());
+        for(let k=0;k<rays;k++){
+          const next=(k+1)%rays;
+          color.copy(blue).lerp(aqua,.18+.75*u);
+          if(j===5) color.lerp(vein,.27);
+          if(j>=9) color.lerp(snow,[.30,.64,.91,.985][j-9]);
+          const shade=(.79+.13*Math.sin(k+spin)+.17*facet())*(k%4===1?.74:1);
+          quad(prev[k],ring[k],ring[next],prev[next],color,shade);
+        }
+        if(j===levels.length-1){
+          const cap=[cx,-4+h*(1-tilt*.43),z];
+          for(let k=0;k<rays;k++){
+            const m=xyz.length/3;
+            xyz.push(...ring[k],...cap,...ring[(k+1)%rays]);
+            for(let l=0;l<3;l++)rgb.push(snow.r*.93,snow.g*.96,snow.b);
+            faces.push(m,m+1,m+2);
+          }
         }
       }
+      if(j===0 || (floe ? j===12 : far ? j%4===0 : j%2===0)) {
+        const lo=lastHeight, middle=(lo+u)*.5;
+        const radius=(lastWidth+width)*.465;
+        const height=v=>h*(v-(tilt*.48+.017)*v**3);
+        if(j && height(lo)<137 && Math.abs(x)-r-Math.abs(lean)<251) {
+          collider(spine(middle,radius),(height(lo)+height(u))*.5-4,z,r*radius,(height(u)-height(lo))*.5,13);
+        }
+        lastHeight=u;
+        lastWidth=width;
+      }
       prev=ring;
-    }
-    if(Math.abs(x)-r-Math.abs(lean)>310) return;
-    for(let k=0;k<6;k++) {
-      const u=(k+.5)/6;
-      collider(x+lean*u,u*h-4,z,r*(u<cap ? .93-.32*u : Math.max(.18,(1-u)*2.9)),h/12,13);
     }
   }
   const bank=arena ? 213 : wave===19 ? 131 : 143;
@@ -99,13 +156,17 @@ export function iceBank(index,wave,arena,collider) {
     for(let i=0;i<8;i++) {
       const z=-19-i*37-unit()*7;
       const x=s*(bank+unit()*43+18*Math.cos((i+8*index)*.54));
-      const r=12+unit()*17;
-      const h=(wave===19?86:26)+unit()*(arena?135:93);
-      shard(x,z,r,h,s*(unit()-.38)*h*.26);
-      shard(x+s*r*.45,z-12,r*.65,h*.61,s*h*.24);
-      if (unit()>.4) shard(x+s*r*.3,z+12,r*.41,h*(.4+unit()*.41),s*h*(unit()-.48)*.62);
-      shard(x+s*(92+unit()*96),z,44+unit()*32,104+unit()*166,s*(unit()-.5)*65);
-      shard(x+s*(335+unit()*140),z,86+unit()*75,110+unit()*245,s*unit()*117);
+      const r=16+unit()*17;
+      const h=(wave===19?86:24)+unit()*(arena?107:79);
+      serac(x,z,r,h,s*(unit()-.38)*h*.19);
+      serac(x+s*r*.47,z-15,r*.7,h*(.39+unit()*.31),s*h*.15);
+      // Narrow fractures at the toe lead to small ice rafts, outside the course.
+      for(let k=0;k<3;k++){
+        const offset=(arena?174:92)+unit()*27;
+        serac(s*offset,z+k*11,3+unit()*9,5+unit()**3*15,s*1.5,true);
+      }
+      serac(x+s*(92+unit()*96),z,49+unit()*39,91+unit()*139,s*(unit()-.5)*54,true);
+      serac(x+s*(335+unit()*140),z,86+unit()*75,123+unit()*211,s*unit()*117,true);
     }
   }
   const geo=new THREE.BufferGeometry();
@@ -115,25 +176,30 @@ export function iceBank(index,wave,arena,collider) {
   geo.computeVertexNormals();
   if (!ice) {
     ice=new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide,
-      roughness:.41,metalness:.17,emissive:0x091938});
+      roughness:.33,metalness:.06,emissive:0x05102a});
     ice.userData.shared=true;
     // Embedded glacial layers and irregular refraction through the faces.
     // Object space keeps the veins pinned while the world scrolls.
     ice.onBeforeCompile=shader=>{
       shader.vertexShader='varying vec3 polarPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>',
         '#include <begin_vertex>\npolarPoint=position;');
-      shader.fragmentShader='varying vec3 polarPoint;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+      shader.fragmentShader=skyNoise+'varying vec3 polarPoint;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
         #include <color_fragment>
         vec3 p=polarPoint;
-        float u=dot(p.xz,vec2(.7,.38))+.13*p.y;
-        float warp=sin(p.y*.13+sin(u*.14))+sin(u*.32+p.y*.17)*.43;
-        float v=p.y*.53+warp+.09*u;
-        float veins=pow(abs(sin(v)),22.)*.26+pow(abs(sin(v*2.81)),18.)*.12;
-        float cracks=pow(abs(sin(u*.38+.75*warp+sin(p.y*.13))),55.);
-        float frost=.64+.26*sin(u*.32+warp)+.10*sin(v*3.47);
+        vec2 face=vec2(.71*p.x+.64*p.z,p.y);
+        vec2 crossFace=vec2(.64*p.x-.71*p.z,p.y);
+        float breakUp=noise2(crossFace*vec2(.42,.11));
+        float warp=.68*cloudField(face*vec2(.074,.038))+.32*breakUp;
+        float glint=noise2(face*vec2(.77,.134)+warp*1.46);
+        float powder=noise2(face*1.37+warp);
+        float v=p.y*.35+.046*face.x+1.72*warp+.26*glint;
+        float veins=pow(abs(sin(v)),17.)*(.07+.19*glint);
+        float cracks=smoothstep(.014,.085,abs(glint+.11*powder+.16*breakUp-.48));
         float detail=1.-smoothstep(195.,700.,vViewPosition.z);
-        diffuseColor.rgb*=.87+.33*frost;
-        diffuseColor.rgb+=detail*(vec3(.09,.24,.28)*veins+vec3(.10,.24,.29)*cracks*frost);
+        float edge=1.-clamp(abs(dot(normalize(vNormal),normalize(vViewPosition))),0.,1.);
+        diffuseColor.rgb*=.42+.51*warp+.17*powder+.32*cracks;
+        diffuseColor.rgb+=detail*vec3(.067,.27,.34)*veins;
+        diffuseColor.rgb+=vec3(.021,.12,.17)*pow(edge,3.)*(.61+glint);
       `);
     };
   }

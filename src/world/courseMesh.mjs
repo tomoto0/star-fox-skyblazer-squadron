@@ -199,14 +199,14 @@ function vault(p,solid,lights,rock) {
 }
 
 // Open slot canyon with sediment shelves, a cut floor and a scalloped rim.
-function canyon(p,solid,lights,rock) {
+function canyon(p,solid,lights,rock,wave) {
   const base=new THREE.Color(rock.base), top=new THREE.Color(rock.top);
   const crown=new THREE.Color(rock.moss ?? rock.rim),color=new THREE.Color();
   const steps=42;
   const edge=(f,side,j)=>{
-    const v=j/steps, ledge=.5+.5*Math.cos(v*34+f.s*.045+side);
+    const v=j/steps, ledge=.5+.5*Math.cos(v*34+f.s*.045+side+Math.sin(f.s*.12+v*4)*1.15);
     const fracture=Math.sin(j*41.7+Math.floor(f.s/8)*14.9+side);
-    const depth=(.52+2.9*ledge+.85*Math.sin(f.s*.23+v*23)+.46*fracture)*Math.sin(v*Math.PI);
+    const depth=(.46+2.7*ledge+1.27*Math.sin(f.s*.23+v*23)+.81*fracture)*Math.sin(v*Math.PI);
     const wash=.41*Math.cos(f.s*.12+side)+.31*Math.sin(f.s*.34-side);
     const x=f.x+side*(f.w+Math.max(0,depth+wash));
     const y=f.floor+(f.rim-f.floor)*v+Math.sin(v*Math.PI)*Math.sin(f.s*.063+side+v*12)*1.55;
@@ -215,7 +215,17 @@ function canyon(p,solid,lights,rock) {
   for (let i=0;i<=p.n;i++) {
     const f=p.frames[i], prev=p.frames[Math.max(0,i-1)];
     if (i) {
-      solid.quad(edge(prev,-1,0),edge(prev,1,0),edge(f,1,0),edge(f,-1,0),base,1.4,2);
+      // Weathering follows the same bed as the collision samples. Vary
+      // surface colour and UVs without moving the navigable surface.
+      const hot=wave===9||wave===24;
+      const bed=(q,j)=>point(edge(q,-1,0),edge(q,1,0),j/14);
+      for(let j=0;j<14;j++) {
+        const k=.5+.22*Math.cos(j*.89+f.s*.13)+.12*Math.sin(j*5+f.s*.23);
+        color.copy(base).lerp(top,k*.72);
+        if(hot)color.lerp(crown,k**4*.54);
+        if(wave===17)color.lerp(ice,.26*k);
+        solid.quad(bed(prev,j),bed(prev,j+1),bed(f,j+1),bed(f,j),color,1.07,2);
+      }
       // Continue raised ledges into a vertical, visible sill.
       for (const side of [-1,1]) {
         const guide=(q,d)=>[q.x+side*(q.w-d),q.floor+.18,-q.s];
@@ -355,7 +365,7 @@ export function buildCourse(course,rock,stoneMaterial,armorTexture=null) {
     p.group=new THREE.Group();
     p.group.position.set(p.dx,p.dy,0);
     root.add(p.group);
-    if (p.open) canyon(p,body,lights,rock);
+    if (p.open) canyon(p,body,lights,rock,course.wave);
     else if (p.metal) conduit(p,body,lights);
     else vault(p,body,lights,rock);
     if (p.metal) machineGallery(course,p,body,lights);

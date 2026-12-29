@@ -6,7 +6,7 @@ const PILOTS = ['VEGA', 'NOVA', 'KIT'];
 const SLOTS = [];
 for (let wave = 5; wave < FINAL_WAVE; wave += 5) {
   SLOTS.push({ mode: 'standard', clearedWave: wave });
-  if (wave >= 13) SLOTS.push({ mode: 'afterburner', clearedWave: wave });
+  SLOTS.push({ mode: 'afterburner', clearedWave: wave });
 }
 
 export function isCheckpoint(mode, wave) {
@@ -16,10 +16,10 @@ export function isCheckpoint(mode, wave) {
 const key = ({ mode, clearedWave }) => `skyblazer-checkpoint-v${VERSION}:${mode}:${clearedWave}`;
 
 // One JSON record per slot. A future authenticated repository implements
-// readAll() and write(record). A rejected write is never reported as saved.
+// readAll(), write(record) and clear(). A rejected write is never reported as saved.
 export class LocalCheckpointRepository {
   constructor(storage) {
-    // Defer the browser getter until inside the async calls. It can throw
+    // Defer the browser getter until the operation. It can throw
     // when storage access is blocked, even before getItem or setItem.
     this.storage = storage;
   }
@@ -36,6 +36,21 @@ export class LocalCheckpointRepository {
       } catch { /* Damage to one slot must not hide the others. */ }
     }
     return records;
+  }
+
+  // Delete synchronously before navigation can interrupt the game-over frame.
+  // Only known save keys belong to this flight. Rankings and unlocks are separate.
+  clear() {
+    const storage = this.storage ?? globalThis.localStorage;
+    for (const slot of SLOTS) storage.removeItem(key(slot));
+    return true;
+  }
+
+  isCurrent(row) {
+    try {
+      const storage = this.storage ?? globalThis.localStorage;
+      return JSON.parse(storage.getItem(key(row)))?.savedAt === row.savedAt;
+    } catch { return false; }
   }
 
   async write(record) {
@@ -105,7 +120,7 @@ export function restoreCheckpoint(game, row) {
   if (!validCheckpoint(row) || game.runMode !== row.mode) throw new Error('Invalid checkpoint');
   game.wave = row.clearedWave + 1;
   game.score = row.score;
-  game.lives = row.lives;
+  game.lives = 1; // Pre-flight-23 saves can contain spare ships.
   game.maxCombo = row.maxCombo;
   game._rollHinted = row.rollHinted;
   game._siphonKills = row.siphonKills;

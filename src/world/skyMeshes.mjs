@@ -3,30 +3,33 @@ import { MarchingCubes } from 'three/addons/objects/MarchingCubes.js';
 
 // Extract a continuous billowing surface once, including an anvil, a cool
 // condensation base and smaller windward lobes. No camera-facing polygons.
-export function cloudBank(seed, resolution = 32) {
-  const sampler = new MarchingCubes(resolution, new THREE.MeshBasicMaterial(), false, false, 14000);
+export function cloudBank(seed, resolution = 38) {
+  const sampler = new MarchingCubes(resolution, new THREE.MeshBasicMaterial(), false, false, 21000);
   sampler.isolation = 0;
   const lobes = [];
   for (let i = 0; i < 11; i++) {
     const x = (i - 5) * .127;
-    const y = .37 * Math.sin(seed + i * .83) * (1 - x*x) - .1;
-    const r = .15 + (.22 + .09 * Math.cos(i*2.49 + seed)) * (1 - 1.9*Math.abs(x));
-    lobes.push([x, y, .13*Math.sin(i*3.75 + seed), r]);
+    const y = -.19 + .41 * (.56+.44*Math.sin(seed + i*.94)) * (1-1.64*x*x);
+    const r = .126 + (.18 + .067 * Math.cos(i*2.49 + seed)) * (1 - 1.48*Math.abs(x));
+    const z=.15*Math.sin(i*3.75+seed);
+    lobes.push([x,y,z,r]);
+    lobes.push([x+.4*r,y-.16,z+.86*r,r*.66]);
+    if (i%3) lobes.push([x-.31*r,y+r*.82,z-.31*r,r*.53]);
   }
   const n = resolution;
   for (let k = 0; k < n; k++) for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const x = 2*i/n-1, y = 2*j/n-1, z = 2*k/n-1;
-    const below = y + .33;
-    let d = .18 - Math.sqrt(.064*x*x + .76*below*below + .35*z*z);
+    const below = y + .185;
+    let d = .16 - Math.sqrt(.058*x*x + .76*below*below + .32*z*z);
     for (const p of lobes) {
       const a = x-p[0], b = y-p[1], c = z-p[2];
-      const l = p[3] - Math.sqrt(a*a + .57*b*b + c*c);
+      const l = p[3] - Math.sqrt(a*a + .89*b*b + c*c);
       const h = Math.max(.075 - Math.abs(d-l), 0);
       d = Math.max(d, l) + h*h / .30;
     }
     const ridge = Math.sin(x*29 + y*9 + seed) * Math.sin(z*19 + y*17);
     sampler.setCell(i,j,k, Math.min(d + .025*ridge + .012*Math.cos(x*44 - z*27 + y*26),
-      below + .134 + .022*Math.sin(x*18 + seed), .78-Math.max(Math.abs(x),Math.abs(y),Math.abs(z))));
+      below + .23 + .066*Math.sin(x*11 + seed + z*7)+.034*ridge, .86-Math.max(Math.abs(x),Math.abs(y),Math.abs(z))));
   }
   sampler.update();
   const g = new THREE.BufferGeometry();
@@ -97,31 +100,32 @@ export function cumulus(uniforms) {
         vec2 wind=pos*4.8+vec2(.043*drift,0.);
         float roll=cloudField(wind);
         float tuft=cloudField(wind*3.9+roll*2.);
-        float depth=roll*.68+tuft*.32;
-        float height=local.y+.4*(depth-.51);
-        float light=smoothstep(-.52,.77,dot(N,S)*.61+height+.13+.31*(tuft-.48));
-        vec3 shade = mix(sky,horizon,.28)*.39 + vec3(.035,.037,.075);
-        vec3 col = mix(shade,tint*1.13,light*light);
-        float scatter=smoothstep(-.55,.72,dot(V,-S));
-        col+=glow*(edge*edge*scatter*(.25+.42*tuft)+smoothstep(.18,.6,height)*.31);
-        col*=.68+.62*depth;
-        float opacity=smoothstep(.06,.69,depth+.34-.41*edge);
-        float mist = smoothstep(600.,1740.,length(viewDir));
-        gl_FragColor = vec4(mix(col,horizon,.26*mist),alpha*(1.15-.29*mist)*opacity);
+        float depth=roll*.63+tuft*.37;
+        float height=local.y+.45*(depth-.51);
+        float light=smoothstep(-.55,.61,dot(N,S)*.32+height+.19+.43*(tuft-.48));
+        vec3 shade=mix(sky,horizon,.37)*.48+vec3(.046,.04,.066);
+        vec3 col=mix(shade,tint*1.13,light);
+        float scatter=smoothstep(-.35,.9,dot(V,-S));
+        float silver=pow(edge,2.)*scatter*(.12+.22*tuft);
+        col+=glow*(silver+smoothstep(.13,.57,height)*.28);
+        col*=.64+.65*depth;
+        float opacity=smoothstep(.04,.63,depth+.21-.34*edge);
+        float mist=smoothstep(600.,1740.,length(viewDir));
+        gl_FragColor=vec4(mix(col,horizon,.28*mist),min(.89,alpha*1.33)*(1.-.26*mist)*opacity);
         ${output}
       }`,
   });
   const group = new THREE.Group();
   group.renderOrder = -94;
-  const shapes = [cloudBank(.8),cloudBank(2.4),cloudBank(5.2),cloudBank(7.5,24)];
+  const shapes = [cloudBank(.8,30),cloudBank(2.4),cloudBank(5.2,34),cloudBank(7.5,28)];
   for (let i=0; i<19; i++) {
     const bank = new THREE.Mesh(shapes[i%4],mat);
     bank.name = 'Cumulus';
     const far = i < 11, dist = far ? 1290 : 820;
     const a = far ? (i-5)*.22+.041 : (i-14.5)*.35;
     const size = (far ? 278 : 170) * (1 + .17*Math.sin(i*4.1));
-    bank.scale.set(size, size*(.46+.15*Math.cos(i*1.57)), size*.88);
-    bank.position.set(Math.sin(a)*dist, (far ? 224 : 267)+ Math.sin(i*3.88)*73, -dist*Math.cos(a));
+    bank.scale.set(size, size*(.61+.26*Math.cos(i*1.57)), size*.88);
+    bank.position.set(Math.sin(a)*dist, (far ? 181 : 259)+ Math.sin(i*3.88)*73, -dist*Math.cos(a));
     bank.rotation.y = -.19*Math.cos(i*2.1) - a;
     bank.userData.drift = far ? 1.3 : 3.65;
     group.add(bank);
@@ -138,9 +142,10 @@ export function gasGiant(uniforms) {
   root.renderOrder = -96;
   const planet = new THREE.Color(0xd8a8c6), belt = new THREE.Color(0xffd2a0);
   const radius = 198;
+  const climate={value:0}, phase={value:0};
   const world = new THREE.Mesh(new THREE.SphereGeometry(radius,96,56),
     new THREE.ShaderMaterial({
-      uniforms: { tint:{value:planet}, light:uniforms.uSunGlow, sky:uniforms.uMid },
+      uniforms: { tint:{value:planet}, light:uniforms.uSunGlow, sky:uniforms.uMid, climate, phase, time:uniforms.uDrift },
       transparent:true, depthWrite:false,
       vertexShader: `
         varying vec3 local, eye, N;
@@ -151,13 +156,14 @@ export function gasGiant(uniforms) {
         }`,
       fragmentShader: `
         uniform vec3 tint, light, sky;
+        uniform float climate,phase,time;
         ${skyNoise}
         varying vec3 local, eye, N;
         void main(){
           vec3 p=normalize(local), n=normalize(N);
           float rim=pow(1.-clamp(dot(n,normalize(eye)),0.,1.),2.);
-          vec3 sunDir=normalize(vec3(-.88,.40,.19));
-          float sun=smoothstep(-.17,.79,dot(n,sunDir));
+          vec3 sunDir=normalize(vec3(-.88,.40,phase));
+          float sun=smoothstep(-.12,.88,dot(n,sunDir));
           // Latitude jets wrap continuously. Warp a local patch around
           // a vortex, then pick out fine, shear-aligned cloud filaments.
           vec2 v=(p.xy-vec2(-.19,-.22))*vec2(1.,2.);
@@ -171,7 +177,32 @@ export function gasGiant(uniforms) {
           float jet=.52+.21*sin(y*28.+.8*sin(y*14.))+.11*sin(y*73.)+.46*(filaments-.5);
           vec3 gas=mix(tint*.37+sky*.13,tint*.72+light*.42,smoothstep(.14,.86,jet));
           gas=mix(gas,tint*vec3(.9,.43,.26),.67*storm);
-          vec3 surface=mix(sky*.18+vec3(.018,.023,.043),gas,sun);
+          if(climate>.5) {
+            // A spherical projection without a longitude seam. Coasts and
+            // weather turn at different speeds above the solid surface.
+            vec2 map=p.xy+vec2(.48,-.43)*p.z;
+            vec2 q=map*3.8;
+            float plate=cloudField(q+1.49*cloudField(q*1.81));
+            float ridges=cloudField(map*27.+plate);
+            float land=smoothstep(.5,.545,plate);
+            float polar=smoothstep(.64,.94,abs(p.y)+.24*(ridges-.46));
+            vec3 continent=mix(vec3(.046,.18,.113),vec3(.56,.41,.26),smoothstep(.46,.82,plate));
+            vec3 ocean=mix(vec3(.017,.056,.18),vec3(.038,.36,.41),smoothstep(.26,.544,plate));
+            vec3 ground=mix(ocean,continent,land);
+            if(climate>1.5) {
+              ground=mix(tint*.21,vec3(.89,.46,.25),plate)*(.27+.98*ridges);
+              if(climate>2.5)ground=mix(vec3(.016,.13,.33),vec3(.74,.91,1.),plate*.71+.57*ridges);
+            }
+            float bands=cloudField(map*vec2(4.,9.)+vec2(.017*time,0.));
+            float fog=cloudField(map*vec2(17.,31.)+bands*4.7+vec2(.022*time,0.));
+            float clouds=smoothstep(.41,.72,fog*.62+bands*.38)*(climate>1.5?.46:.92);
+            vec3 caps=mix(ground*(.67+.59*ridges),vec3(.89,.95,1.),polar);
+            gas=mix(caps,vec3(.92,.96,1.),clouds);
+          } else {
+            // Faint penumbra at the ring plane.
+            gas*=.79+.21*smoothstep(.012,.063,abs(p.y+.12*p.z+.14));
+          }
+          vec3 surface=mix(sky*.094+vec3(.01,.016,.043),gas,sun);
           float dusk=smoothstep(-.52,.3,dot(n,sunDir));
           gl_FragColor=vec4(surface+rim*(vec3(.16,.26,.47)+light*.41)*(.4+.9*dusk),.95);
           ${output}
@@ -246,5 +277,5 @@ export function gasGiant(uniforms) {
   orbit.add(moon);
   orbit.renderOrder = -96;
   root.add(orbit);
-  return { root, planet, belt, orbit, world };
+  return { root, planet, belt, orbit, world, rings, climate, phase };
 }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { skyNoise } from './skyMeshes.mjs';
 
 // All trim is baked into the existing section buffers. These are ribs,
 // pipes, stone beds and inset lights, never extra per-rivet draw calls.
@@ -125,15 +126,16 @@ function cataract(flow,a,b,side,molten,open) {
     const top=open ? mix('rim')-.8:mix('y')+mix('h')*.48;
     const base=Math.max(.3,mix('floor')+.18);
     const t=mix('s');
-    const dx=.64+.27*Math.cos(4*t+v)+.53*Math.sin(v*3.1)+1.55*(1-v)**6;
-    const bend=.22*Math.sin(t*2.1+6*v)+.19*Math.sin(t*.54-v*3);
-    return [mix('x')+side*(mix('w')-dx+bend),base+(top-base)*v,-t];
+    const drop=1-v;
+    const dx=-1.38+2.72*(1-Math.exp(-8*drop))+.63*Math.sin(drop*2.5);
+    const bend=.29*Math.sin(t*2.1+6*v)+.21*Math.sin(t*.54-v*3);
+    return [mix('x')+side*(mix('w')-dx+bend),top-(top-base)*drop*drop,-t];
   };
   for (let j=0;j<7;j++) {
     const u=j/7,stop=(j+1)/7;
-    for (let h=0;h<8;h++) {
-      const v=h/8;
-      flow.quad(vert(u,v),vert(stop,v),vert(stop,v+.125),vert(u,v+.125),
+    for (let h=0;h<12;h++) {
+      const v=h/12;
+      flow.quad(vert(u,v),vert(stop,v),vert(stop,v+1/12),vert(u,v+1/12),
         h===0?(molten?sand:white):color,.85+.23*Math.sin(j*6.8+a.s),1);
     }
     const lip=vert(u,0), end=vert(stop,0);
@@ -182,10 +184,19 @@ export function geology(course,p,solid,lights,flow,rock) {
         }
       }
       if (p.open && i>1 && i<p.n-1 && (i+sign)%(wave===9?2:4)===0) {
-        const h=(wave===9?38:16)+Math.sin(a.s*3.1)*8;
+        const h=(wave===9?38:river?12:16)+Math.sin(a.s*3.1)*6;
         const x=a.x+side*(a.w+a.edge*.48);
         stack(p,solid,x,a.rim-7,-a.s,5.8,h,highlight,crown,i);
-        if (river || wave===9) stack(p,solid,x+side*3,a.rim-5,-a.s+4,3,h*1.45,shade,crown,i+3);
+        if (wave===9) stack(p,solid,x+side*3,a.rim-5,-a.s+4,3,h*1.45,shade,crown,i+3);
+        if (river) {
+          // Clumps of long grass and spreading fronds on the sheltered rim.
+          for(let k=0;k<24;k++){
+            const angle=k*2.4, dx=Math.cos(angle),dz=Math.sin(angle);
+            const root=[x+dx*1.1,a.rim+h-8.1,-a.s+dz*1.1];
+            const tip=[x+dx*3.6,a.rim+h-5.4+2.2*Math.sin(k),-a.s+dz*3.6];
+            solid.quad(root,[root[0]+dz,root[1],root[2]-dx],tip,[tip[0]-.14*dz,tip[1],tip[2]+.14*dx],k%3?lichen:moss,1.21);
+          }
+        }
       }
       if ((river || basalt) && (i+sign*3)%32<4)
         cataract(flow,a,b,side,basalt,p.open);
@@ -193,13 +204,13 @@ export function geology(course,p,solid,lights,flow,rock) {
         // Multi-level outcrops and erosion lines with an undercut shadow.
         for (let j=1;j<=5;j++) {
           const at=(f,k,d)=>{
-            const t=(j+.23*Math.sin(.072*f.s+j*2+side))/6;
+            const t=(j+.08*Math.sin(.072*f.s+j*2+side)+.036*Math.sin(f.s*.24+j))/6;
             return [f.x+side*(f.w-d),f.floor+(f.rim-f.floor)*t+k,-f.s];
           };
-          const d=.05+.63*Math.cos(.19*a.s+3*j);
-          const e=.05+.63*Math.cos(.19*b.s+3*j);
+          const d=-.35+.81*Math.cos(.19*a.s+3*j);
+          const e=-.35+.81*Math.cos(.19*b.s+3*j);
           tint.copy(highlight).lerp(crown,.41+.29*Math.cos(a.s*.18+j));
-          solid.quad(at(a,-.85,-2),at(b,-.85,-2),at(b,0,e),at(a,0,d),shade,.68,1);
+          solid.quad(at(a,-1.62,-4),at(b,-1.62,-4),at(b,0,e),at(a,0,d),shade,.82,1);
           solid.quad(at(a,0,d),at(b,0,e),at(b,.67,e),at(a,.67,d),tint,.95,1);
           solid.quad(at(a,.67,d),at(b,.67,e),at(b,1.24,-3),at(a,1.24,-3),tint,1.08,2);
           if (basalt && (i+j)%8<6) lights.quad(at(a,-.18,d+.08),at(b,-.18,e+.08),at(b,.01,e+.08),at(a,.01,d+.08),lava,1.52);
@@ -337,18 +348,20 @@ export function flowMaterial(clock) {
     shader.uniforms.riverTime=clock;
     shader.vertexShader='varying vec3 streamP; varying float streamDepth;\n'+shader.vertexShader.replace(
       '#include <project_vertex>','#include <project_vertex>\n streamP=position; streamDepth=-mvPosition.z;');
-    shader.fragmentShader='uniform float riverTime; varying vec3 streamP; varying float streamDepth;\n'+
+    shader.fragmentShader=skyNoise+'uniform float riverTime; varying vec3 streamP; varying float streamDepth;\n'+
       shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
         if (streamDepth<23.) discard;
-        float stripe=streamP.z*5.+streamP.x*2.;
-        float fall=streamP.y*.8+riverTime*16.;
-        float sparkle=sin(fall+sin(stripe)*5.)*.17+sin(fall*1.63+stripe*2.)*.13;
-        float lace=.5+.5*sin(stripe*2.41+sin(streamP.y*.17+stripe)*2.);
-        float spray=pow(lace,3.)*(.55+sparkle);
-        float water=step(diffuseColor.r,diffuseColor.b*.79);
-        diffuseColor.rgb*=.8+sparkle+spray*.54;
-        diffuseColor.rgb+=water*vec3(.30,.32,.29)*spray;
-        diffuseColor.a*=clamp(.42+sparkle+.58*lace,.2,1.);
+        float water=step(diffuseColor.r*.72,diffuseColor.b);
+        vec2 shift=vec2(streamP.z*.47+streamP.x*.13,streamP.y*.061+riverTime*mix(.62,2.77,water));
+        float plait=noise2(shift);
+        float flow=noise2(shift*vec2(2.5,2.1)+plait);
+        float spray=noise2(shift*vec2(9.2,4.1)+flow*1.73);
+        float foam=smoothstep(.26,.91,plait*.43+flow*.39+spray*.28);
+        vec3 falls=mix(vec3(.013,.19,.34),vec3(.85,1.07,1.16),foam);
+        falls+=vec3(.24,.33,.4)*(1.-smoothstep(.2,6.,streamP.y));
+        vec3 hot=mix(vec3(.31,.017,.003),vec3(1.65,.31,.007),foam)+vec3(1.,.52,.081)*pow(foam,5.);
+        diffuseColor.rgb=mix(hot,falls,water)*(.72+.32*spray);
+        diffuseColor.a*=.88+.115*foam;
       `);
   };
   return mat;
