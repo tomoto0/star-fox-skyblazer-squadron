@@ -50,6 +50,16 @@ export function resolveObstacle(p, from, to, scroll, x,y,z,r,h) {
   return true;
 }
 
+// Polar cliffs use several stacked cylinders for each leaning column.
+// Approach the innermost edge as one bank. The 15-unit reserve includes
+// a banked wing, steering lag and the nose. Ease off once the tail clears.
+// d is positive on approach. A gradual lateral taper also works on boost.
+export function bankLimit(x, radius, d) {
+  const ahead=Math.max(0,d-radius-30);
+  const behind=Math.max(0,-d-radius-13);
+  return Math.abs(x)-radius-15+.48*ahead+1.1*behind;
+}
+
 // A wingtip can enter a cliff while the fuselage clears it. Resolve
 // only the protruding part of the banked wing, sliding along the face
 // rather than inflating a sphere around the whole formation.

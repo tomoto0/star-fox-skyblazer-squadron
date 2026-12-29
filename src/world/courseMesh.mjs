@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { machineGallery, geology, flowMaterial, finalGallery } from './passageDetail.mjs';
+import { bulkheads, outcrops } from './inlays.mjs';
+import { skyNoise } from './skyMeshes.mjs';
 import { polarGallery } from './polar.mjs';
 import { bevel, bluffWidth } from './course.mjs';
 
@@ -16,11 +18,23 @@ class Surface {
     }
     this.index.push(first,first+1,first+2,first,first+2,first+3);
   }
+  shoreline(a,b,c,d,color) {
+    const base=this.xyz.length/3;
+    this.quad(a,b,c,d,color,.96,2);
+    this.breakers.push(base);
+  }
   attach(group,material,name) {
     if (!this.xyz.length) return;
     const g=new THREE.BufferGeometry();
     for (const [key,data,n] of [['position',this.xyz,3],['color',this.rgb,3],['uv',this.uv,2]])
       g.setAttribute(key,new THREE.Float32BufferAttribute(data,n));
+    if (this.breakers) {
+      const swell=new Float32Array(this.xyz.length/3);
+      // -1 = free-falling water. Positive values progress from cliff to river.
+      swell.fill(-1);
+      for (const first of this.breakers) swell.set([0,0,1,1],first);
+      g.setAttribute('swell',new THREE.BufferAttribute(swell,1));
+    }
     g.setIndex(this.index);
     g.computeVertexNormals();
     const m=new THREE.Mesh(g,material);
@@ -38,15 +52,32 @@ const point=(a,b,k)=>a.map((u,i)=>u+(b[i]-u)*k);
 
 // Hide only the section between the chase camera and the tail. A bend or
 // a lintel behind the pilot should never fill the viewport for half a second.
-function cutaway(mat,clock) {
+function cutaway(mat,clock,rock=false) {
   mat.userData.shared=false;
   mat.side=THREE.DoubleSide;
-  mat.customProgramCacheKey=()=>clock?'passage-lights':'passage-shell';
+  mat.customProgramCacheKey=()=>clock?'passage-lights':rock?'passage-mineral':'passage-shell';
   mat.onBeforeCompile = shader => {
     shader.vertexShader='varying float guideDepth,railZ;\n'+shader.vertexShader.replace(
       '#include <project_vertex>', '#include <project_vertex>\n guideDepth=-mvPosition.z; railZ=(modelMatrix*vec4(transformed,1.)).z;');
     shader.fragmentShader='varying float guideDepth,railZ;\n'+shader.fragmentShader.replace(
       '#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n if(railZ> -19. || guideDepth<20.) discard;');
+    if (rock) {
+      // Two scales of mineral bedding. Sample the local rock so the
+      // seams stay attached to moving arches and the recycling terrain.
+      shader.vertexShader='varying vec3 stoneP;\n'+shader.vertexShader.replace(
+        '#include <begin_vertex>', '#include <begin_vertex>\n stoneP=position;');
+      shader.fragmentShader=skyNoise+'varying vec3 stoneP;\n'+shader.fragmentShader.replace(
+        '#include <color_fragment>', `#include <color_fragment>
+          vec2 plane=vec2(stoneP.z*.67+stoneP.x*.74,stoneP.y);
+          float wear=noise2(plane*vec2(.097,.16));
+          float grain=noise2(plane*vec2(.53,1.52)+wear*3.);
+          float stratum=plane.y*.72+.06*plane.x+wear*1.6+.23*grain;
+          float seam=smoothstep(.014,.093,abs(fract(stratum*.42)-.5));
+          float detail=1.-smoothstep(95.,310.,guideDepth);
+          diffuseColor.rgb*=mix(1.,.64+.21*grain+.22*wear+.18*seam,detail);
+          diffuseColor.rgb+=detail*vec3(.077,.082,.067)*pow(grain,5.)*seam;
+        `);
+    }
     if (clock) {
       shader.uniforms.runwayTime=clock;
       shader.fragmentShader='uniform float runwayTime;\n'+shader.fragmentShader.replace(
@@ -377,10 +408,11 @@ export function buildCourse(course,rock,stoneMaterial,armorTexture=null) {
   root.userData.noCollide=true;
   const mat=cutaway(course.metal ? new THREE.MeshStandardMaterial({
     vertexColors:true,map:armorTexture,metalness:.38,roughness:.45,emissive:0x0a1322,
-  }) : stoneMaterial.clone());
+  }) : stoneMaterial.clone(),null,!course.metal);
   const clock=course.clock={value:0};
   const glow=cutaway(new THREE.MeshBasicMaterial({vertexColors:true,toneMapped:false}),clock);
   const flow=new Surface();
+  flow.breakers=[];
   for (const p of course.sections) {
     const body=new Surface(), lights=new Surface();
     p.group=new THREE.Group();
@@ -389,8 +421,13 @@ export function buildCourse(course,rock,stoneMaterial,armorTexture=null) {
     if (p.open) canyon(p,body,lights,rock,course.wave);
     else if (p.metal) conduit(p,body,lights);
     else vault(p,body,lights,rock);
-    if (p.metal) machineGallery(course,p,body,lights);
-    else geology(course,p,body,lights,flow,rock);
+    if (p.metal) {
+      machineGallery(course,p,body,lights);
+      bulkheads(p,body,lights,contour,course.wave);
+    } else {
+      geology(course,p,body,lights,flow,rock);
+      outcrops(course,p,body,lights,rock);
+    }
     if (course.wave>=17 && course.wave<=21) polarGallery(course,p,body,lights,contour);
     else if (course.wave>=14 && course.wave<=16) finalGallery(course,p,body,lights,contour);
     if (course.wave>=25) orbitalFrame(p,body,lights,course.wave===26);

@@ -75,6 +75,20 @@ export function tree(g, rng, x,y,z, h, wave) {
     foliage.lerp(C(0xcde061),.066);
   }
   if(!pine) crown(g,rng,x+lean,y+.84*h,z,h*.26,h*.22,foliage,false);
+  // Silhouette break-up on large foreground trees. Keep the surrounding
+  // terrain stream stable by deriving these sprays from the tree itself.
+  if(h>9) {
+    const tip=C(pine?0x55814c:0xb7d957);
+    for(let i=0;i<16;i++) {
+      const a=i*2.4+x, t=(i+.5)/16, dx=Math.cos(a),dz=Math.sin(a);
+      const r=h*(pine?.18*(1-.77*t):.31-.08*t);
+      const cx=x+lean*(.41+t*.6),cy=y+h*(pine?.34+.55*t:.59+.27*t);
+      const start=g.kind.length;
+      for(const [s,d,v] of [[.16,0,0],[1,-.28,.051],[1.53,0,pine?-.083:.118],[1,.28,.051],[1.05,0,.087]])
+        g.add(cx+r*(s*dx-d*dz),cy+h*v,z+r*(s*dz+d*dx),i%3?foliage:tip,1,1.11+v);
+      for(let k=0;k<4;k++)g.index.push(start+k,start+4,start+(k+1)%4);
+    }
+  }
 }
 
 // Root on a solid hummock rather than the tangent plane of the sloping cliff.

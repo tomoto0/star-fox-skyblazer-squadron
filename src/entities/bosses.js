@@ -955,10 +955,14 @@ class BossBase {
     const travel=braced && this.arsenal?.vent>0 ? .23 :
       (braced && this.arsenal?.plan ? .66 : 1);
     mv.t -= dt*travel;
-    // Keep the two long reactor encounters in view throughout the
-    // promised opening. Exit and re-entry still run at full speed.
-    if (braced && mv.cycles>=2 && this.arsenal?.spec?.vent &&
-        (this.arsenal.plan || this.arsenal.vent>0)) mv.t=Math.max(mv.t,.05);
+    // Commit to the projected plasma front. Leaving halfway through
+    // the lock cancelled the first reef attack before it could launch.
+    // Exit and re-entry still run at full speed.
+    if (braced && mv.cycles>=2 && this.arsenal) {
+      const battery=this.arsenal;
+      const reactor=battery.spec.vent && (battery.plan || battery.vent>0);
+      if (reactor || battery.plan===battery.front) mv.t=Math.max(mv.t,.05);
+    }
 
     if (mv.t <= 0) {
       if (mv.mode === 'offscreenExit') {

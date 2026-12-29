@@ -1,4 +1,4 @@
-import { clearWingProbe } from '../game/contact.mjs';
+import { bankLimit, clearWingProbe } from '../game/contact.mjs';
 import { COMMS } from '../core/radio.mjs';
 import * as THREE from 'three';
 import { buildArwing } from './shipFactory.js';
@@ -383,10 +383,19 @@ class Wingmate {
 
     // ---- Predictive 3D obstacle avoidance (rocks, cliffs, arches, towers & artificial structures) ----
     let avoidX = 0, avoidY = 0, avoidWeight = 0;
+    let leftBank=-188, rightBank=188;
+    const polar=game.zone.id==='ice';
     const route = routeAt(game, this.z);
     if (game?.forEachWorldObstacle) {
-      game.forEachWorldObstacle((cx, cy, cz, rh, hy) => {
+      game.forEachWorldObstacle((cx, cy, cz, rh, hy, damage, obstacle) => {
         const dzAhead = this.z - cz;
+        if (obstacle?.userData.collide?.bank) {
+          // A lower shelf is not a safe perch under the next ice layer.
+          const edge=bankLimit(cx,rh,dzAhead);
+          if (cx<0) leftBank=Math.max(leftBank,-edge);
+          else rightBank=Math.min(rightBank,edge);
+          return;
+        }
         // Check the upcoming bank, including the nose of a diving jet.
         const look=clamp((dzAhead-rh-9)/90,0,.19);
         const px=this.x+this.vx*look, py=this.y+this.vy*look;
@@ -414,7 +423,7 @@ class Wingmate {
           if (this.y < floorMin + 9) avoidY += 15 * w;
         }
         if (w > avoidWeight) avoidWeight = w;
-      });
+      },polar ? this.z-185 : undefined);
     }
     avoidX = clamp(avoidX, -145, 145);
     avoidY = clamp(avoidY, -46, 84);
@@ -455,11 +464,32 @@ class Wingmate {
     }
     const lane=game.hazards.evade(this.x,this.z,d.role==='point'?-1:1,tx);
     if(lane!==tx){tx=lane;avoidWeight=1;lag=Math.max(lag,8);}
+    if (polar) {
+      // Limit the desired track before integrating velocity. Even an
+      // engaged hunter has to turn back short of the cliff face.
+      const goal=clamp(tx,leftBank,rightBank);
+      if (goal!==tx || this.x<leftBank+8 || this.x>rightBank-8) {
+        tx=goal;
+        lag=Math.max(6,lag);
+        avoidWeight=1;
+        avoidX=clamp(avoidX,(leftBank-tx)*lag/1.45,(rightBank-tx)*lag/1.45);
+      }
+    }
     const baseMaxV = (52 + d.pace * 16) * (this.state === 'engage' ? 1.12 : 1);
     const maxV = baseMaxV * (1 + avoidWeight * 0.52);
-    const resp = line || fork ? 23 : 5 + avoidWeight * 8.5;
-    this.vx = damp(this.vx, clamp((tx - this.x) * lag + avoidX * 1.45, -maxV, maxV), resp, dt);
-    this.vy = damp(this.vy, clamp((ty - this.y) * lag + avoidY * 1.45, -maxV * 0.82, maxV * 0.85), resp, dt);
+    let resp = line || fork ? 23 : 5 + avoidWeight * 8.5;
+    let aimX=clamp((tx-this.x)*lag+avoidX*1.45,-maxV,maxV);
+    let aimY=clamp((ty-this.y)*lag+avoidY*1.45,-maxV*.82,maxV*.85);
+    if (polar && !fork && line===this._courseLine && line.entryDistance>24) {
+      // Guide the turn progressively. Applying maximum horizontal AND
+      // vertical speed on the first tick of capture snapped the bank.
+      const blend=clamp((line.entryDistance-24)/92,0,1);
+      const scale=Math.min(1,(maxV*(1-.28*blend))/Math.max(1,Math.hypot(aimX,aimY)));
+      aimX*=scale; aimY*=scale;
+      resp-=15*blend;
+    }
+    this.vx=damp(this.vx,aimX,resp,dt);
+    this.vy=damp(this.vy,aimY,resp,dt);
     // Each pilot gets depth to surge or brake without entering a peer's
     // tail during a crossing. Lateral and altitude patrols remain independent.
     // Tighten the formation before the boss emerges. The serpent can
@@ -487,7 +517,7 @@ class Wingmate {
 
     // Read the animated anchors just once, and only near a solid.
     let sampled=false;
-    game.forEachWorldObstacle((cx,cy,cz,rh,hy)=>{
+    game.forEachWorldObstacle((cx,cy,cz,rh,hy,damage,obstacle)=>{
       const dx=this.x-cx, dz=this.z-cz;
       if (Math.abs(dz)>rh+13 || Math.abs(dx)>rh+14 || Math.abs(this.y-cy)>hy+14) return;
       if (!sampled) {
@@ -497,7 +527,7 @@ class Wingmate {
       }
       const padY=hy+3.8, padR=rh+5.2;
       if (Math.abs(this.y-cy)<padY && dx*dx+dz*dz<padR*padR) {
-        if (this.y>=cy+hy*.42 && cy+padY<=95.4) {
+        if (!obstacle?.userData.collide?.bank && this.y>=cy+hy*.42 && cy+padY<=95.4) {
           this.y=cy+padY+.6;
           this.vy=Math.max(this.vy,20);
         } else {

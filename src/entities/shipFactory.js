@@ -1,3 +1,4 @@
+import { interceptor } from '../refit/interceptor.mjs';
 import { radarDish } from '../world/relay.mjs';
 import { combatPlates } from '../refit/frontierFleet.mjs';
 import { buildThrusterPlume } from '../refit/plume.js';
@@ -9,7 +10,7 @@ import airfoil from '../refit/wing.js';
 import { impeller } from './rotor.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { toonMat, dotTexture, loadDetailTexture, clamp, TAU } from '../core/util.js';
+import { toonMat, toonGradient, dotTexture, loadDetailTexture, clamp, TAU } from '../core/util.js';
 
 /* ---- Real CC0 3D models for enemy types (Quaternius Ultimate Spaceships,
  * Quaternius Sci-Fi Essentials, Kenney Space/Pirate Kits, Sky Talon).
@@ -31,9 +32,9 @@ const fleetGun = gunGeometry(barrelData.fleet);
 
 const MODEL_DEFS = {
   // Grunts & interceptors — distinctive tactical faction finishes & crisp silhouettes
-  drone:       { path: 'props/craft_racer',            size: 15.4, glow: 0xff8a4c, tint: 0x526488, role: 'agile' },
-  lancer:      { path: 'props/craft_speedera',         size: 18.4, glow: 0xff5252, tint: 0xb83848, role: 'agile' },
-  ray:         { path: 'props/craft_speederb',         size: 19.6, glow: 0x5ae8ff, tint: 0x3b7fa8, role: 'agile' },
+  drone:       { interceptor: true, size: 15.4, glow: 0xff8a4c, tint: 0x526488, role: 'agile' },
+  lancer:      { interceptor: true, size: 18.4, glow: 0xff5252, tint: 0xb83848, role: 'agile' },
+  ray:         { interceptor: true, size: 19.6, glow: 0x5ae8ff, tint: 0x3b7fa8, role: 'agile' },
   // Elites — detailed Quaternius & Sci-Fi Essentials fighters (nose faces -z)
   strafer:     { path: 'ships/striker',                size: 21.8, rotY: Math.PI, glow: 0xff7b4d, tint: 0xa44058, role: 'agile' },
   seeker:      { path: 'ships/zenith',                 size: 20.8, rotY: Math.PI, glow: 0x72ffc8, tint: 0x326b7c, role: 'agile' },
@@ -125,7 +126,7 @@ export function normalizeImportedMaterial(material, opts = {}) {
 {
   const loader = new GLTFLoader();
   for (const [type, def] of Object.entries(MODEL_DEFS)) {
-    if (def.procedural) continue;
+    if (def.procedural || def.interceptor) continue;
     const ext = def.ext || (def.path.startsWith('ships/') ? 'gltf' : 'glb');
     loader.load(`./assets/models/${def.path}.${ext}`, (gltf) => {
       const obj = gltf.scene;
@@ -157,16 +158,7 @@ export function normalizeImportedMaterial(material, opts = {}) {
       }
       if (def.ground) addGroundCombatFrame(wrap, type, def);
       else addCombatFrame(wrap, type, def);
-      // Mark all template combat-frame geometries/materials shared so clones never dispose template GPU buffers!
-      wrap.traverse((o) => {
-        if (o.geometry) o.geometry.userData.shared = true;
-        if (o.material) {
-          for (const mat of (Array.isArray(o.material) ? o.material : [o.material])) {
-            if (mat) mat.userData.shared = true;
-          }
-        }
-      });
-      SHIP_MODELS[type] = wrap;
+      cacheTemplate(type,wrap);
     });
   }
 }
@@ -2757,4 +2749,26 @@ export function buildScorpion() {
   g.userData.clawR = clawR;
   g.userData.meshScale = 1.36;
   return g;
+}
+
+
+// One immutable hull per class. Spawned aircraft share GPU buffers but
+// keep their own engine plumes, banking pivots and targeting animation.
+function cacheTemplate(type,wrap) {
+  wrap.traverse(o=>{
+    if (o.geometry) o.geometry.userData.shared=true;
+    if (o.material) {
+      for (const mat of (Array.isArray(o.material)?o.material:[o.material])) mat.userData.shared=true;
+    }
+  });
+  SHIP_MODELS[type]=wrap;
+}
+
+// Install after the armour maps and mount materials have been initialised.
+for (const [type,def] of Object.entries(MODEL_DEFS)) {
+  if (!def.interceptor) continue;
+  const group=new THREE.Group();
+  group.add(interceptor(type,def.size,toonGradient()));
+  addCombatFrame(group,type,def);
+  cacheTemplate(type,group);
 }

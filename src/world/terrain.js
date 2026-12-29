@@ -1459,7 +1459,7 @@ export class Terrain {
     if (zone.id==='ice') {
       chunk.add(polarFloor());
       chunk.add(iceBank(Math.round(chunk.userData.virtualZ/CHUNK_LEN),this.stage,this.approach,
-        (...shape)=>this._addCollider(chunk,...shape)));
+        (...shape)=>this._addCollider(chunk,...shape,false,true)));
       return;
     }
     if (zone.ground) chunk.add(this._groundStrip(chunk, 1400, 5.5, zone.ground.base, zone.ground.lit, null, this.floorMaterial));
@@ -1604,6 +1604,7 @@ export class Terrain {
     if (!chunk) return null;
     const course=chunk.userData.course;
     // The guide must lead by seconds, even when braking or boosting.
+    out.entryDistance=course.first-(chunk.position.z-z);
     return flightLine(course,chunk.position.z-z+lead,out);
   }
 
@@ -1753,9 +1754,9 @@ export class Terrain {
 
   /** register one extra collider (chunk-local cz) — used for ring/arch rims and
    *  engineered structures whose silhouettes need tight multi-volume hitboxes */
-  _addCollider(chunk, cx, cy, czLocal, rh, hy, damage = 14, isStructure = false) {
+  _addCollider(chunk, cx, cy, czLocal, rh, hy, damage = 14, isStructure = false, bank = false) {
     chunk.userData.obstacles.push({
-      userData: { collide: { cx, cy, cz: czLocal, rh, hy, damage, isStructure: !!isStructure } },
+      userData: { collide: { cx, cy, cz: czLocal, rh, hy, damage, bank, isStructure: !!isStructure } },
     });
   }
 

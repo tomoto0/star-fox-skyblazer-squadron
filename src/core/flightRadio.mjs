@@ -215,7 +215,7 @@ export class FlightRadio {
       case 'moving': return b?.alive && g.wave===18 && b.bankingBack && !b.arsenal.plan;
       case 'drift': return g.waveTimer-this.steadySince>2.6;
       case 'boss': case 'answer': return b?.alive && g._bossPhaseNum===1;
-      case 'warn': return b?.alive && b.arsenal.plan && b.specialCd>=cue.duration;
+      case 'warn': return b?.alive && b.arsenal.plan && b.arsenal.plan!==b.arsenal.front && b.specialCd>=cue.duration;
       case 'vent': return b?.alive && b.arsenal.vent>=cue.duration;
       case 'open': return b?.alive && g._bossPhaseNum===2 && (b.headWeak??b.core).active;
       case 'last': return b?.alive && g._bossPhaseNum===3 &&
@@ -257,7 +257,7 @@ export class FlightRadio {
     if (!b && !this.used.has('swarm') && now>=this.quietUntil &&
         g.wave-(this.lastSwarm??-Infinity)>=3 && this.crowded()) this.signal('swarm');
     if (b?.alive) {
-      if (b.arsenal.plan && b.specialCd>=this.calls.warn.duration) this.signal('warn');
+      if (b.arsenal.plan && b.arsenal.plan!==b.arsenal.front && b.specialCd>=this.calls.warn.duration) this.signal('warn');
       if (this.calls.vent && b.arsenal.vent>=this.calls.vent.duration) this.signal('vent');
       if (b.hp<=b.maxHp*.20) this.signal('finish');
       if (g.wave===21 && g._bossPhaseNum===3 && !b.arsenal.plan && b.specialCd>3.5) this.signal('last');

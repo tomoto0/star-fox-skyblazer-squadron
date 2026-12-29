@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PressureWave } from './pressureWave.mjs';
 import { buildBattery } from '../refit/bossBattery.mjs';
 import { specials, makeVolley, firingVector } from './volley.mjs';
 
@@ -130,7 +131,8 @@ export class BossArsenal {
     this.fx=new THREE.Group();
     this.vents=ventMarkers(boss.weakpoints.length);
     this.pose=new THREE.Object3D();
-    this.fx.add(this.paths.lines,this.pulse,this.vents);
+    this.front=new PressureWave(wave,this.spec.color);
+    this.fx.add(this.paths.lines,this.pulse,this.vents,this.front.mesh);
     this.fx.visible=false;
     boss.scene.add(this.fx);
     this.center=new THREE.Vector3();
@@ -166,7 +168,11 @@ export class BossArsenal {
     if (!visible) {
       // A lost line of sight cancels a shot. Never discharge the remains
       // of a burst at point-blank range after emerging from a dive.
+      // An interrupted charge is retried with a fresh lock and warning.
+      if (this.plan===this.front && !this.front.launched) this.index--;
       this.plan=null;
+      this.front.reset();
+      this.paths.flush(0,boss.time);
       boss.specialCd=Math.max(boss.specialCd,cfg.warm+.38);
       this.fx.visible=false;
       this.rig.animate(boss.time,0,this.recoil);
@@ -174,9 +180,12 @@ export class BossArsenal {
       return;
     }
     boss.specialCd-=dt;
-    if (!this.plan && boss.specialCd<=cfg.warm) {
-      const phase=boss.phase ?? game._bossPhaseNum;
-      this.plan=makeVolley(this.wave,phase,this.index++);
+    if (!this.plan && boss.specialCd<=cfg.warm && boss._mv?.mode!=='offscreenExit') {
+      this.phase=boss.phase ?? game._bossPhaseNum;
+      // Alternate with the original battery. Its handedness and sequence
+      // must continue independently of the added plasma fronts.
+      this.plan=this.index%2 ? this.front : makeVolley(this.wave,this.phase,this.index/2);
+      this.index++;
       this.lock.set(game.player.x,game.player.y,-20);
       this.next=0;
       this.vent=0;
@@ -193,31 +202,43 @@ export class BossArsenal {
       if (capital) boss.spawnCd=Math.max(1.9,boss.spawnCd);
       if (boss.ringCd!=null) boss.ringCd=Math.max(capital ? 1.72:.92,boss.ringCd);
       const elapsed=-boss.specialCd;
-      const previous=this.next;
-      for(let i=this.next;i<this.plan.length;i++) {
-        const s=this.plan[i], delay=s.at-elapsed;
-        const src=this.origin(s.port);
-        const dst=this.to.set(this.lock.x+s.x,this.lock.y+s.y,this.lock.z);
-        if (delay>0) {
-          if (delay<=cfg.warm && (s.type==='rail'||s.type==='bolt'||s.type==='plasma'||s.type==='wave'||s.type==='superwave'||s.type==='heavy'||s.type==='venom'))
-            this.paths.trace(src,dst,power);
-          continue;
-        }
-        const dir=firingVector(this.vector,src,dst,s.speed,.35*scroll);
-        game.proj.fireEnemy(src,dir,s.type,s.speed);
-        if (previous===this.next) {
-          this.pulse.position.copy(src);
-          boss._broadsideFx(game,src,cfg.color,1.18);
+      const isFront=this.plan===this.front;
+      let finished;
+      if (isFront) {
+        if (boss.droneCd!=null) boss.droneCd=Math.max(1.9,boss.droneCd);
+        if (elapsed>=0 && !this.front.launched) {
+          this.pulse.position.copy(this.center);
+          boss._broadsideFx(game,this.center,cfg.color,1.45);
           this.recoil=1;
         }
-        this.next++;
+        finished=this.front.update(dt,game,this.lock,this.center,power,elapsed,scroll,this.phase,boss.time);
+      } else {
+        const previous=this.next;
+        for(let i=this.next;i<this.plan.length;i++) {
+          const s=this.plan[i], delay=s.at-elapsed;
+          const src=this.origin(s.port);
+          const dst=this.to.set(this.lock.x+s.x,this.lock.y+s.y,this.lock.z);
+          if (delay>0) {
+            if (delay<=cfg.warm && (s.type==='rail'||s.type==='bolt'||s.type==='plasma'||s.type==='wave'||s.type==='superwave'||s.type==='heavy'||s.type==='venom'))
+              this.paths.trace(src,dst,power);
+            continue;
+          }
+          const dir=firingVector(this.vector,src,dst,s.speed,.35*scroll);
+          game.proj.fireEnemy(src,dir,s.type,s.speed);
+          if (previous===this.next) {
+            this.pulse.position.copy(src);
+            boss._broadsideFx(game,src,cfg.color,1.18);
+            this.recoil=1;
+          }
+          this.next++;
+        }
+        finished=this.next===this.plan.length;
       }
-      if (this.next===this.plan.length) {
+      if (finished) {
         this.plan=null;
         this.vent=this.ventDuration;
-        if (cfg.vent) {
-          // Heavier capital ships cannot fire a fresh broadside or send
-          // reinforcements into the advertised counterattack window.
+        if (cfg.vent || isFront) {
+          // Keep the advertised counterattack window clear.
           boss.fireCd=Math.max(boss.fireCd,this.vent);
           boss.spawnCd=Math.max(boss.spawnCd,this.vent+.35);
           if (boss.ringCd!=null) boss.ringCd=Math.max(boss.ringCd,this.vent+.45);
@@ -253,7 +274,8 @@ export class BossArsenal {
       this.fx.visible=true;
       markers.instanceMatrix.needsUpdate=true;
     }
-    if (this.plan) game.hud.setVolley(cfg,power);
+    if (this.plan===this.front) game.hud.setVolley(this.front.spec,this.front.launched ? 1-this.front.travel : power);
+    else if (this.plan) game.hud.setVolley(cfg,power);
     else if(opening) game.hud.setVolley(cfg,this.vent/this.ventDuration,true);
     else game.hud.setVolley();
   }

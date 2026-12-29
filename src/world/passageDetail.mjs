@@ -127,9 +127,12 @@ function cataract(flow,a,b,side,molten,open) {
     const base=Math.max(.3,mix('floor')+.18);
     const t=mix('s');
     const drop=1-v;
-    const dx=-1.38+2.72*(1-Math.exp(-8*drop))+.63*Math.sin(drop*2.5);
+    const curl=Math.sin(t*.46)*.34+Math.sin(t*1.93)*.23;
+    const dx=-1.38+2.91*(1-Math.exp(-8*drop))+.54*Math.sin(drop*2.5);
     const bend=.29*Math.sin(t*2.1+6*v)+.21*Math.sin(t*.54-v*3);
-    return [mix('x')+side*(mix('w')-dx+bend),top-(top-base)*drop*drop,-t];
+    const plunge=drop*drop;
+    return [mix('x')+side*(mix('w')-dx+bend-curl*(.4+plunge)),
+      top-(top-base)*plunge,-t+.6*plunge*Math.sin(.47*t)];
   };
   for (let j=0;j<7;j++) {
     const u=j/7,stop=(j+1)/7;
@@ -146,6 +149,16 @@ function cataract(flow,a,b,side,molten,open) {
         lip[1]+.6+.55*Math.cos(theta)+r*Math.sin(ang),lip[2]+r*Math.cos(ang)];
       flow.quad(spray(0,.1),spray(1.57,.2),spray(3.14,.1),spray(4.71,.18),molten?sand:white,1.3);
     }
+    // Curled tongues of aerated water (or glowing lava) fold outward
+    // at the plunge pool and split into short, uneven arcs of foam.
+    const crest=(point,k)=>{
+      const f=k/6, a=point[2]*2.7;
+      const reach=molten ? 1.3:2.2+.86*Math.sin(a);
+      return [point[0]-side*f*reach,
+        point[1]+.17+4*f*(1-f)*(molten?.33:.79+.54*Math.cos(a)),point[2]+.26*f*Math.sin(a)];
+    };
+    for(let h=0;h<6;h++)
+      flow.quad(crest(lip,h),crest(end,h),crest(end,h+1),crest(lip,h+1),molten?sand:white,1.17,2);
     const fan=q=>[q[0]-side*(1.3+Math.sin(q[2]*3.1)),q[1]+.32,q[2]];
     flow.quad(lip,end,fan(end),fan(lip),molten?sand:white,1.35,2);
   }
@@ -219,8 +232,8 @@ export function geology(course,p,solid,lights,flow,rock) {
         // rock bed, including the rise/fall between adjacent checkpoints.
         if (river || basalt || sea) {
           const surf=(f,d)=>[f.x+side*(f.w-d),Math.max(f.floor+.17,.35),-f.s];
-          const spread=f=>1.8+.64*Math.sin(f.s*.46+side)+.71*Math.cos(f.s*.22);
-          flow.quad(surf(a,-.2),surf(b,-.2),surf(b,spread(b)),surf(a,spread(a)),basalt?lava:white,.96,2);
+          const spread=f=>3.3+.91*Math.sin(f.s*.46+side)+.84*Math.cos(f.s*.22);
+          flow.shoreline(surf(a,-.2),surf(b,-.2),surf(b,spread(b)),surf(a,spread(a)),basalt?lava:white);
           if (basalt && i%6) {
             const channel=f=>.58*f.w+Math.sin(f.s*.21+side)*2.4+2.8*Math.sin(f.s*1.89+side);
             flow.quad(surf(a,channel(a)),surf(b,channel(b)),surf(b,channel(b)+.98+.46*Math.sin(b.s)),surf(a,channel(a)+.98+.46*Math.sin(a.s)),lava,1.65,2);
@@ -346,9 +359,9 @@ export function flowMaterial(clock) {
     transparent:true,opacity:.88,depthWrite:false,toneMapped:false});
   mat.onBeforeCompile=shader=>{
     shader.uniforms.riverTime=clock;
-    shader.vertexShader='varying vec3 streamP; varying float streamDepth;\n'+shader.vertexShader.replace(
-      '#include <project_vertex>','#include <project_vertex>\n streamP=position; streamDepth=-mvPosition.z;');
-    shader.fragmentShader=skyNoise+'uniform float riverTime; varying vec3 streamP; varying float streamDepth;\n'+
+    shader.vertexShader='attribute float swell; varying float shore; varying vec3 streamP; varying float streamDepth;\n'+shader.vertexShader.replace(
+      '#include <project_vertex>','#include <project_vertex>\n streamP=position; streamDepth=-mvPosition.z; shore=swell;');
+    shader.fragmentShader=skyNoise+'uniform float riverTime; varying float shore; varying vec3 streamP; varying float streamDepth;\n'+
       shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
         if (streamDepth<23.) discard;
         float water=step(diffuseColor.r*.72,diffuseColor.b);
@@ -362,6 +375,15 @@ export function flowMaterial(clock) {
         vec3 hot=mix(vec3(.31,.017,.003),vec3(1.65,.31,.007),foam)+vec3(1.,.52,.081)*pow(foam,5.);
         diffuseColor.rgb=mix(hot,falls,water)*(.72+.32*spray);
         diffuseColor.a*=.88+.115*foam;
+        if(shore>=0.) {
+          float tide=.39+.12*sin(.54*streamP.z+riverTime*2.)+.23*plait+.19*spray;
+          float front=shore-tide;
+          float fizz=smoothstep(.32,.61,foam+.18*spray-.23*shore);
+          float shoreLight=1.-smoothstep(.02,.14,abs(front));
+          diffuseColor.rgb=mix(diffuseColor.rgb, mix(vec3(1.35,.38,.019),vec3(.81,1.12,1.26),water),
+                               shoreLight*.75);
+          diffuseColor.a*=max(fizz,shoreLight*.75)*(1.-smoothstep(.005,.12,front))*(1.-smoothstep(.79,1.,shore));
+        }
       `);
   };
   return mat;
