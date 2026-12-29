@@ -43,10 +43,10 @@ function cutaway(mat,clock) {
   mat.side=THREE.DoubleSide;
   mat.customProgramCacheKey=()=>clock?'passage-lights':'passage-shell';
   mat.onBeforeCompile = shader => {
-    shader.vertexShader='varying float guideDepth;\n'+shader.vertexShader.replace(
-      '#include <project_vertex>', '#include <project_vertex>\n guideDepth=-mvPosition.z;');
-    shader.fragmentShader='varying float guideDepth;\n'+shader.fragmentShader.replace(
-      '#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n if(guideDepth<23.) discard;');
+    shader.vertexShader='varying float guideDepth,railZ;\n'+shader.vertexShader.replace(
+      '#include <project_vertex>', '#include <project_vertex>\n guideDepth=-mvPosition.z; railZ=(modelMatrix*vec4(transformed,1.)).z;');
+    shader.fragmentShader='varying float guideDepth,railZ;\n'+shader.fragmentShader.replace(
+      '#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n if(railZ> -19. || guideDepth<20.) discard;');
     if (clock) {
       shader.uniforms.runwayTime=clock;
       shader.fragmentShader='uniform float runwayTime;\n'+shader.fragmentShader.replace(
@@ -152,16 +152,27 @@ function vault(p,solid,lights,rock) {
           const t=b/count,u=(b+1)/count;
           const a=points(f,j,t), c=points(f,j,u);
           const x=margin(f,outer,j,t), y=margin(f,outer,j,u);
-          const depth=sign*(1.07+.94*Math.cos(b*5+j*31+f.s));
-          const at=(a,b,r)=>{const q=point(a,b,r);q[2]+=depth;return q;};
-          const s=at(a,x,.18),e=at(c,y,.18),h=at(a,x,.76),l=at(c,y,.76);
-          tint.copy(low).lerp(high,.65+.24*Math.sin(j+b*3.3));
-          solid.quad(a,c,e,s,rim,.74);
-          solid.quad(s,e,l,h,tint);
-          solid.quad(h,l,y,x,tint,.62);
-          solid.quad(a,s,h,x,low);
-          solid.quad(c,e,l,y,low);
-          if (b===count-1 && j%2===0) lights.quad(a,c,e,s,amber,1.45);
+          // Erode the exposed cross section in continuous sediment beds.
+          // Shared samples keep the lip watertight at every octant. Both
+          // edges stay on the authored profile for the collision probes.
+          const bed=(start,end,r)=>{
+            const q=point(start,end,r);
+            const shelf=q[1]*.82+Math.sin(q[0]*.17+f.s*.04)+.22*Math.sin(q[0]*.48);
+            const fault=Math.sin(q[0]*.41+q[1]*.24+f.s*.16);
+            const depth=1.42+.63*Math.tanh(2.5*Math.sin(shelf))+.64*fault+.46*Math.cos(2.1*shelf);
+            q[2]+=sign*depth*Math.sin(Math.PI*r);
+            return q;
+          };
+          let left=a,right=c;
+          for(let row=1;row<=7;row++) {
+            const r=row/7,s=bed(a,x,r),e=bed(c,y,r);
+            const stratum=(s[1]+e[1])*.42+Math.sin((s[0]+e[0])*.08+f.s*.04);
+            tint.copy(low).lerp(high,.54+.22*Math.sin(stratum)+.14*Math.cos(stratum*2.1));
+            if (row===1) tint.lerp(rim,.48);
+            solid.quad(left,right,e,s,tint,.73+.31*Math.sin(Math.PI*r));
+            if (row===1 && b===count-1 && j%2===0) lights.quad(a,c,e,s,amber,1.45);
+            left=s; right=e;
+          }
         }
       }
     }
@@ -339,10 +350,20 @@ function plinth(p,body,lights,rock) {
 function marker(key) {
   const bars=new Surface();
   for (const side of [-1,1]) for (const up of [-1,1]) {
-    const p=(a,b)=>[side*a*key.w,up*b*key.h,0];
-    bars.quad(p(.68,.10),p(.73,.10),p(.73,.35),p(.68,.35),mint,1.35);
-    bars.quad(p(.68,.35),p(.73,.35),p(.39,.70),p(.36,.65),white,1.25);
-    bars.quad(p(.39,.70),p(.36,.65),p(.14,.65),p(.14,.70),mint,1.35);
+    // Short bevelled light guides keep their silhouette when viewed
+    // from the side of a switchback. The far lip tapers along the rail.
+    const p=(a,b,z=0)=>[side*a*key.w,up*b*key.h,z];
+    const lip=[[.73,.10],[.73,.35],[.39,.70],[.14,.70]];
+    const inner=[[.68,.10],[.68,.33],[.37,.65],[.14,.65]];
+    for (let i=0;i<3;i++) {
+      const a=p(...lip[i]),b=p(...lip[i+1]),c=p(...inner[i+1]),d=p(...inner[i]);
+      const e=p(...lip[i],-2.6),f=p(...lip[i+1],-2.6);
+      bars.quad(e,f,b,a,ice,.32);
+      bars.quad(d,c,f,e,mint,.5);
+      bars.quad(a,b,c,d,i===1 ? white:mint,1.27);
+    }
+    // Tick marks follow the true section transform, including sliders.
+    for (const x of [.18,.24,.30]) bars.quad(p(x,.74),p(x+.025,.74),p(x+.025,.8),p(x,.8),ice,.95);
   }
   key.marker=bars.attach(key.section.group,new THREE.MeshBasicMaterial({
     side:THREE.DoubleSide,vertexColors:true,toneMapped:false,transparent:true,depthWrite:false,

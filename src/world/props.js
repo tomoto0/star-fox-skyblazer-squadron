@@ -780,7 +780,7 @@ export class Props {
    * Expose solid colliders for all visible artificial structures & cruisers near
    * the active combat band — matches Terrain.forEachObstacle's signature plus `isStructure = true`.
    */
-  forEachObstacle(cb) {
+  forEachObstacle(cb, near=-165, far=55) {
     if (!this.ready || !this.enabled || !SHOW_LARGE_ARTIFICIAL_SCENERY) return;
     const emitSlots = (slots) => {
       for (let sIdx = 0; sIdx < slots.length; sIdx++) {
@@ -792,7 +792,7 @@ export class Props {
         for (let i = 0; i < s.colliders.length; i++) {
           const c = s.colliders[i];
           const wz = hz + c.lz;
-          if (wz > -165 - c.rh && wz < 55 + c.rh) {
+          if (wz >= near - c.rh && wz <= far + c.rh) {
             cb(hx + c.lx, hy0 + c.ly, wz, c.rh, c.hy, c.dmg, s.holder, true);
           }
         }

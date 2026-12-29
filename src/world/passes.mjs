@@ -33,6 +33,15 @@ export function passPlan(zoneId, wave, index, center) {
   };
 }
 
+// Stagger the pair on the upper route. Keep the low scout just above
+// the gold beacon so the pilot can still read the opening underneath.
+export function squadLane(pass, role, out) {
+  const lane=pass.lanes[role==='point' ? 0 : 1];
+  out.x=lane.x;
+  out.y=lane.y+(role==='cover' ? 22 : role==='point' ? 10 : 4);
+  return out;
+}
+
 // Interpolate crossing at the collision plane, independent of boost and frame rate.
 export function crossPass(pass, before, after, x0, y0, x1, y1) {
   if (pass.crossed || before >= 0 || after < 0) return null;

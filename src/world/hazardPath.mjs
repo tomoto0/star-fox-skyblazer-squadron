@@ -17,7 +17,7 @@ const levels=[39,57,26,51,24,42,64,32];
 
 // The first warning has at least 155 units (~1.65 s at maximum boost).
 // Earlier zones introduce a single hazard at a time in the open reaches.
-export function hazardPlan(wave,ordinal) {
+export function hazardPlan(wave,ordinal,portal=null) {
   if(ordinal<0 || ordinal%2 || !stages[wave])return [];
   const j=ordinal/2;
   if(wave<22 && j%3!==1 || wave===26 && j!==1)return [];
@@ -28,6 +28,14 @@ export function hazardPlan(wave,ordinal) {
   const s=j===0?226:154;
   const radius=shape.radius*(wave<22?.81:1);
   const a={kind,shape,s,x,y,radius,side:j%2?-1:1};
+  // Keep plumes and falling rocks away from the rim of a live gate.
+  // The original encounter plane was only four units from the ring.
+  // Leave a clear shoulder on the inside of the next turn, with at
+  // least 0.9 seconds to line up even at maximum boost.
+  if (portal) {
+    a.s=-portal.z-96;
+    a.x=portal.x+(x<portal.x?-1:1)*(radius+18);
+  }
   if(wave<22 || wave===26 || j%3!==2)return [a];
   // Alternating pairs leave a lane in the middle at both heights.
   return [{...a,x:-39,s:103},{...a,x:39,y:shape.jet?y-14:87-y,s:211,side:-a.side}];

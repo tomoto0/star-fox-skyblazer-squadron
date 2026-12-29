@@ -1,6 +1,9 @@
+import { clearWingProbe } from '../game/contact.mjs';
 import { COMMS } from '../core/radio.mjs';
 import * as THREE from 'three';
 import { buildArwing } from './shipFactory.js';
+import { coverPoint, coverCandidate } from '../game/ordnance.mjs';
+import { squadLane } from '../world/passes.mjs';
 import { flightRoute } from '../world/terrain.js';
 import { audio } from '../core/audio.js';
 import { dotTexture, rand, pick, clamp, damp, TAU, _v1 } from '../core/util.js';
@@ -82,16 +85,20 @@ class Wingmate {
     this.scene = scene;
     this.def = def;
     this._courseLine = {};
+    this._forkLane = {};
     this._aim = new THREE.Vector3();
     this.previous = new THREE.Vector3();
     this.bossStation=def.role==='point' ? -57 : def.role==='escort' ? -39 : -75;
     this.station = def.role==='point' ? -79 : def.role==='escort' ? -52 : -105;
     this._slot=this.station;
+    this._spread=7;
     this.name = def.name;
     this.color = def.color;
     this.mesh = buildArwing({ wing: def.wing, darkWing: def.darkWing, engine: def.engine, variant: def.variant });
     // Peer-sized squadron fighters so ally craft read boldly alongside the player!
     this.mesh.scale.setScalar(0.96);
+    const {tipL,tipR,noseAnchor}=this.mesh.userData;
+    this._probes=[tipL,tipR,noseAnchor].map(anchor=>({anchor,offset:new THREE.Vector3()}));
     scene.add(this.mesh);
 
     this.badge = squadBadge(this.name, this.color);
@@ -128,6 +135,7 @@ class Wingmate {
     this.vx = 0; this.vy = 0; this.vz = 0;
     this._avoidBank = 0;
     this._burstQueue = [];
+    this.coverCd=0;
   }
 
   _buildTrails() {
@@ -230,6 +238,14 @@ class Wingmate {
     return true;
   }
 
+  // Hold the same channel until the tail has cleared the last spur.
+  _fork(game) {
+    const chunk=game.terrain.passChunkAt(this.z);
+    const pass=chunk?.userData.pass;
+    if (!pass || chunk.position.z+pass.z-this.z>56) return null;
+    return squadLane(pass,this.def.role,this._forkLane);
+  }
+
   _target(enemies, game) {
     let best = null, bd = this.def.role === 'cover' ? 280 : 230;
     for (const e of enemies.list) {
@@ -243,37 +259,46 @@ class Wingmate {
     return best;
   }
 
-  // Nova covers an incoming seeker. The other two take separate flanks
-  // and engage exposed hardware when the escorts have been cleared.
+  // Prioritise an ally under missile lock. At the HUD's red shield
+  // threshold NOVA can also cover the pilot on the approach to a boss.
+  _cover(game,proj,scroll) {
+    if (this.def.role!=='escort' || this.danger>0 || this.coverCd>0) return false;
+    const origin=this.mesh.position;
+    const alert=game.hp<game.maxHp*.30;
+    let best=Infinity;
+    for (const b of proj.ebullets) {
+      if (!coverCandidate(b,game.boss?.alive,alert)) continue;
+      const t=coverPoint(origin,b,scroll,_v1);
+      const priority=b.targetWingmate?t:t+.32;
+      if (priority>=best || game.terrain.traceCourse(origin,_v1)) continue;
+      best=priority;
+      this._aim.copy(_v1);
+    }
+    if (!Number.isFinite(best) || !proj.fireAlly(origin,this._aim,this.color,true)) return false;
+    this.coverCd=game.boss?.alive ? .62 : 2.6;
+    this.fireCd=.62;
+    this.gunKick=1;
+    game.particles.muzzle(this.x,this.y,this.z-4,.58,this.color);
+    audio.allyLaser();
+    return true;
+  }
+
   _bossSupport(game,proj) {
     const b=game.boss;
-    if (!b?.alive || this.danger>0) return false;
+    if (!b?.alive || this.danger>0 || b.offscreen) return false;
     const aim=this._aim, origin=this.mesh.position;
-    let cover=false, best=Infinity;
-    if (this.def.role==='escort') {
-      for (const e of proj.ebullets) {
-        if (!e.active || !e.shootable || e.deflected || e.vel.z<10) continue;
-        const m=e.mesh.position, dz=origin.z-m.z;
-        if (dz<26 || dz>142) continue;
-        const d=origin.distanceTo(m);
-        if (d>best || d>165) continue;
-        best=d; cover=true;
-        aim.copy(m).addScaledVector(e.vel,d/(520+e.vel.z));
-      }
-    }
-    if (!cover && !b.offscreen) {
-      const side=this.def.role==='point' ? -1:1;
-      for (const w of b.weakpoints) {
-        if (!w.alive || !w.active) continue;
-        const v=w.worldPos(_v1);
-        if (v.z>this.z-24 || v.z<-355 || v.y<0) continue;
-        const cost=origin.distanceTo(v)-side*(v.x-b.pos().x)*.65;
-        if (cost<best) {best=cost;aim.copy(v);}
-      }
+    let best=Infinity;
+    const side=this.def.role==='point' ? -1:1;
+    for (const w of b.weakpoints) {
+      if (!w.alive || !w.active) continue;
+      const v=w.worldPos(_v1);
+      if (v.z>this.z-24 || v.z<-355 || v.y<0) continue;
+      const cost=origin.distanceTo(v)-side*(v.x-b.pos().x)*.65;
+      if (cost<best) {best=cost;aim.copy(v);}
     }
     if (!Number.isFinite(best) || game.terrain.traceCourse(origin,aim)) return false;
-    if (!proj.fireAlly(origin,aim,this.color,cover)) return false;
-    this.fireCd=cover ? .62 : rand(.78,1.22);
+    if (!proj.fireAlly(origin,aim,this.color)) return false;
+    this.fireCd=rand(.78,1.22);
     this.gunKick=1;
     game.particles.muzzle(this.x,this.y,this.z-4,.58,this.color);
     audio.allyLaser();
@@ -332,7 +357,7 @@ class Wingmate {
     if (this.state === 'engage' && this.engaged) {
       const ep = this.engaged.mesh.position;
       tx = clamp(ep.x + Math.sin(t * 3 + this.phase) * 14, -155, 155);
-      ty = clamp(ep.y + (d.role === 'cover' ? 9 : rand(-2, 6)), floorMin, 92);
+      ty = clamp(ep.y + (d.role === 'cover' ? 9 : 2+4*Math.sin(t*2.2+this.phase)), floorMin, 92);
       tz = clamp(ep.z + 32, PLAYER_Z + d.zBand[0] - 20, PLAYER_Z - 8);
       lag = d.pace * 1.75;
     } else {
@@ -361,15 +386,18 @@ class Wingmate {
     const route = routeAt(game, this.z);
     if (game?.forEachWorldObstacle) {
       game.forEachWorldObstacle((cx, cy, cz, rh, hy) => {
-        const dzAhead = this.z - cz; // > 0 when obstacle is ahead approaching the wingmate
-        if (dzAhead < -20 || dzAhead > 76) return;
-        const padH = rh + 17.5;
-        const dx = this.x - cx;
+        const dzAhead = this.z - cz;
+        // Check the upcoming bank, including the nose of a diving jet.
+        const look=clamp((dzAhead-rh-9)/90,0,.19);
+        const px=this.x+this.vx*look, py=this.y+this.vy*look;
+        if (dzAhead < -rh-11 || dzAhead > rh+80) return;
+        const padH = rh + 19;
+        const dx = px - cx;
         const absDx = Math.abs(dx);
         if (absDx >= padH) return;
         const minY = cy - hy - 8.5;
         const maxY = cy + hy + 11.5;
-        if (this.y < minY || this.y > maxY) return;
+        if (py < minY || py > maxY) return;
 
         const zUrg = dzAhead >= 0 ? clamp(1 - dzAhead / 76, 0.14, 1) : clamp(1 + dzAhead / 20, 0.08, 1);
         const xUrg = clamp(1 - absDx / padH, 0.10, 1);
@@ -393,10 +421,21 @@ class Wingmate {
 
     const closing = clamp(game.terrain._scrollStep/Math.max(dt,.001)-this.vz,0,130);
     const line=game.terrain.wingLine(this.z,this._courseLine,closing*.12);
-    if (line) {
+    const fork=this._fork(game);
+    if (fork) {
+      tx=fork.x;
+      ty=fork.y;
+      tz=this.station;
+      lag=7.5;
+      avoidWeight=1;
+      // Both channels have pre-cleared wingspans. The adjacent stack of
+      // rock slices must not steer a fighter back across the centre ridge.
+      avoidX=avoidY=0;
+    } else if (line) {
       // Compress to a staggered flight at the mouth. Leave wingtip and
       // banking room at the tightest bend, then resume the pilot's patrol.
       const side=d.role==='cover' ? 0 : d.role==='point' ? -1 : 1;
+      if (line!==this._courseLine) avoidX=avoidY=0;
       tx=line.x + side*Math.min(16,(line.w-13)*.50);
       ty=line.y + (side ? -.11 : .24)*line.h;
       tz=this.station;
@@ -418,44 +457,24 @@ class Wingmate {
     if(lane!==tx){tx=lane;avoidWeight=1;lag=Math.max(lag,8);}
     const baseMaxV = (52 + d.pace * 16) * (this.state === 'engage' ? 1.12 : 1);
     const maxV = baseMaxV * (1 + avoidWeight * 0.52);
-    const resp = line ? 23 : 5 + avoidWeight * 8.5;
+    const resp = line || fork ? 23 : 5 + avoidWeight * 8.5;
     this.vx = damp(this.vx, clamp((tx - this.x) * lag + avoidX * 1.45, -maxV, maxV), resp, dt);
     this.vy = damp(this.vy, clamp((ty - this.y) * lag + avoidY * 1.45, -maxV * 0.82, maxV * 0.85), resp, dt);
     // Each pilot gets depth to surge or brake without entering a peer's
     // tail during a crossing. Lateral and altitude patrols remain independent.
-    // Shorten the formation continuously on the approach. The closest
-    // capital-ship hull stops at -95. Keep the nose of the lead craft
-    // in front of it even while chasing an escort or returning from repair.
-    const station=game.boss?.alive ? this.bossStation:this.station;
-    const spread=game.boss?.alive ? 2:7;
-    this._slot=damp(this._slot,station,6,dt);
+    // Tighten the formation before the boss emerges. The serpent can
+    // surge to -82 on boost, closer than the other hulls.
+    const inbound=game.waveSpec.boss && !game.bossSpawned && game.waveTimer>=game.waveSpec.bossAt-1;
+    const compact=game.boss?.alive || inbound;
+    const station=compact ? this._battleDepth(game) : this.station;
+    this._slot=damp(this._slot,station,4,dt);
+    this._spread=damp(this._spread,compact?2:7,5,dt);
+    const spread=this._spread;
     tz=clamp(tz,this._slot-spread,this._slot+spread);
     this.vz = damp(this.vz, clamp((tz - this.z) * lag, -baseMaxV * 0.6, baseMaxV * 0.6), 12, dt);
     this.x += this.vx * dt; this.y += this.vy * dt;
     this.z=clamp(this.z+this.vz*dt,this._slot-spread,this._slot+spread);
 
-    // ---- Hard non-penetration safety net: allies NEVER clip through cliffs, rocks, ground or structures ----
-    if (game?.forEachWorldObstacle) {
-      game.forEachWorldObstacle((cx, cy, cz, rh, hy) => {
-        const padY = hy + 3.8;
-        if (Math.abs(this.y - cy) >= padY) return;
-        const padR = rh + 5.2;
-        const dx = this.x - cx;
-        const dz = this.z - cz;
-        if (Math.abs(dx) >= padR || Math.abs(dz) >= padR) return;
-        const distSq = dx * dx + dz * dz;
-        if (distSq >= padR * padR) return;
-        if (this.y >= cy + hy * 0.42 && cy + padY <= 96) {
-          this.y = cy + padY + 0.6;
-          this.vy = Math.max(this.vy, 20);
-        } else {
-          const dirX = Math.abs(dx) > 0.4 ? Math.sign(dx) : (Math.sign(route.center - cx) || 1);
-          const needX = Math.sqrt(Math.max(1, padR * padR - dz * dz)) + 1.4;
-          this.x = clamp(cx + dirX * needX, -188, 188);
-          this.vx = dirX * Math.max(Math.abs(this.vx), 48);
-        }
-      });
-    }
     this.x = clamp(this.x, -188, 188);
     this.y = clamp(this.y, floorMin, 96);
     this.mesh.position.set(this.x, this.y, this.z);
@@ -466,8 +485,40 @@ class Wingmate {
     const loop = this._loopT > 0 ? (1 - this._loopT / 0.9) * TAU : (d.role === 'cover' ? Math.sin(t * 0.4 + this.phase) * 0.35 : 0);
     this.mesh.rotation.set(clamp(this.vy * 0.0048, -0.48, 0.48), 0, bank + loop, 'ZYX');
 
-    game.terrain.avoidCourse(this,this.z,8);
-    this.mesh.position.set(this.x,this.y,this.z);
+    // Read the animated anchors just once, and only near a solid.
+    let sampled=false;
+    game.forEachWorldObstacle((cx,cy,cz,rh,hy)=>{
+      const dx=this.x-cx, dz=this.z-cz;
+      if (Math.abs(dz)>rh+13 || Math.abs(dx)>rh+14 || Math.abs(this.y-cy)>hy+14) return;
+      if (!sampled) {
+        for (const {anchor,offset} of this._probes)
+          anchor.getWorldPosition(offset).sub(this.mesh.position);
+        sampled=true;
+      }
+      const padY=hy+3.8, padR=rh+5.2;
+      if (Math.abs(this.y-cy)<padY && dx*dx+dz*dz<padR*padR) {
+        if (this.y>=cy+hy*.42 && cy+padY<=95.4) {
+          this.y=cy+padY+.6;
+          this.vy=Math.max(this.vy,20);
+        } else {
+          const dirX=Math.abs(dx)>.4 ? Math.sign(dx) : Math.sign(route.center-cx)||1;
+          const needX=Math.sqrt(Math.max(1,padR*padR-dz*dz))+1.4;
+          this.x=clamp(cx+dirX*needX,-188,188);
+          this.vx=dirX*Math.max(Math.abs(this.vx),48);
+        }
+      }
+      for (const probe of this._probes)
+        clearWingProbe(this,probe.offset,floorMin,cx,cy,cz,rh,hy);
+    },this.z-13,this.z+13);
+    if (sampled) this.mesh.position.set(this.x,this.y,this.z);
+    // A fuselage correction can leave the high wing in a sloping roof.
+    // Resolve one contact at a time, recomputing the actual anchors only
+    // after movement. Bound the passes even if two surfaces oppose.
+    for (let pass=0;pass<4;pass++) {
+      game.terrain.avoidCourse(this,this.z,8);
+      if (this.mesh.position.x===this.x && this.mesh.position.y===this.y) break;
+      this.mesh.position.set(this.x,this.y,this.z);
+    }
     const ud = this.mesh.userData;
     const gg = ud.engineGlow;
     if (gg) for (const flare of gg.children) flare.scale.setScalar(flare.userData.glowSize * (0.88 + Math.sin(t * 8 + this.phase) * 0.1 + (this.state === 'engage' ? 0.14 : 0)));
@@ -505,7 +556,8 @@ class Wingmate {
     this._updateTrails();
 
     this.fireCd -= dt;
-    if (this.fireCd <= 0) {
+    this.coverCd -= dt;
+    if (this.fireCd <= 0 && !this._cover(game,proj,game.terrain._scrollStep/Math.max(dt,.001))) {
       const tgt = this.engaged && this.engaged.alive && !this.engaged.dying ? this.engaged : this._target(enemies, game);
       if (tgt && !game.terrain.traceCourse(this.mesh.position,tgt.mesh.position)) {
         if (Math.random() < d.burstChance) {
@@ -563,16 +615,22 @@ class Wingmate {
     this.badge.material.opacity = this.damageFlash > 0 || this.danger > 0 ? 1 : 0.78;
   }
 
+  _battleDepth(game) {
+    return game.wave===9 ? (this.def.role==='cover' ? -62 : this.def.role==='point' ? -47 : -32) : this.bossStation;
+  }
+
   formUp(game) {
-    this.z=this._slot=game.boss?.alive ? this.bossStation:this.station;
+    this._spread=game.boss?.alive ? 2:7;
+    this.z=this._slot=game.boss?.alive ? this._battleDepth(game):this.station;
     this.x=this.def.role==='point' ? -23 : this.def.role==='escort' ? 23 : 0;
     this.y=this.def.role==='cover' ? 39 : 21;
-    const line=game.terrain.wingLine(this.z,this._courseLine);
+    const line=this._fork(game) ?? game.terrain.wingLine(this.z,this._courseLine);
     if (line) { this.x=line.x; this.y=line.y; }
     this.danger=0;
     this.targetedBy=0;
     this.marker.material.opacity=0;
     this.wp.set(this.x,this.y,this.z);
+    this.coverCd=0;
     this.wpT=.35;
     this.vx=this.vy=this.vz=0;
     this._loopT=0;

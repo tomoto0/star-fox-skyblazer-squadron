@@ -1,15 +1,17 @@
 import { pursuitDepth } from '../game/drive.mjs';
 import { DRIFT, burstRoom } from '../game/ordnance.mjs';
 import { clearFork, releaseInterceptor, attackOffset } from '../world/intercepts.mjs';
-import { enemyReloadRate, leadTime } from '../game/balance.mjs';
+import { firingVector } from './volley.mjs';
+import { carrierAltitude, crossfireRate, enemyReloadRate, leadTime } from '../game/balance.mjs';
 import { clearRailWindow } from '../world/hazardPath.mjs';
 import { BULLET } from './projectiles.js';
 import { kestrel, scarab, nautilus } from '../refit/frontierFleet.mjs';
 import { buildSkate, buildWeaver } from '../refit/polarFleet.mjs';
+import { DECK_HEIGHT, emplacement } from '../refit/emplacement.mjs';
 import { refineEnemy } from '../refit/armor.js';
 import * as THREE from 'three';
 import { buildDrone, buildLancer, buildPod, buildTurret, buildMine, buildRay, buildGunship, buildSeeker, buildSniper, buildStrafer, buildBomber, buildFlak, buildAABattery, buildHovertank, buildLauncher, buildSaucer, buildCarrier, buildSiegeCarrier, buildBreacher, buildValkyrie, buildVanguard, buildKraken, buildSilo, buildWyrm, buildScorpion, SHIP_MODELS } from './shipFactory.js';
-import { rand, pick, clamp, damp, TAU, _v1, _v2, dotTexture } from '../core/util.js';
+import { rand, pick, clamp, damp, TAU, _v1, _v2, dotTexture, toonGradient } from '../core/util.js';
 import { PLAYER_Z } from './player.js';
 import { audio } from '../core/audio.js';
 
@@ -75,9 +77,9 @@ const STATS = {
 const BUILDERS = {
   kestrel, scarab, nautilus,
   skate: buildSkate, weaver: buildWeaver,
-  drone: buildDrone, lancer: buildLancer, pod: buildPod, turret: buildTurret, mine: buildMine, ray: buildRay,
+  drone: buildDrone, lancer: buildLancer, pod: buildPod, turret: () => emplacement(false,toonGradient()), mine: buildMine, ray: buildRay,
   gunship: buildGunship, seeker: buildSeeker, sniper: buildSniper,
-  strafer: buildStrafer, bomber: buildBomber, flak: buildFlak, aabattery: buildAABattery, hovertank: buildHovertank, launcher: buildLauncher,
+  strafer: buildStrafer, bomber: buildBomber, flak: () => emplacement(true,toonGradient()), aabattery: buildAABattery, hovertank: buildHovertank, launcher: buildLauncher,
   saucer: buildSaucer, carrier: buildCarrier,
   skyraider: buildCarrier, relaydrone: buildDrone,
   scout: buildDrone, fighter: buildStrafer, skytalon: buildStrafer, harrier: buildLancer, phantom: buildSeeker, dreadwing: buildSiegeCarrier,
@@ -168,6 +170,7 @@ export class Enemies {
     this._line={};
     this._offset={};
     this._drift=0;
+    this._direction=new THREE.Vector3();
     this.scene = scene;
     this.list = [];
     this.queue = [];
@@ -310,7 +313,11 @@ export class Enemies {
     if (type === 'silo' && mesh.userData.hatch) {
       mesh.userData.hatch.position.y = (0.2 - mesh.position.y) / (e.baseScale || 1);
     }
-    if (type === 'turret') mesh.position.y = opts.y ?? 1.2;
+    if (mesh.userData.gunnery) {
+      // Original spawn heights were waterline offsets. Centre the target
+      // marker, laser and ram volumes on the swivel instead of the footing.
+      mesh.position.y=e.y0=Math.max(0,e.y0-2)+DECK_HEIGHT*e.baseScale;
+    }
 
     const frame = mesh.getObjectByName('combatFrame');
     if (frame) {
@@ -559,7 +566,7 @@ export class Enemies {
 
   taskForce(kind, opts = {}, game = null) {
     const x = opts.x !== undefined ? clamp(opts.x * 0.7, -50, 50) : rand(-36, 36);
-    const y = clamp(opts.y ?? 42, 22, 62);
+    const y = clamp(opts.y ?? 42, 22, kind==='siege' ? 84 : 62);
     const z = opts.z ?? SPAWN_Z;
     if (kind === 'siege') {
       const flagship = this.spawn('siegecarrier', { x, y, z, speed: opts.speed ?? 0.55, hpMul: opts.hpMul ?? 1 });
@@ -570,7 +577,7 @@ export class Enemies {
         this.queue.push({
           type: i % 3 === 2 ? 'phantom' : 'fighter',
           opts: { x: x + side * (34 + (i >> 1) * 18), y: y + (i % 2 ? 7 : -8), z: z - 24 - i * 12, side, speed: i % 3 === 2 ? 0.92 : 1.04, noScale: true },
-          t: 0.4 + i * 0.22,
+          t: .4 + i * .37,
         });
       }
       return;
@@ -685,12 +692,15 @@ export class Enemies {
     const fork=split?.userData.pass;
     const atSplit=fork && Math.abs(split.position.z+fork.z-PLAYER_Z)<94;
     // Space out the next salvo while the pilot commits to a fork.
-    const reloadDt = dt * reloadRate * (atSplit ? .78 : confined ? .86 : 1);
+    const constrained=atSplit || confined || game.hazards?.imminent;
+    const pace=patrol ? crossfireRate(proj.ebullets,player,this._drift,constrained) : 1;
+    const baseReload=dt*reloadRate*(atSplit ? .78 : constrained ? .86 : 1);
     for (const w of wingmates) w.targetedBy = 0;
 
     for (let i = this.list.length - 1; i >= 0; i--) {
       const e = this.list[i];
       e.age += dt;
+      const reloadDt=baseReload*(e.fireCd>.36*reloadRate ? pace : 1);
       const p = e.mesh.position;
       e.previous.copy(p);
 
@@ -825,19 +835,22 @@ export class Enemies {
       }
 
       // Actively converge airborne fighters into the player's close forward sightline
-      if (!e.ground && !selfZ && p.z < -36) {
+      if (!e.ground && !selfZ && p.z < -36 && e.type!=='siegecarrier' && e.type!=='dreadwing') {
         const wantX = clamp(player.x + e.flankOffset, -120, 120);
         const wantY = clamp(player.y + e.yOffset, 10, 74);
         e.x0 = damp(e.x0, wantX, e.lingering ? 0.88 : 0.58, dt);
         e.y0 = damp(e.y0, wantY, e.lingering ? 0.65 : 0.44, dt);
       }
 
+      const gun=e.mesh.userData.gunnery;
+      if (gun) gun.track(dt,this._targetPosition(e,player,_v2),clamp(1-e.fireCd/.64,0,1));
       // Crisp muzzle-charge telegraph glint right before close-range weapons fire
       if (e.fireCd > 0 && e.fireCd < .28 * reloadRate && !e.telegraphFired && p.z > -220 && p.z < -34) {
         e.telegraphFired = true;
         if (game?.particles?.weaponTelegraph && (e.tier !== 'small' || e.type === 'drone')) {
           const tCol = e.type === 'phantom' ? 0xc088ff : e.type === 'sniper' || e.type === 'lancer' ? 0x72e0ff : 0xff9248;
-          game.particles.weaponTelegraph(p.x, p.y, p.z + (e.ground ? 0 : 2.5), tCol, e.tier === 'heavy' ? 1.35 : 0.9);
+          const source=gun ? gun.sight() : p;
+          game.particles.weaponTelegraph(source.x, source.y, source.z + (e.ground ? 0 : 2.5), tCol, e.tier === 'heavy' ? 1.35 : 0.9);
         }
       } else if (e.fireCd > .36 * reloadRate) {
         e.telegraphFired = false;
@@ -1101,8 +1114,6 @@ export class Enemies {
           break;
         }
         case 'turret': {
-          _v1.set(player.x, player.y, PLAYER_Z).sub(p);
-          e.mesh.rotation.y = Math.atan2(_v1.x, _v1.z) + Math.PI;
           e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -270 && p.z < -34) {
             e.fireCd = earlyBarrage ? rand(1.35, 2.05) : rand(1.65, 2.45);
@@ -1356,9 +1367,6 @@ export class Enemies {
           break;
         }
         case 'flak': {
-          const head = e.mesh.userData.head;
-          _v1.set(player.x, player.y, PLAYER_Z).sub(p);
-          if (head) head.rotation.y = damp(head.rotation.y, Math.atan2(_v1.x, _v1.z) + Math.PI, 4, dt);
           e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -280 && p.z < -28) {
             e.fireCd = rand(1.9, 2.7);
@@ -1657,7 +1665,7 @@ export class Enemies {
         case 'phantom': {
           // Teleporting Phase-Blink Assassin: violet warp ring telegraph + micro phase-shrink blink!
           e.dashCd -= dt;
-          if (e.dashCd <= 0 && p.z > -235 && p.z < -42) {
+          if (e.dashCd <= 0 && p.z > -235 && p.z < (game.boss?.alive ? -108 : -62)) {
             e.dashCd = rand(1.9, 2.8);
             const dashDir = p.x > player.x ? -1 : 1;
             game?.particles?.weaponTelegraph?.(p.x, p.y, p.z, 0xb886ff, 1.5);
@@ -1698,7 +1706,7 @@ export class Enemies {
         case 'dreadwing': {
           const prevX = p.x;
           p.x = e.x0 + Math.sin(e.age * 0.34 + e.phase) * 28;
-          p.y = e.y0 + Math.sin(e.age * 0.48) * 6.5;
+          p.y = carrierAltitude(p.z,e.y0) + Math.sin(e.age * .48) * 5;
           e.mesh.rotation.z = clamp((prevX - p.x) * 1.4, -0.22, 0.22);
           e.launchCd = (e.launchCd ?? rand(2.2, 4.0)) - dt;
           if (e.launchCd <= 0 && p.z > -280 && p.z < -70) {
@@ -1731,7 +1739,7 @@ export class Enemies {
         case 'siegecarrier': {
           const prevX = p.x;
           p.x = e.x0 + Math.sin(e.age * 0.28 + e.phase) * 28;
-          p.y = e.y0 + Math.sin(e.age * 0.48 + e.phase) * 6.0;
+          p.y = carrierAltitude(p.z,e.y0) + Math.sin(e.age * .48 + e.phase) * 4.5;
           e.mesh.lookAt(this._targetPosition(e, player, _v1));
           e.mesh.rotation.z = clamp((prevX - p.x) * 1.2, -0.18, 0.18);
           e.launchCd = (e.launchCd ?? rand(3.2, 4.6)) - dt;
@@ -2388,9 +2396,15 @@ export class Enemies {
       if ((e.type==='harrier' || e.type==='phantom' || e.type==='skate' || e.type==='kestrel') &&
           p.z>-108 && p.z<PLAYER_Z && !e.dying &&
           game.boss?.alive) {
-        e.exitSide ??= p.x<player.x ? -1 : 1;
-        const bank=clamp((p.z+108)/55,0,1);
-        p.x=clamp(p.x+e.exitSide*bank*dt*84,-205,205);
+        if (!e.exitSide) {
+          e.exitSide=p.x<player.x ? -1 : 1;
+          e.exitX=player.x;
+        }
+        const bank=clamp((p.z+108)/64,0,1);
+        // Keep the chosen exit outside the original attack line even
+        // when the next animation cycle pulls an escort back inward.
+        const offset=e.exitSide*(p.x-e.exitX);
+        p.x=clamp(p.x+e.exitSide*Math.max(0,bank*32-offset)*bank,-205,205);
         p.y=Math.min(122,p.y+bank*dt*32);
       }
       this._routeEnemy(e);
@@ -2400,7 +2414,7 @@ export class Enemies {
         e.recoil = Math.max(0, e.recoil - dt * 7.5);
         const pop = e.baseScale * (1 + e.recoil * 0.09);
         if (e.type !== 'mine') e.mesh.scale.setScalar(pop);
-        e.mesh.rotation.z += e.hitSpin * e.recoil * 0.28;
+        if (!gun) e.mesh.rotation.z += e.hitSpin * e.recoil * 0.28;
       } else if (e.type !== 'mine') {
         e.mesh.scale.setScalar(e.baseScale);
       }
@@ -2467,6 +2481,7 @@ export class Enemies {
   _frontierBurst(e,player,proj,game) {
     const bird=e.type==='kestrel', beetle=e.type==='scarab';
     const first=e.attackIdx++%2 ? -1 : 1;
+    const bearing=new THREE.Vector3();
     // Track the two moving hardpoints, including their hinge transform.
     // The second shot never survives the aircraft or cuts through a turn.
     const shoot=(side,follow)=>{
@@ -2477,21 +2492,53 @@ export class Enemies {
         origin.set(beetle?4.26:3,beetle?.18:.6,beetle?6:1.65);
         wing.localToWorld(origin);
       } else e.mesh.localToWorld(origin.set(0,0,5.54));
-      const target=this._targetPosition(e,player,new THREE.Vector3());
+      const lance=!beetle && !bird;
+      if (lance && follow && bearing.z===0) return;
+      const target=lance && follow ? bearing : this._targetPosition(e,player,new THREE.Vector3());
       if (origin.z>target.z-63 || this.terrain?.traceCourse(origin,target,1)) return;
-      if(!beetle && !bird && follow && !this._railWindow(game,origin,target))return;
+      if (lance && follow && !this._railWindow(game,origin,target)) return;
+      // Only lead aircraft extend a pattern. Keep both escape axes open
+      // at bends, in the meteor corridor and during the final boss.
+      const extend=!e.rank && !e.run && !e.allyTarget && !game.boss && !game.hazards.imminent &&
+        !this.terrain.passChunkAt(PLAYER_Z,38) && crossfireRate(proj.ebullets,player,this._drift,false)===1;
       const {x,y,z}=origin, tint=bird?0x4effc4:beetle?0xff8b32:0xb584ff;
       game.particles.muzzle(x,y,z,1.3,tint);
       game.particles.boostRing(x,y,z,tint,.83);
       if (bird) {
         this._aimedShot(e,player,proj,follow?'plasma':'bolt',follow?1.16:.74,origin);
-      } else if (beetle) {
-        for (let j=-1;j<=1;j++){
-          const dir=new THREE.Vector3(target.x+j*18,target.y+side*(j*13+(follow?5:-5)),target.z).sub(origin);
-          proj.fireEnemy(origin,dir,follow?'wave':'plasma',follow?123:112);
+        if (follow && extend && (game.wave===22 || game.wave===24)) {
+          // One extra lane to the outside of the bank, vertical at the caldera.
+          if (game.wave===22) target.y+=side*22;
+          else target.x+=side*25;
+          proj.fireEnemy(origin,firingVector(this._direction,origin,target,107,this._drift),'plasma',107);
         }
-      } else if (!follow) this._fireHelixPair(e,target,proj,origin,target.z);
-      else this._aimedShot(e,player,proj,'rail',.93,origin);
+      } else if (beetle) {
+        const reach=follow && extend && game.wave===23 ? 2 : 1;
+        for (let j=-reach;j<=reach;j++){
+          // The second diagonal crosses the first. An actual gap is
+          // retained at both ends even when the pilot is braking.
+          const speed=follow?123:112;
+          _v1.set(target.x+j*18,target.y+side*(j*13+(follow?5:-5)),target.z);
+          const dir=firingVector(this._direction,origin,_v1,speed,this._drift);
+          proj.fireEnemy(origin,dir,follow?'wave':'plasma',speed,e.allyTarget);
+        }
+      } else if (!follow) {
+        bearing.copy(target);
+        this._fireHelixPair(e,target,proj,origin,target.z);
+        if (game.wave===25 && extend) {
+          for (const sign of [-1,1]) {
+            _v1.copy(target); _v1.x+=sign*28;
+            proj.fireEnemy(origin,firingVector(this._direction,origin,_v1,113,this._drift),'wave',113);
+          }
+        }
+        game.particles.weaponTelegraph(x,y,z,0x62ecff,1.32);
+      } else {
+        // The lance fires into the original helix, never a new lock
+        // acquired after the pilot has reacted to its warning flash.
+        const speed=BULLET.rail.speed;
+        const aim=firingVector(this._direction,origin,bearing,speed,this._drift);
+        proj.fireEnemy(origin,aim,'rail',speed);
+      }
     };
     shoot(first,false);
     this._scheduleShot(bird?.22:beetle?.42:.48,()=>shoot(-first,true));
@@ -2820,7 +2867,7 @@ export class Enemies {
     } else {
       if (e.forcedWingmate && e.forcedWingmate.danger <= 0) e.forcedWingmate = null;
       if (e.allyTarget && (!valid(e.allyTarget) || e.allyTarget.targetedBy>=1 ||
-          (e.run && e.mesh.position.z>e.allyTarget.z-46))) {
+          e.mesh.position.z>e.allyTarget.z-46)) {
         e.allyTarget=null;
         e.allyTargetT=.48;
       }
@@ -2833,7 +2880,7 @@ export class Enemies {
         const inAttackBand = e.mesh.position.z > -275 && e.mesh.position.z < -26;
         const candidates = inAttackBand ? wingmates.filter((w) => valid(w)
           && w.danger <= 0 && (w.targetedBy ?? 0) < 1
-          && (!e.run || e.mesh.position.z<w.z-55)
+          && e.mesh.position.z<w.z-55
           && Math.abs(w.z - e.mesh.position.z) < 220
           && Math.hypot(w.x - e.mesh.position.x, w.y - e.mesh.position.y) < 220) : [];
         const allyTargetChance = this.difficultyWave <= 3 ? .36 : .40;
@@ -2856,28 +2903,34 @@ export class Enemies {
   }
 
   _aimedShot(e, player, proj, type = 'orb', leadMul = 1, origin = null, extra = null) {
-    const p = origin ?? e.mesh.position;
+    const gun=e.mesh.userData.gunnery;
+    const p = origin ?? gun?.sight() ?? e.mesh.position;
     const w = e.allyTarget && e.allyTarget.hidden <= 0 && e.allyTarget.mesh.visible && e.allyTarget.hp > 0 ? e.allyTarget : null;
     const target = w ?? player;
     const targetZ = w ? w.z : PLAYER_Z;
     // Keep a minimum reaction distance on direct burst follow-ups too.
-    if (!w && p.z>PLAYER_Z-48 && p.z<PLAYER_Z+8) return;
+    if (p.z>targetZ-48) return;
     const shotType = w && (type === 'orb' || type === 'bolt') && Math.random() < .70 ? 'homing' : type;
     const shot = BULLET[shotType] ?? BULLET.orb;
     const distance = Math.hypot(target.x - p.x, target.y - p.y, targetZ - p.z);
     // A fast follow-up must leave time for steering or a roll, even
     // when the shooter and player are closing on opposite headings.
-    if (!w && distance < (shot.speed+this._drift)*.40+player.radius+shot.r) return;
+    if (distance < (shot.speed+this._drift)*.40+(w?3.4:player.radius)+shot.r) return;
     const lead = leadTime(distance, shot.speed, this.difficultyWave, leadMul);
     _v1.set(target.x + (target.vx ?? 0) * lead, target.y + (target.vy ?? 0) * lead,
-      targetZ + (w?.vz ?? 0) * lead).sub(p);
-    proj.fireEnemy(p.clone(), _v1.clone(), shotType, null, w, extra);
+      targetZ + (w?.vz ?? 0) * lead);
+    // A stationary target on a flank used to be missed by a full
+    // wingspan because scroll advanced Z but not the other two axes.
+    const aim=shot.homing ? _v1.sub(p) : firingVector(this._direction,p,_v1,shot.speed,this._drift);
+    if (proj.fireEnemy(p, aim, shotType, null, w, extra)) gun?.recoil();
   }
 
   /** Horizontal/V-spread salvo fanning around the target's sightline. */
   _fireFan(e, player, proj, type = 'orb', count = 3, spreadX = 20, spreadY = 0, origin = null) {
-    const p = origin ?? e.mesh.position;
+    const gun=e.mesh.userData.gunnery;
+    const p = origin ?? gun?.sight() ?? e.mesh.position;
     if (!burstRoom(PLAYER_Z-p.z,BULLET[type]?.speed ?? 84,this._drift)) return;
+    gun?.recoil();
     const half = (count - 1) * 0.5;
     for (let k = 0; k < count; k++) {
       const off = k - half;
@@ -2907,8 +2960,10 @@ export class Enemies {
 
   /** High-arcing parabolic gravity `mortar` artillery salvo dropping onto the player's plane! */
   _fireMortarSalvo(e, player, proj, count = 2, origin = null) {
-    const p = origin ?? e.mesh.position;
+    const gun=e.mesh.userData.gunnery;
+    const p = origin ?? gun?.sight() ?? e.mesh.position;
     if (!burstRoom(PLAYER_Z-p.z,BULLET.mortar.speed,this._drift)) return;
+    gun?.recoil();
     const half = (count - 1) * 0.5;
     const g = -56;
     for (let k = 0; k < count; k++) {
@@ -2919,7 +2974,7 @@ export class Enemies {
       const tFly = clamp(dist / 98, 0.80, 2.05);
       const vx = (tx - p.x) / tFly;
       const vy = (ty - p.y - 0.5 * g * tFly * tFly) / tFly;
-      const vz = (PLAYER_Z - p.z) / tFly;
+      const vz = (PLAYER_Z - p.z) / tFly - this._drift;
       const spd = Math.hypot(vx, vy, vz);
       proj.fireEnemy(p.clone(), new THREE.Vector3(vx, vy, vz), 'mortar', spd);
     }
@@ -2951,6 +3006,10 @@ export class Enemies {
   /** Radial spinning energy ring (4–12 spokes). */
   _fireRadialRing(e, proj, type = 'plasma', spokes = 8, speedXY = 36, speedZ = 42, spin = 0, origin = null) {
     const p = origin ?? e.mesh.position;
+    // Even a radial burst can land point-blank when its second ring is
+    // delayed until the emitter has already crossed the flight line.
+    const axial=BULLET[type].speed*speedZ/Math.hypot(speedXY,speedZ);
+    if (!burstRoom(PLAYER_Z-p.z,axial,this._drift)) return;
     for (let k = 0; k < spokes; k++) {
       const a = (k / spokes) * TAU + spin;
       _v1.set(Math.cos(a) * speedXY, Math.sin(a) * speedXY, speedZ);

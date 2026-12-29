@@ -48,8 +48,6 @@ const MODEL_DEFS = {
   pod:         { path: 'props/machine_wireless',       size: 16.8, glow: 0xff3d8f, procedural: true, role: 'tech' },
   mine:        { path: 'debris/crystals',              size: 12.2, glow: 0xff2848, procedural: true, role: 'mine' },
   // Ground & surface units — big enough to read clearly from flight altitude
-  turret:      { path: 'props/turret_single',          size: 15.8, ground: true, tint: 0x56647a },
-  flak:        { path: 'props/turret_double',          size: 19.2, ground: true, tint: 0x6e6048 },
   hovertank:   { path: 'props/craft_speederb',         size: 21.4, ground: true, tint: 0x4d6070 },
   launcher:    { path: 'props/rocket_basea',           size: 19.2, ground: true, tint: 0x58664e },
   // Expansion pack — Quaternius Sci-Fi Essentials + Ultimate Space Kit + Kenney Pirate Kit

@@ -1,4 +1,4 @@
-import { ringPierOffset } from '../game/contact.mjs';
+import { ringPierOffset, rimSegments } from '../game/contact.mjs';
 import { radarDish, controlBlock, shieldBattery } from './relay.mjs';
 import { makeCourse, sectionType, courseContact, advanceCourse, animateCourse, markScrape, flightLine } from './course.mjs';
 import { skyNoise } from './skyMeshes.mjs';
@@ -1444,7 +1444,7 @@ export class Terrain {
     for (const chunk of this.chunks) {
       if (chunk.userData.course || chunk.userData.pass) {
         this._clear(chunk);
-        chunk.userData.course = chunk.userData.pass = null;
+        chunk.userData.course = chunk.userData.pass = chunk.userData.portal = null;
         this._addFloor(chunk,this.zone);
       }
     }
@@ -1592,6 +1592,14 @@ export class Terrain {
   }
 
   wingLine(z,out,lead=0) {
+    // A torus is a single opening. Steering around each rim cylinder
+    // separately used to throw banked fighters into the opposite pier.
+    for (const sector of this.chunks) {
+      const gate=sector.userData.portal;
+      if (!gate) continue;
+      const distance=z-sector.position.z-gate.z;
+      if (distance<=137 && distance>=-32) return gate;
+    }
     const chunk=this.courseAt(z,152);
     if (!chunk) return null;
     const course=chunk.userData.course;
@@ -1601,12 +1609,8 @@ export class Terrain {
 
   // Sample in the scrolling frame. Fast bolts cannot skip a gate in a
   // low-frame-rate update. Return the first impact, including against a roof.
-  courseImpact(shot, pad=0) {
-    return this.traceCourse(shot.previous,shot.mesh.position,pad,true);
-  }
-
   // With no projectile this is a read-only sight line for targeting.
-  traceCourse(from,to,pad=0,projectile=false) {
+  traceCourse(from,to,pad=0,projectile=false,limit=1) {
     const dz=from.z+(projectile ? this._scrollStep : 0)-to.z;
     for (const chunk of this.chunks) {
       const c=chunk.userData.course;
@@ -1616,10 +1620,20 @@ export class Terrain {
       if (Math.max(start,end)<c.first-pad || Math.min(start,end)>c.last+pad) continue;
       const steps=Math.max(1,Math.ceil(Math.max(Math.abs(dz),Math.abs(to.x-from.x),Math.abs(to.y-from.y))/3));
       for (let k=0;k<=steps;k++) {
-        const t=k/steps;
+        const t=limit*k/steps;
         const x=from.x+(to.x-from.x)*t,y=from.y+(to.y-from.y)*t;
         if (courseContact(c,start+dz*t,x,y,pad,this._probe)) {
-          if (projectile) to.set(x,y,from.z+(to.z-from.z)*t);
+          if (projectile) {
+            // Refine the first occupied sample back to the entry face.
+            // A shot ending in rock must not reach a target on the far side.
+            let lo=k ? limit*(k-1)/steps : 0, hi=t;
+            for (let j=0;j<5 && lo<hi;j++) {
+              const u=(lo+hi)/2;
+              if (courseContact(c,start+dz*u,from.x+(to.x-from.x)*u,from.y+(to.y-from.y)*u,pad,this._probe)) hi=u;
+              else lo=u;
+            }
+            to.lerpVectors(from,to,hi);
+          }
           return c;
         }
       }
@@ -1749,10 +1763,10 @@ export class Terrain {
    *  overlapping colliders, leaving the central opening passable */
   _torusColliders(chunk, cx0, cy0, czLocal, R, tube, a0, a1, rotZ, damage, isStructure = false) {
     const rh = isStructure ? Math.max(tube + 1.4, 4.2) : Math.max(tube + 3, 8);
-    const arcLen = R * Math.abs(a1 - a0);
-    const samples = clamp(Math.round(arcLen / (rh * 1.15)), 6, 28);
+    const samples=rimSegments(R,a1-a0,rh);
+    const count=Math.abs(a1-a0)>=TAU ? samples : samples+1;
     const cosR = Math.cos(rotZ), sinR = Math.sin(rotZ);
-    for (let i = 0; i <= samples; i++) {
+    for (let i = 0; i < count; i++) {
       const a = a0 + (a1 - a0) * (i / samples);
       const dx = R * Math.cos(a), dy = R * Math.sin(a);
       this._addCollider(chunk, cx0 + dx * cosR - dy * sinR, cy0 + dx * sinR + dy * cosR, czLocal, rh, rh, damage, isStructure);
@@ -1760,14 +1774,14 @@ export class Terrain {
   }
 
   /** call the callback with world-space cylinder-collider info across the combat & ally lookahead corridor */
-  forEachObstacle(cb) {
+  forEachObstacle(cb, near=-175, far=55) {
     for (const chunk of this.chunks) {
       const cz = chunk.position.z;
       const obs = chunk.userData.obstacles;
       for (let i = 0; i < obs.length; i++) {
         const c = obs[i].userData.collide;
         const wz = c.cz + cz;
-        if (wz > -175 - c.rh && wz < 55 + c.rh) cb(c.cx, c.cy, wz, c.rh, c.hy, c.damage, obs[i], !!c.isStructure);
+        if (wz >= near - c.rh && wz <= far + c.rh) cb(c.cx, c.cy, wz, c.rh, c.hy, c.damage, obs[i], !!c.isStructure);
       }
     }
   }
@@ -1801,7 +1815,7 @@ export class Terrain {
     if (!z) return;
     const chunkOrd = Math.abs(Math.round(chunk.userData.virtualZ / CHUNK_LEN));
     const kind = this.campaign ? sectionType(chunkOrd,this.approach) : 'scenery';
-    chunk.userData.course = chunk.userData.pass = null;
+    chunk.userData.course = chunk.userData.pass = chunk.userData.portal = null;
     chunk.userData.trapWave=null;
     if(!z.frontier && this.campaign)
       distantLandmarks(chunk,z,chunkOrd,this.stage,this.vistaMat);
@@ -3207,23 +3221,24 @@ export class Terrain {
     const R = onCourse ? rand(42, 48) : rand(30, 38);
     const tube = onCourse ? rand(2.5, 3.1) : rand(2.8, 3.8);
     const ringY = onCourse ? (R - 2 + rand(0, 6)) : (R + rand(6, 22));
+    if (onCourse) chunk.userData.portal={x,y:ringY,z:cz,w:R-6,h:R-6};
     const rotZ = onCourse ? rand(-0.10, 0.10) : rand(-0.24, 0.24);
     const accent = z.rock.glow ?? (z.id === 'sea' ? 0x7fe9ff : z.id === 'gorge' ? 0x9deaff : 0xffd77a);
     const ringMat = toonMat(z.id === 'ember' ? 0x452d38 : 0x4b5b6e, { map: terrainArmorTex, emissive: 0x161d28, emissiveIntensity: 0.24, flat: true });
     const darkMat = toonMat(0x28313e, { map: terrainArmorTex, flat: true });
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(R, tube, 8, 24), ringMat);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(R, tube, 14, 80), ringMat);
     ring.position.set(x, ringY, cz);
     ring.rotation.z = rotZ;
     ring.userData.noCollide = true; // bbox would plug the opening — rim colliders added below
     chunk.add(ring);
     // Double-flanged outer armor track & inner glowing energy guide ring around the aperture
-    const outerFlange = new THREE.Mesh(new THREE.TorusGeometry(R + tube * 0.92, tube * 0.34, 6, 24), darkMat);
+    const outerFlange = new THREE.Mesh(new THREE.TorusGeometry(R + tube * 0.92, tube * 0.34, 8, 80), darkMat);
     outerFlange.position.set(x, ringY, cz);
     outerFlange.rotation.z = rotZ;
     outerFlange.userData.noCollide = true;
     chunk.add(outerFlange);
     const innerTrack = new THREE.Mesh(
-      new THREE.TorusGeometry(R - tube * 0.85, 0.52, 5, 24),
+      new THREE.TorusGeometry(R - tube * 0.85, 0.52, 8, 80),
       toonMat(0x161e2a, { emissive: accent, emissiveIntensity: 1.45, flat: true })
     );
     innerTrack.position.set(x, ringY, cz);
@@ -3402,6 +3417,7 @@ export class Terrain {
     const spanW = rand(148, 168);
     const halfSpan = spanW * 0.5;
     const bridgeY = rand(72, 86);
+    chunk.userData.portal={x:cx,y:bridgeY*.48,z:cz,w:halfSpan-16,h:bridgeY*.36};
     const accent = z.rock.glow ?? (z.id === 'sea' ? 0x72eeff : z.id === 'gorge' ? 0x98efff : 0xffd46a);
     const hullCol = z.id === 'ember' ? 0x4b2a36 : z.id === 'sea' ? 0x345972 : z.id === 'gorge' ? 0x5d5b52 : 0x76644c;
     const armorMat = toonMat(hullCol, { map: terrainArmorTex, emissive: hullCol, emissiveIntensity: 0.14, flat: true });

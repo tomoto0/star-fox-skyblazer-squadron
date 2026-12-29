@@ -87,6 +87,35 @@ function shock(color) {
   return mesh;
 }
 
+// Three broken arcs rotate around each exposed reactor, leaving the
+// target itself clear. A second, inset edge recedes into the socket.
+function ventMarkers(capacity) {
+  const positions=[], colors=[], indices=[];
+  for (let arc=0;arc<3;arc++) {
+    for (let i=0;i<=18;i++) {
+      const a=(arc+i/27)*Math.PI*2/3, x=Math.cos(a), y=Math.sin(a);
+      const k=.2+.8*i/18;
+      const j=positions.length/3;
+      positions.push(1.32*x,1.32*y,.52, (1.32-.116*k)*x,(1.32-.116*k)*y,.52, 1.07*x,1.07*y,.08);
+      colors.push(.3,1,.88,k, .86,1,.97,k, .02,.38,.46,0);
+      if (i) indices.push(j-3,j-2,j, j,j-2,j+1, j-2,j-1,j+1, j+1,j-1,j+2);
+    }
+  }
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,4));
+  geo.setIndex(indices);
+  const mesh=new THREE.InstancedMesh(geo,new THREE.MeshBasicMaterial({
+    vertexColors:true,transparent:true,side:THREE.DoubleSide,forceSinglePass:true,
+    depthWrite:false,toneMapped:false,fog:false
+  }),capacity);
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  mesh.name='Exposed reactors';
+  mesh.visible=mesh.frustumCulled=false;
+  mesh.renderOrder=4;
+  return mesh;
+}
+
 export class BossArsenal {
   constructor(boss,wave,gradientMap) {
     this.boss=boss;
@@ -99,7 +128,9 @@ export class BossArsenal {
     this.paths=guides(this.spec.color);
     this.pulse=shock(this.spec.color);
     this.fx=new THREE.Group();
-    this.fx.add(this.paths.lines,this.pulse);
+    this.vents=ventMarkers(boss.weakpoints.length);
+    this.pose=new THREE.Object3D();
+    this.fx.add(this.paths.lines,this.pulse,this.vents);
     this.fx.visible=false;
     boss.scene.add(this.fx);
     this.center=new THREE.Vector3();
@@ -203,7 +234,25 @@ export class BossArsenal {
       pulse.material.uniforms.power.value=this.recoil||power*.68;
       pulse.material.uniforms.time.value=boss.time*7;
     }
-    const opening=this.vent>0 && boss.weakpoints.some(w=>w.active&&w.alive);
+    const markers=this.vents;
+    markers.count=0;
+    if (this.vent>0) {
+      const fade=this.vent/this.ventDuration;
+      markers.material.opacity=Math.min(1,fade*5);
+      for (const w of boss.weakpoints) {
+        if (!w.active || !w.alive) continue;
+        w.worldPos(this.pose.position);
+        this.pose.rotation.z=boss.time*2.6+fade;
+        this.pose.scale.setScalar((w.radius??4)*(1+.38*fade**7));
+        this.pose.updateMatrix();
+        markers.setMatrixAt(markers.count++,this.pose.matrix);
+      }
+    }
+    const opening=markers.visible=markers.count>0;
+    if (opening) {
+      this.fx.visible=true;
+      markers.instanceMatrix.needsUpdate=true;
+    }
     if (this.plan) game.hud.setVolley(cfg,power);
     else if(opening) game.hud.setVolley(cfg,this.vent/this.ventDuration,true);
     else game.hud.setVolley();

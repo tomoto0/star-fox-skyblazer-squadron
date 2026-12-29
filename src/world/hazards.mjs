@@ -287,7 +287,7 @@ export class HazardField {
       const data=chunk.userData;
       if(data.trapWave!==wave || data.trapZ!==data.virtualZ){
         data.trapWave=wave;data.trapZ=data.virtualZ;
-        data.traps=hazardPlan(wave,Math.abs(data.virtualZ/300));
+        data.traps=hazardPlan(wave,Math.abs(data.virtualZ/300),data.portal);
       }
       for(const a of data.traps){
         const d=a.s-chunk.position.z-20;

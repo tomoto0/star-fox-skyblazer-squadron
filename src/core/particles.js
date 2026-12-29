@@ -1,3 +1,4 @@
+import { Fragments, strata, alloy } from '../refit/fragments.mjs';
 import { BlastVolume } from '../refit/energy.mjs';
 import { ripple, shell, waveMaterial } from '../refit/shockwave.js';
 import * as THREE from 'three';
@@ -13,7 +14,8 @@ export class Particles {
   constructor(scene) {
     this.scene = scene;
     this.combustion = new BlastVolume();
-    scene.add(this.combustion);
+    this.fragments=new Fragments();
+    scene.add(this.combustion,this.fragments);
     this.budgetScale = 1.0;
     this.geo = new THREE.BufferGeometry();
     this.pos = new Float32Array(MAX * 3);
@@ -221,19 +223,16 @@ export class Particles {
 
   /** terrain chip: short material-aware response when shots strike cliffs or ground */
   terrainChip(x, y, z, zoneId = 'dune', scale = 1) {
-    const p = {
-      sea: { core: 0xd9f6ff, edge: 0x62b9e8, gravity: -24 },
-      gorge: { core: 0xd4c9ad, edge: 0x75604d, gravity: -17 },
-      ember: { core: 0xffd077, edge: 0xff562d, gravity: -28 },
-      dune: { core: 0xf0cc83, edge: 0x9a6a3c, gravity: -19 },
-    }[zoneId] ?? { core: 0xf0cc83, edge: 0x9a6a3c, gravity: -19 };
+    const p=strata[zoneId] ?? strata.dune;
+    this.fragments.burst(x,y,z,p,scale);
     this.flash(x, y, z, 0.24 * scale, p.core);
     this.emit(x, y, z, { count: 6, speed: 16 * scale, color: p.core, color2: p.edge, life: 0.32, size: 1.9 * scale, gravity: p.gravity, drag: 2.2, spread: 0.30 });
-    if (zoneId === 'ember') this.sparks(x, y, z, 0.38 * scale, p.core);
+    if (p.hot) this.sparks(x, y, z, 0.38 * scale, p.core);
   }
 
   /** metallic armour ricochet: crisp welding-arc spark shower + shock ring when shots/ships strike artificial structures */
   structureHit(x, y, z, scale = 1) {
+    this.fragments.burst(x,y,z,alloy,scale);
     this.flash(x, y, z, 0.40 * scale, 0xfff3cc);
     this.sparks(x, y, z, 0.56 * scale, 0xffd47a);
     this.emit(x, y, z, {
@@ -316,6 +315,7 @@ export class Particles {
     const hyper = level >= 3;
     const col = hyper ? 0x62ccff : level === 2 ? 0x56ffc6 : 0x9effe2;
     const scale = weak ? 1.55 : 1 + level * 0.15;
+    if (weak) this.fragments.burst(x,y,z,alloy,1.25,false);
     this.flash(x, y, z, (weak ? 0.92 : 0.56) + level * 0.11, weak ? 0xffffff : col);
     this._spawnSprite(true, this.tex.spark[3], x, y, z, {
       color: 0xffffff, life: 0.19, s0: 2.6 * scale, s1: 9.8 * scale, o0: 0.98, spin: rand(-6, 6), ease: 0.42,
@@ -483,8 +483,9 @@ export class Particles {
     this.ring(x, 0.7, z, { color: 0xbfe0ff, radius: 10, dur: 0.7, horizontal: true, opacity: 0.5 });
   }
 
-  update(dt) {
+  update(dt,scroll=0) {
     this.combustion.advance(dt);
+    this.fragments.advance(dt,scroll);
     let dirty = false;
     // Iterate the active compact list backwards, removing expired entries in
     // O(1). Slots may still be overwritten by the ring head, but never need a

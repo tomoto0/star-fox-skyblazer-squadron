@@ -1,6 +1,6 @@
 import { CRUISE as BASE_SCROLL, advanceDrive, resetDrive } from './drive.mjs';
 import { ramDistance, resolveObstacle } from './contact.mjs';
-import { incomingShot, intercepts, wallTime } from './ordnance.mjs';
+import { incomingShot, intercepts, clipWorldShot } from './ordnance.mjs';
 import { briefings, radio, lessons, lessonHint, lessonCue } from '../core/radio.mjs';
 import { FlightRadio } from '../core/flightRadio.mjs';
 import { courseName } from '../world/course.mjs';
@@ -1555,25 +1555,26 @@ export class Game {
   }
 
   /** Unified solid-world collider iterator covering terrain rocks/cliffs/setpieces AND artificial Props structures */
-  forEachWorldObstacle(cb) {
-    this.terrain.forEachObstacle(cb);
-    this.props.forEachObstacle(cb);
+  forEachWorldObstacle(cb, near, far) {
+    this.terrain.forEachObstacle(cb,near,far);
+    this.props.forEachObstacle(cb,near,far);
   }
 
-  /* ================= collisions ================= */
-  // Shorten each shot to the nearest wall before testing contacts. A
-  // target in front of a thin beam still gets hit, one behind it does not.
-  _clipShot(b) {
-    const end=b.mesh.position;
-    const c=this.terrain.courseImpact(b);
-    b.wall=c ? (c.metal ? 2:1) : 0;
-    if (Math.max(end.z,b.previous.z)<-175) return;
-    let nearest=Infinity;
-    this.forEachWorldObstacle((x,y,z,r,h,_damage,_mesh,metal)=>{
-      const t=wallTime(b.previous,end,x,y,z,r,h,this.terrain._scrollStep);
-      if (t<nearest) { nearest=t; b.wall=metal ? 2:1; }
-    });
-    if (nearest<=1) end.lerpVectors(b.previous,end,nearest);
+  // Stop at the first solid face before checking proximity fuses. Sweeping
+  // the clipped segment also catches a ship crossed between two frames.
+  _blastContact(shot, pad, reach, bossReach) {
+    const wall=clipWorldShot(this,shot,pad);
+    const a=shot.previous, b=shot.mesh.position;
+    let hit=false;
+    for (const e of this.enemies.list) {
+      if (!e.dying && sweptContact(a,b,e.mesh.position,e.radius+reach,b)) hit=true;
+    }
+    if (shot.target?.alive && sweptContact(a,b,shot.target.pos(),7,b)) hit=true;
+    if (this.boss?.alive && this.boss.hitLaser(a,b,bossReach)) hit=true;
+    if (hit) return 'target';
+    if (wall===2) this.particles.structureHit(b.x,b.y,b.z,1.3);
+    if (wall===1) this.particles.terrainChip(b.x,b.y,b.z,this.zone.id,1.12);
+    return wall ? 'wall' : null;
   }
 
   _collisions(dt) {
@@ -1585,7 +1586,7 @@ export class Game {
     for (const pool of [this.proj.lasers,this.proj.alasers,this.proj.ebullets]) {
       for (const b of pool) {
         if (!b.active) continue;
-        this._clipShot(b);
+        b.wall=clipWorldShot(this,b);
       }
     }
     /* player lasers vs enemies / boss */
@@ -1700,25 +1701,8 @@ export class Game {
     for (const c of this.proj.charges) {
       if (!c.active) continue;
       const cp = c.mesh.position;
-      let boom = false;
-      if (c.target?.alive) {
-        if (cp.distanceTo(c.target.pos()) < 7) boom = true;
-      }
-      for (const e of this.enemies.list) {
-        if (e.dying) continue;
-        if (cp.distanceTo(e.mesh.position) < e.radius + 2.5) { boom = true; break; }
-      }
-      if (!boom && this.boss?.alive && this.boss.hitTest(cp, 3)) boom = true;
-      if (boom) this._recordHit();
-      if (!boom && this.terrain.courseImpact(c,2)) boom=true;
-      if (!boom) {
-        this.forEachWorldObstacle((cx, cy, cz, rh, hy, _dmg, _mesh, isStructure) => {
-          if (!boom && Math.abs(cp.y - cy) < hy + 2 && Math.hypot(cp.x - cx, cp.z - cz) < rh + 2) {
-            boom = true;
-            if (isStructure) this.particles.structureHit(cp.x, cp.y, cp.z, 1.3);
-          }
-        });
-      }
+      const boom=this._blastContact(c,2,2.5,3);
+      if (boom==='target') this._recordHit();
       if (boom || c.life <= 0.05) {
         c.active = false; c.mesh.visible = false;
         if (this.boss?.alive && this.boss.hitTest(cp, 8)) this.boss.addScorch(cp);
@@ -1730,19 +1714,7 @@ export class Game {
     /* bombs — detonate on enemy / boss / scenery / structure contact or fuse timeout */
     for (const b of this.proj.bombs) {
       if (!b.active) continue;
-      const bp = b.mesh.position;
-      let boom = b.fuse <= 0 || !!this.terrain.courseImpact(b,3);
-      for (const e of this.enemies.list) {
-        if (e.dying) continue;
-        if (bp.distanceTo(e.mesh.position) < e.radius + 5) { boom = true; break; }
-      }
-      if (!boom && this.boss?.alive && this.boss.hitTest(bp, 6)) boom = true;
-      if (!boom) {
-        this.forEachWorldObstacle((cx, cy, cz, rh, hy) => {
-          if (!boom && Math.abs(bp.y - cy) < hy + 3 && Math.hypot(bp.x - cx, bp.z - cz) < rh + 3) boom = true;
-        });
-      }
-      if (boom) this._detonateBomb(b, false);
+      if (this._blastContact(b,3,5,6) || b.fuse <= 0) this._detonateBomb(b, false);
     }
 
     /* enemy bullets vs player & deflected counter-shots vs enemies! */
@@ -2422,7 +2394,7 @@ export class Game {
       this.hazards.update(this,audio,scroll);
     this.props.update(dt, scroll);
     this.atmosphere.update(dt, scroll, this.player);
-    this.particles.update(dt);
+    this.particles.update(dt,scroll);
     this.debris.update(dt);
 
     if (this.state === 'title') {
@@ -2667,14 +2639,15 @@ export class Game {
     for (const b of this.proj.ebullets) {
       if (!b.active || b.deflected) continue;
       const bp = b.mesh.position;
-      if (this.state==='playing' && (b.gravity || b.curveX || b.btype==='shard' || b.btype==='bolt')) {
+      if (this.state==='playing' && (b.gravity || b.curveX || b.btype==='shard' || b.btype==='bolt' ||
+          b.btype==='venom' || b.btype==='rail' || b.btype==='flak' || b.btype==='superwave')) {
         const seconds=incomingShot(b,P,PLAYER_Z,scroll,_v1);
         if (seconds<eta && !this.terrain.traceCourse(bp,_v1)) {
           eta=seconds;
           target.copy(_v1);
         }
       }
-      if (bp.z > -125 && bp.z < PLAYER_Z + 4 && (b.btype === 'homing' || b.btype === 'missile' || b.radius > 1.35)) {
+      if (bp.z > -125 && bp.z < PLAYER_Z + 4 && (b.homing || b.radius > 1.35)) {
         pushThreat(bp, 'missile', clamp((bp.z + 125) / 105, 0, 1));
       }
     }

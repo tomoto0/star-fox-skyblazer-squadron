@@ -1,4 +1,4 @@
-import { DRIFT, FRAGMENT_SPEED, MIN_BURST_RANGE, advanceArc, clusterBurst } from '../game/ordnance.mjs';
+import { DRIFT, SUPPORT_SPEED, FRAGMENT_SPEED, MIN_BURST_RANGE, advanceArc, clusterBurst } from '../game/ordnance.mjs';
 import { PLAYER_Z } from './player.js';
 import { lanceShell, plasmaMaterial } from '../refit/energy.mjs';
 import { fitting } from '../refit/fittings.js';
@@ -233,7 +233,7 @@ export class Projectiles {
     b.active = true; b.mesh.visible = true;
     b.mesh.position.copy(from);
     b.previous.copy(from);
-    b.vel.copy(toward).sub(from).normalize().multiplyScalar(520);
+    b.vel.copy(toward).sub(from).normalize().multiplyScalar(SUPPORT_SPEED);
     b.mesh.lookAt(_v1.copy(b.mesh.position).sub(b.vel)); // spearhead faces local -Z
     b.life = 1.2;
     b.dmg = 1;
@@ -456,6 +456,11 @@ export class Projectiles {
       // Deflected bullets fly back toward enemies without player-homing pull
       // A dodged seeker coasts out of play rather than turning back from
       // behind the camera. A miss stays shootable until it exits the pool.
+      const escort=b.targetWingmate;
+      // A lost lock continues on its last heading. Do not redirect it
+      // into the pilot after it passes a wingmate or the ally retreats.
+      if (b.homing && escort && (escort.hp<=0 || escort.hidden>0 || !escort.mesh.visible ||
+          (b.mesh.position.z>=escort.z && b.vel.z>0))) b.homing=false;
       if (b.homing && ((b.mesh.position.z>=-20 && b.vel.z>0) ||
           (!b.targetWingmate && (b.btype==='pursuit'||b.btype==='swarm') &&
              b.vel.z>0 && b.mesh.position.z>-51))) b.homing=false;

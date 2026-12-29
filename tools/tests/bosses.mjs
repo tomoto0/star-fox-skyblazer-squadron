@@ -81,7 +81,7 @@ for(const [i,wave] of ids.entries()){
   }
   const group=new Group(), scene=new Scene(), head=new Group();
   group.add(head);scene.add(group);
-  const core={active:true,alive:true,worldPos:out=>out.set(0,42,-183)};
+  const core={active:true,alive:true,radius:5,worldPos:out=>out.set(0,42,-183)};
   const boss={group,scene,core,weakpoints:[core],time:0,phase:3,specialCd:1.6,fireCd:0,
     _broadsideFx(){},...(wave===9?{segs:[head]}:{})};
   const emitted=[];
@@ -117,10 +117,16 @@ for(const [i,wave] of ids.entries()){
   assert(gun.lock.equals(lock));
   tick(96);
   assert(gun.vent>0 && !gun.plan);
+  assert(gun.fx.visible && gun.vents.visible && gun.vents.count===1);
+  assert(gun.vents.instanceMatrix.array.every(Number.isFinite));
+  core.active=false;
+  gun.update(0,game,18.4);
+  assert(!gun.vents.visible);
+  core.active=true;
   assert(!gun.paths.lines.visible);
-  const opening=wave===16 ? 2.25 : wave===21 ? 2.15 : 1.9;
+  const opening=({14:2.2,16:2.25,21:2.15,26:2.12})[wave] ?? 1.9;
   assert(Math.abs(gun.vent+boss.time-emitted.at(-1).time-opening)<1e-8);
-  if (wave===16 || wave===21) {
+  if (opening>1.9) {
     assert(boss.fireCd>=opening && boss.spawnCd>opening && boss.ringCd>opening);
   }
   assert.deepEqual(emitted.map(s=>s.type),makeVolley(wave,3,0).map(s=>s.type));

@@ -1,6 +1,35 @@
 import { BOOST, CRUISE } from './drive.mjs';
 
 export const DRIFT = .35;
+export const SUPPORT_SPEED = 520;
+
+export function coverCandidate(b, boss, alert) {
+  return b.active && !b.deflected && b.shootable &&
+    !!(b.targetWingmate || boss || (alert && (b.homing || b.splitT>0)));
+}
+
+// Solve |relativePosition + incomingVelocity*t| = supportSpeed*t.
+// NOVA can cover a crossing missile as well as a head-on one. Use the
+// current rail speed and reject interceptions beyond the gun's forward arc.
+export function coverPoint(origin, b, scroll, out) {
+  const p=b.mesh.position, v=b.vel;
+  const x=p.x-origin.x,y=p.y-origin.y,z=p.z-origin.z;
+  const vz=v.z+DRIFT*scroll;
+  if (z> -24 || z< -155 || vz<=0) return Infinity;
+  const d2=x*x+y*y+z*z, dot=x*v.x+y*v.y+z*vz;
+  const speed2=SUPPORT_SPEED**2-v.x*v.x-v.y*v.y-vz*vz;
+  if (speed2<=0 || d2>175*175) return Infinity;
+  const time=(dot+Math.sqrt(dot*dot+d2*speed2))/speed2;
+  if (z+vz*time> -8) return Infinity;
+  // A shell may airburst on its proximity fuse before the clock runs out.
+  // Do not spend the escort's shot on an already dispersed target.
+  if (b.splitT>0) {
+    const distance=-20-p.z-vz*time;
+    if (distance<MIN_BURST_RANGE || clusterBurst(distance,b.splitT-time,v.z)) return Infinity;
+  }
+  out.set(p.x+v.x*time,p.y+v.y*time,p.z+vz*time);
+  return time;
+}
 export const FRAGMENT_SPEED = 112;
 const maxDrift = DRIFT * CRUISE * BOOST;
 
@@ -51,6 +80,22 @@ export function intercepts(a,b,c,d,r) {
   const dx=b.x-d.x-x, dy=b.y-d.y-y, dz=b.z-d.z-z;
   const t=Math.max(0,Math.min(1,-(x*dx+y*dy+z*dz)/(dx*dx+dy*dy+dz*dz||1)));
   return (x+dx*t)**2+(y+dy*t)**2+(z+dz*t)**2<=r*r;
+}
+
+// The broad phase follows the projectile instead of using the pilot's
+// local collision band. A distant tower must stop a laser on the same tick
+// as a nearby one. Keep the full scroll interval when tracing the tunnel.
+export function clipWorldShot(game, shot, pad=0) {
+  const a=shot.previous, b=shot.mesh.position, scroll=game.terrain._scrollStep;
+  let limit=1, surface=0;
+  game.forEachWorldObstacle((x,y,z,r,h,_damage,_mesh,metal)=>{
+    const t=wallTime(a,b,x,y,z,r+pad,h+pad,scroll);
+    if (t<=limit) {limit=t;surface=metal ? 2:1;}
+  }, Math.min(a.z+scroll,b.z)-pad, Math.max(a.z+scroll,b.z)+pad);
+  const course=game.terrain.traceCourse(a,b,pad,true,limit);
+  if (course) return course.metal ? 2:1;
+  if (surface) b.lerpVectors(a,b,limit);
+  return surface;
 }
 
 // First overlap between the swept horizontal disk and the vertical slab.

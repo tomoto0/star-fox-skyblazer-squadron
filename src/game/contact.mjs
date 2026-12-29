@@ -50,6 +50,29 @@ export function resolveObstacle(p, from, to, scroll, x,y,z,r,h) {
   return true;
 }
 
+// A wingtip can enter a cliff while the fuselage clears it. Resolve
+// only the protruding part of the banked wing, sliding along the face
+// rather than inflating a sphere around the whole formation.
+export function clearWingProbe(wing,offset,floor,x,y,z,r,h) {
+  const dz=wing.z+offset.z-z, dx=wing.x+offset.x-x, dy=wing.y+offset.y-y;
+  const radius=r+.7, height=h+.7;
+  if (Math.abs(dy)>=height || dx*dx+dz*dz>=radius*radius) return;
+  const depth=Math.sqrt(Math.max(0,radius*radius-dz*dz))-Math.abs(dx)+.25;
+  const lift=(height-Math.abs(dy)+.25)*(dy>=0 ? 1:-1);
+  if (Math.abs(lift)<depth && wing.y+lift>=floor && wing.y+lift<=96) {
+    wing.y+=lift;
+    if (wing.vy*lift<0) wing.vy=0;
+  } else {
+    const sign=Math.sign(dx)||Math.sign(wing.x-x)||1;
+    wing.x=Math.max(-188,Math.min(188,wing.x+sign*depth));
+    if (wing.vx*sign<0) wing.vx=0;
+  }
+}
+
+// Cap the arc between proxies instead of capping the number of samples.
+// Wide rings previously had uncovered gaps between every two cylinders.
+export const rimSegments=(radius, arc, proxy)=>Math.max(6,Math.ceil(radius*Math.abs(arc)/proxy));
+
 // The visible armoured footing extends 4 tube radii towards the aperture,
 // with its centre 0.8 radii outboard. Keep even its edge outside the bore.
 export const ringPierOffset=(radius,tube)=>radius+2.2*tube;

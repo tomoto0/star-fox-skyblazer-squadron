@@ -5,10 +5,10 @@ export const specials = {
    6: { name:'SLUICE LOCK',    cue:'SLIP BETWEEN',   color:0xffba49, warm:1.26, rest:5.3 },
    9: { name:'MAGMA BREATH',   cue:'CROSS THE ARC',  color:0xff572f, warm:1.18, rest:5.1 },
   12: { name:'BATTERY SWEEP',  cue:'CHANGE ALTITUDE',color:0xffab58, warm:1.14, rest:4.9 },
-  14: { name:'ECLIPSE BLOOM',  cue:'DODGE DIAGONALLY',color:0xeb78ff,warm:1.38, rest:5.1 },
+  14: { name:'ECLIPSE BLOOM',  cue:'DODGE DIAGONALLY',color:0xeb78ff,warm:1.38, rest:5.1, vent:2.2 },
   16: { name:'RIFT COLLAPSE',  cue:'FIND THE GAP',   color:0x63eaff, warm:1.34, rest:5.18, vent:2.25 },
   18: { name:'SCISSOR CUT',    cue:'BREAK DIAGONALLY',color:0xff557f,warm:1.42, rest:5.25 },
-  26: { name:'PENUMBRA',      cue:'BREAK DIAGONALLY', color:0xea92ff,warm:1.57, rest:4.95 },
+  26: { name:'PENUMBRA',      cue:'BREAK DIAGONALLY', color:0xea92ff,warm:1.57, rest:4.95, vent:2.12 },
   21: { name:'SOLAR TIDE',     cue:'CLIMB OR DIVE',  color:0xffac43, warm:1.48, rest:4.95, vent:2.15 },
 };
 
