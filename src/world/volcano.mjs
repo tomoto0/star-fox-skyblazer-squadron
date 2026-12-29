@@ -7,9 +7,9 @@ const vent = new Color(0xff6829), hot = new Color(0xffba3d);
 // One eroded cone, a broken crater with inner walls, and incandescent channels.
 // Each channel uses the exact vertices of the valley it occupies.
 export function stratovolcano(g, rng, x,z,r,h,wave) {
-  const spin=rng()*TAU, sides=72, steps=28;
+  const spin=rng()*TAU, sides=96, steps=38;
   const breach=(wave===14 || wave===24) ? .23 : .13;
-  const channels=[4,17,26,39,55,66];
+  const channels=[4,13,23,35,52,67,73,88];
   let previous;
   for(let j=0;j<=steps;j++) {
     const t=j/steps, start=g.kind.length;
@@ -19,16 +19,19 @@ export function stratovolcano(g, rng, x,z,r,h,wave) {
       const bank=channels.includes((i+sides-1)%sides);
       const a=(i-(bank ? .34+.23*Math.sin(21*t+i) : 0))*TAU/sides+spin+shift;
       const groove=Math.abs(Math.sin(7*a+t*.91+Math.cos(a*6+t*5)));
+      const ribs=Math.abs(Math.cos(21*a+3*t+groove))*Math.sin(t*2.9);
       const fault=.71*Math.sin(3*a+spin)+.23*Math.cos(8*a+spin)+.12*Math.sin(17*a);
       const slope=Math.sin(t*Math.PI);
       const notch=Math.pow(Math.max(0,Math.sin(a*3+spin)),6);
       const summit=1+.053*fault-breach*notch;
-      const erosion=.054*groove+.11*fault+.035*rng();
+      const erosion=.079*groove+.14*fault+.035*rng()-.057*ribs;
       const channel=bank || channels.includes(i);
       const d=r*radius*(1+erosion+.1*slope*groove-(channel?.028:0));
       const y=-10+(h+10)*t*(1+(summit-1)*t**4)+slope*h*(erosion*.27+.018*rng());
       const col=dark.clone().lerp(clinker,.08+.16*t+.23*groove+.19*rng());
       if(t>.84)col.lerp(vent,Math.pow((t-.84)/.16,3)*.53);
+      if(channel)col.lerp(vent,.44);
+      else if(channels.includes((i+1)%sides)||channels.includes((i+sides-2)%sides))col.lerp(vent,.09);
       g.add(x+d*Math.cos(a),y,z+d*Math.sin(a),col,0,.56+.53*groove);
     }
     if(j)for(let i=0;i<sides;i++){
@@ -55,5 +58,46 @@ export function stratovolcano(g, rng, x,z,r,h,wave) {
     const plume=new Color(0xe86c3c).lerp(new Color(0x4f3945),Math.min(t*4.8,1));
     g.put('boulder',x+r*t*t*.57+w*.58*Math.cos(i*2.4),h*(.91+t*.72),
       z+w*.56*Math.sin(i*2.4),w*1.22,w,w,plume,7,.28,i*.88);
+    for (let q=0;q<3;q++) {
+      const a=i*2.4+q*2.07;
+      const s=w*(.39+.18*Math.cos(5*i+q));
+      g.put('bush',x+r*t*t*.57+w*1.21*Math.cos(a),h*(.9+t*.72)+Math.cos(a*2)*w*.39,
+        z+w*1.15*Math.sin(a),s*1.37,s*.98,s,plume,7,.11,a);
+    }
+  }
+  // Glints in the ejecta use one phase per triangle. Ash follows the wind
+  // while denser particles arc back down into the crater.
+  for(let j=0;j<156;j++) {
+    const phase=(j+.5)/156, a=TAU*phase*13;
+    const cx=x+.143*r*Math.cos(a),cy=h*.96,cz=z+.143*r*Math.sin(a);
+    const e=.26+.86*Math.sin(phase*371)**4;
+    const tint=j%4?vent:hot;
+    const b=g.add(cx-e,cy,cz,tint,4,2.35,phase,Math.sin(a));
+    g.add(cx+e,cy,cz+e,tint,4,2.35,phase,Math.sin(a));
+    g.add(cx,cy+e*3.2,cz,tint,4,3,phase,Math.sin(a));
+    g.index.push(b,b+1,b+2);
   }
 }
+
+// Cooling plates ride the stream. Two advection speeds split the hotter
+// centre from its crust. Both ground shaders pass continuous rail coordinates.
+export const lavaGLSL=`
+vec3 meltField(vec2 p,float time,vec3 basalt) {
+  vec4 broad=texture2D(mineral,p*.056);
+  vec2 back=p+vec2(.68*broad.b,.92*broad.r);
+  vec2 current=vec2(time*.0024,-time*.012);
+  vec4 plates=texture2D(mineral,back*.204+current);
+  vec4 folds=texture2D(mineral,back*vec2(.57,.24)+.28*plates.r+current*2.8);
+  vec4 beads=texture2D(mineral,back*.93+folds.r*.05+current*2.37);
+  float lava=smoothstep(.34,.64,broad.r*.63+plates.r*.25+folds.r*.22);
+  float molten=1.-smoothstep(.004,.047+.14*lava,plates.g*(1.4-folds.b));
+  float border=1.-smoothstep(.005,.06,folds.g);
+  float heat=clamp(.13+.61*molten+.44*lava+.48*border*molten+.23*(beads.r-.5),0.,1.);
+  float vents=smoothstep(.76,.93,heat);
+  vec3 cooling=basalt*(.42+.92*plates.b+.22*beads.a);
+  cooling+=vec3(.084,.028,.027)*smoothstep(.37,.71,beads.b)*plates.r;
+  vec3 glow=mix(vec3(.51,.021,.002),vec3(1.62,.21,.006),smoothstep(.42,.93,heat));
+  glow+=vec3(.73,.67,.09)*vents*smoothstep(.25,.68,beads.b);
+  return mix(cooling,glow,clamp(molten*.68*lava+.43*border*lava*lava+.25*vents,0.,1.));
+}
+`;

@@ -1,3 +1,4 @@
+import { facility as modelFacility, batchSite } from './airfield.mjs';
 import { hardware } from '../refit/hardware.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -22,9 +23,6 @@ const KENNEY = [
 ];
 const EXTERNAL_PROP_PATHS = {
   aero_station_ring: 'external/aero_station_ring',
-  scifi_antenna: 'external/scifi_antenna',
-  scifi_bridge: 'external/scifi_bridge',
-  scifi_machine: 'external/scifi_machine',
 };
 const HERO_PATHS = {
   hero_coast_rock: 'hero/hero_coast_rock',
@@ -653,7 +651,7 @@ export class Props {
     this._load();
   }
 
-  _prep(name, gltf) {
+  _prep(name, gltf, authored=false) {
     const obj = gltf.scene;
     obj.traverse((o) => {
       if (!o.isMesh) return;
@@ -662,7 +660,7 @@ export class Props {
       if (o.geometry) o.geometry.userData.shared = true;
       const mats = Array.isArray(o.material) ? o.material : [o.material];
       for (const m of mats) {
-        normalizeImportedMaterial(m, { emissiveFloor: 0.18 });
+        if(!authored)normalizeImportedMaterial(m, { emissiveFloor: 0.18 });
         if (m) m.userData.shared = true;
       }
     });
@@ -698,6 +696,12 @@ export class Props {
       }
     };
     for (const n of KENNEY) {
+      const scene=modelFacility(n);
+      if(scene) {
+        this._prep(n,{scene},true);
+        onPropDone();
+        continue;
+      }
       const path = EXTERNAL_PROP_PATHS[n] ?? `props/${n}`;
       loader.load(`./assets/models/${path}.glb`, (g) => { this._prep(n, g); onPropDone(); }, undefined, onPropDone);
     }
@@ -922,10 +926,10 @@ export class Props {
     const facility = FACILITIES.has(name);
     if (facility) {
       const foundation = buildFoundation(targetSize, z.id);
-      inner.add(foundation);
+      inner.add(batchSite(foundation));
       const service = buildFacilityServiceLayer(targetSize, z.id, name);
       service.position.y = foundation.userData.topY;
-      inner.add(service);
+      inner.add(batchSite(service,service.userData.rotors));
       slot.rotors = service.userData.rotors ?? [];
       model.position.y += foundation.userData.topY;
     } else {
@@ -1020,6 +1024,7 @@ export class Props {
       }
     }
     site.add(stageDetail);
+    batchSite(site,[site.userData.beaconRing,site.userData.innerRing,...site.userData.scannerRotors]);
     slot.holder.add(site);
 
     const side = Math.random() < 0.5 ? -1 : 1;

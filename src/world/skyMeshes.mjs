@@ -109,7 +109,9 @@ export function cumulus(uniforms) {
         float silver=pow(edge,2.)*scatter*(.12+.22*tuft);
         col+=glow*(silver+smoothstep(.13,.57,height)*.28);
         col*=.64+.65*depth;
-        float opacity=smoothstep(.04,.63,depth+.21-.34*edge);
+        float wisps=cloudField(wind*7.2+tuft*1.14);
+        float opacity=smoothstep(.15,.68,depth+.18-.41*edge+.42*(wisps-.5));
+        col*=.88+.21*wisps;
         float mist=smoothstep(600.,1740.,length(viewDir));
         gl_FragColor=vec4(mix(col,horizon,.28*mist),min(.89,alpha*1.33)*(1.-.26*mist)*opacity);
         ${output}
@@ -148,72 +150,142 @@ export function gasGiant(uniforms) {
       uniforms: { tint:{value:planet}, light:uniforms.uSunGlow, sky:uniforms.uMid, climate, phase, time:uniforms.uDrift },
       transparent:true, depthWrite:false,
       vertexShader: `
-        varying vec3 local, eye, N;
+        varying vec3 local, eye, N, pole;
         void main(){
           vec4 p=modelViewMatrix*vec4(position,1.);
           local=normal; eye=-p.xyz; N=normalMatrix*normal;
+          pole=normalize(normalMatrix*vec3(0.,1.,0.));
           gl_Position=projectionMatrix*p;
         }`,
       fragmentShader: `
         uniform vec3 tint, light, sky;
         uniform float climate,phase,time;
         ${skyNoise}
-        varying vec3 local, eye, N;
+        varying vec3 local, eye, N, pole;
         void main(){
           vec3 p=normalize(local), n=normalize(N);
           float rim=pow(1.-clamp(dot(n,normalize(eye)),0.,1.),2.);
-          vec3 sunDir=normalize(vec3(-.88,.40,phase));
-          float sun=smoothstep(-.12,.88,dot(n,sunDir));
+          vec3 sunDir=normalize(vec3(-.87,.43,.46+.59*phase));
+          float cosine=dot(n,sunDir);
+          float sun=smoothstep(-.14,.58,cosine)*(.39+.61*max(.0,cosine));
+          vec3 V=normalize(eye);
+          float latitude=asin(clamp(p.y,-1.,1.));
           // Latitude jets wrap continuously. Warp a local patch around
           // a vortex, then pick out fine, shear-aligned cloud filaments.
           vec2 v=(p.xy-vec2(-.19,-.22))*vec2(1.,2.);
-          float storm=exp(-23.*dot(v,v))*smoothstep(0.,.5,p.z);
+          float storm=exp(-29.*dot(v,v))*smoothstep(0.,.5,p.z);
           float swirl=storm*2.7;
-          vec2 uv=vec2(p.x+.55*p.z,p.y);
+          vec2 uv=vec2(p.x+.55*p.z,latitude);
           uv.y+=.5*((cos(swirl)-1.)*v.y+sin(swirl)*v.x);
           float wave=cloudField(uv*vec2(4.,19.));
-          float y=uv.y+.037*(wave-.48);
+          float y=uv.y+.045*(wave-.48)+.006*sin(uv.x*15.+time*.23+uv.y*36.);
           float filaments=cloudField(vec2(uv.x*10.,y*71.));
           float jet=.52+.21*sin(y*28.+.8*sin(y*14.))+.11*sin(y*73.)+.46*(filaments-.5);
-          vec3 gas=mix(tint*.37+sky*.13,tint*.72+light*.42,smoothstep(.14,.86,jet));
-          gas=mix(gas,tint*vec3(.9,.43,.26),.67*storm);
+          float bandsFine=cloudField(vec2(uv.x*17.+time*.065,y*151.+wave));
+          float narrow=.051*cos(y*119.+filaments*3.)+.027*sin(y*231.+wave*3.);
+          float temperate=smoothstep(.19,.84,jet+narrow+.34*(bandsFine-.48));
+          vec3 ochre=mix(vec3(.39,.18,.087),vec3(1.,.86,.58),temperate);
+          vec3 highCloud=mix(vec3(.78,.51,.26),vec3(1.,.966,.82),smoothstep(.37,.77,filaments+.23*bandsFine));
+          vec3 gas=mix(ochre,highCloud,.26+.49*exp(-12.*abs(y)));
+          gas*=.56+.18*tint+.12*light;
+          gas=mix(gas,vec3(.16,.27,.43)+.23*bandsFine,smoothstep(.74,1.43,abs(y)));
+          gas=mix(gas,vec3(.93,.67,.34)*(.69+.41*bandsFine),.64*storm);
+          gas+=vec3(.29,.28,.23)*exp(-67.*abs(length(v)-.175))*smoothstep(.2,.7,p.z);
           if(climate>.5) {
             // A spherical projection without a longitude seam. Coasts and
             // weather turn at different speeds above the solid surface.
-            vec2 map=p.xy+vec2(.48,-.43)*p.z;
+            vec2 map=p.xy+vec2(.32,-.21)*p.z;
+            vec2 storms=(map-vec2(-.21,.23))*vec2(1.,1.53);
+            float twist=4.*exp(-10.*dot(storms,storms));
             vec2 q=map*3.8;
             float plate=cloudField(q+1.49*cloudField(q*1.81));
             float ridges=cloudField(map*27.+plate);
-            float land=smoothstep(.5,.545,plate);
+            plate+=.107*(ridges-.5);
+            float land=smoothstep(.509,.529,plate);
             float polar=smoothstep(.64,.94,abs(p.y)+.24*(ridges-.46));
             vec3 continent=mix(vec3(.046,.18,.113),vec3(.56,.41,.26),smoothstep(.46,.82,plate));
             vec3 ocean=mix(vec3(.017,.056,.18),vec3(.038,.36,.41),smoothstep(.26,.544,plate));
             vec3 ground=mix(ocean,continent,land);
+            float shelf=1.-smoothstep(.002,.038,abs(plate-.51));
+            float mountains=smoothstep(.54,.85,ridges);
+            ground+=vec3(.035,.26,.22)*shelf*(1.-land);
+            ground+=vec3(.38,.36,.26)*land*mountains;
+            ground+=vec3(1.,.84,.64)*pow(max(0.,dot(reflect(-V,n),sunDir)),50.)*(1.-land);
             if(climate>1.5) {
               ground=mix(tint*.21,vec3(.89,.46,.25),plate)*(.27+.98*ridges);
               if(climate>2.5)ground=mix(vec3(.016,.13,.33),vec3(.74,.91,1.),plate*.71+.57*ridges);
             }
-            float bands=cloudField(map*vec2(4.,9.)+vec2(.017*time,0.));
-            float fog=cloudField(map*vec2(17.,31.)+bands*4.7+vec2(.022*time,0.));
+            vec2 spiral=map+(mat2(cos(twist),sin(twist),-sin(twist),cos(twist))*storms-storms);
+            float bands=cloudField(spiral*vec2(3.,7.)+vec2(.017*time,0.));
+            float fog=cloudField(spiral*vec2(17.,31.)+bands*2.37+vec2(.022*time,0.));
             float clouds=smoothstep(.41,.72,fog*.62+bands*.38)*(climate>1.5?.46:.92);
             vec3 caps=mix(ground*(.67+.59*ridges),vec3(.89,.95,1.),polar);
-            gas=mix(caps,vec3(.92,.96,1.),clouds);
+            float whorl=cloudField(spiral*52.+fog*.71);
+            float shade=cloudField(spiral*vec2(17.,31.)+bands*2.37+vec2(.022*time+.31,-.17));
+            caps*=1.-.39*smoothstep(.42,.76,shade);
+            gas=mix(caps,vec3(.84,.94,1.)*(.58+.72*whorl),clouds);
+            if(climate<1.5) gas+=vec3(2.3,1.22,.41)*shelf*step(.946,hash21(floor(map*187.)))*(1.-clouds)*(1.-sun);
+            if(climate>1.5&&climate<2.5) {
+              vec2 craterMap=map*11.+vec2(.39,.22)*whorl;
+              vec2 id=floor(craterMap);
+              float size=.11+.28*hash21(id);
+              vec2 centre=.28+.44*vec2(hash21(id-.47),hash21(id+12.3));
+              float basin=length(fract(craterMap)-centre)/min(.267,size);
+              float relief=smoothstep(.44,.97,basin)+.47*exp(-49.*(basin-1.)*(basin-1.));
+              gas*=mix(1.,relief,.54*smoothstep(.41,.95,hash21(id+1.)));
+            }
           } else {
-            // Faint penumbra at the ring plane.
-            gas*=.79+.21*smoothstep(.012,.063,abs(p.y+.12*p.z+.14));
+            // Trace a ray towards the sun in the same equatorial plane as
+            // the visible rings. The main division admits a shaft of sunlight.
+            float height=dot(n,pole),slope=dot(sunDir,pole);
+            float t=-height/max(.01,slope);
+            float radius=length(n+t*sunDir);
+            float shadow=smoothstep(1.14,1.33,radius)*(1.-smoothstep(1.81,1.925,radius));
+            shadow*=.37+.63*smoothstep(.009,.033,abs(radius-1.71));
+            if(t>0.)gas*=1.-.56*shadow;
+            sun=.07+.93*sun;
           }
-          vec3 surface=mix(sky*.094+vec3(.01,.016,.043),gas,sun);
-          float dusk=smoothstep(-.52,.3,dot(n,sunDir));
-          gl_FragColor=vec4(surface+rim*(vec3(.16,.26,.47)+light*.41)*(.4+.9*dusk),.95);
+          vec3 night=sky*.057+vec3(.009,.022,.042);
+          vec3 surface=mix(night,gas,sun);
+          float dusk=smoothstep(-.52,.3,cosine);
+          vec3 air=climate<.5 ? vec3(.73,.59,.49) : vec3(.21,.54,.98);
+          surface+=air*rim*(.16+.94*dusk)+light*.094*rim;
+          surface+=vec3(.28,.15,.063)*exp(-abs(cosine+.057)*14.)*rim;
+          gl_FragColor=vec4(surface,1.);
           ${output}
         }`,
     }));
-  world.rotation.set(0,0,.38,'ZYX');
+  world.rotation.set(1.22-Math.PI/2,0,.36,'ZXY');
   world.name = 'Banded planet';
   root.add(world);
-  const rings = new THREE.Mesh(new THREE.RingGeometry(232,379,192),new THREE.ShaderMaterial({
+  const halo=new THREE.Mesh(new THREE.SphereGeometry(radius*1.108,80,48),new THREE.ShaderMaterial({
+    uniforms:{climate,phase},transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
+    vertexShader:`
+      varying vec3 N,V;
+      void main(){
+        vec4 mv=modelViewMatrix*vec4(position,1.);
+        N=normalMatrix*normal;V=-mv.xyz;
+        gl_Position=projectionMatrix*mv;
+      }`,
+    fragmentShader:`
+      varying vec3 N,V;
+      uniform float climate,phase;
+      void main(){
+        vec3 n=normalize(N);
+        float cosV=clamp(dot(n,normalize(V)),0.,1.);
+        float d=sqrt(1.-cosV*cosV)*1.108-1.;
+        float sun=dot(n,normalize(vec3(-.87,.43,.46+.59*phase)));
+        float scatter=exp(-max(d,0.)*38.)*smoothstep(-.021,.001,d);
+        vec3 glow=climate<.5 ? vec3(.93,.68,.38) : vec3(.18,.54,1.);
+        gl_FragColor=vec4(glow,scatter*(.13+.53*smoothstep(-.26,1.,sun)));
+        ${output}
+      }`
+  }));
+  halo.name='Atmospheric limb'; halo.renderOrder=1;
+  root.add(halo);
+  const rings = new THREE.Mesh(new THREE.RingGeometry(232,379,288),new THREE.ShaderMaterial({
     side:THREE.DoubleSide, depthWrite:false, transparent:true,
-    uniforms:{ tint:{value:belt}, radius:{value:radius} },
+    uniforms:{ tint:{value:belt}, radius:{value:radius},phase },
     vertexShader:`
       varying vec3 p, origin, radial;
       varying float scale;
@@ -226,7 +298,7 @@ export function gasGiant(uniforms) {
     fragmentShader:`
       varying vec3 p, origin, radial;
       varying float scale;
-      uniform float radius;
+      uniform float radius,phase;
       uniform vec3 tint;
       void main(){
         vec3 ray=normalize(p);
@@ -234,20 +306,27 @@ export function gasGiant(uniforms) {
         if(t<length(p) && length(origin-ray*t)<radius*scale)discard;
         float r=length(radial.xy);
         float d=(r-232.)/147.;
-        float gap=smoothstep(.011,.021,abs(d-.73))*smoothstep(.002,.02,abs(d-.32));
-        float filament=.64+.18*sin(r*.45)+.08*cos(r*1.5)+.09*cos(r*.93);
-        vec3 light=normalize(vec3(-.86,.37,.34));
+        float gap=smoothstep(.012,.027,abs(d-.73))*smoothstep(.003,.011,abs(d-.325));
+        gap*=.23+.77*smoothstep(.002,.01,abs(d-.909));
+        float resolve=1.-smoothstep(.72,3.8,fwidth(r));
+        float filament=.75+.084*sin(r*.47)+.12*cos(r*.82)+.08*cos(r*.21)
+              +resolve*(.073*cos(2.17*r)+.079*sin(3.96*r+.7*cos(2.4*r)));
+        vec3 light=normalize(vec3(-.87,.43,.46+.59*phase));
         vec3 local=(p-origin)/scale;
         float lit=smoothstep(radius*.94,radius*1.05,length(local-light*min(0.,dot(local,light))));
         float shade=smoothstep(-.9,.5,-radial.x/r);
         float a=smoothstep(0.,.18,d)*(1.-smoothstep(.88,1.,d));
-        gl_FragColor=vec4(tint*(.38+shade*.89)*(.29+.71*lit),a*filament*gap*.86);
+        vec3 dust=mix(vec3(.43,.33,.29),vec3(1.,.855,.64),smoothstep(.18,.4,d));
+        dust=mix(dust,vec3(.64,.64,.67),smoothstep(.73,.79,d));
+        dust*=mix(tint,vec3(1.),.67);
+        float grain=.44+.59*filament;
+        gl_FragColor=vec4(dust*(.68+shade*.67)*(.13+.87*lit)*grain,a*filament*gap);
         ${output}
       }`,
   }));
   rings.name = 'Orbital dust';
-  rings.rotation.set(1.29,0,.38,'ZXY');
-  rings.renderOrder = 1;
+  rings.rotation.set(1.22,0,.36,'ZXY');
+  rings.renderOrder = 2;
   root.add(rings);
   const orbit = new THREE.Group();
   orbit.rotation.copy(rings.rotation);

@@ -80,11 +80,14 @@ export class Sky {
           vec2 uv=fract(cell)-.22-.56*vec2(hash21(id+32.),hash21(id-8.));
           float r2=dot(uv,uv);
           float bright=clamp((mag-threshold)/(1.-threshold),0.,1.);
-          float width=max(.051,density*.00112);
+          float pixel=clamp(length(fwidth(p))*.68,.00038,.0041);
+          float width=min(.19,density*pixel*(.49+.47*bright));
           float core=exp(-r2/(width*width));
-          float bloom=exp(-r2/.021);
+          float bloom=exp(-r2/(width*width*5.9));
+          float spike=exp(-min(abs(uv.x),abs(uv.y))*188.-sqrt(r2)*19.);
           vec3 temp=mix(vec3(.49,.72,1.),vec3(1.,.96,.84),hash21(id+8.6));
-          return temp*bright*(core*(.58+bright)+.15*bloom);
+          temp=mix(temp,vec3(1.,.56,.32),.7*smoothstep(.89,.998,hash21(id-24.)));
+          return temp*bright*bright*(core*(.92+1.17*bright)+.14*bloom+.58*spike*step(.94,bright));
         }
         vec3 orbitalSky(vec3 d) {
           vec2 p=vec2(atan(d.x,-d.z),asin(clamp(d.y,-1.,1.)));
@@ -98,7 +101,15 @@ export class Sky {
           vec3 col=vec3(.003,.007,.029)+haze*nebula*(.1+filaments*.44);
           col+=mix(vec3(.15,.31,.63),vec3(.74,.52,.42),cloud)*pow(haze,3.)*dust*dust*.64;
           col*=1.-.66*haze*smoothstep(.54,.82,dust);
-          col+=starlight(p,47.,.917)+starlight(p,141.,.960)*(.57+.69*haze);
+          vec2 spine=vec2(q.x,q.y+.18*(dust-.42)+.17*(cloud-.48));
+          float lanes=cloudField(spine*vec2(13.,42.)+dust*1.7);
+          float band=exp(-13.*abs(spine.y))*smoothstep(.24,.69,lanes);
+          float knots=cloudField(spine*vec2(45.,76.)+cloud*2.);
+          col+=vec3(.35,.32,.59)*band*(.18+1.22*knots)*haze;
+          col*=1.-.72*smoothstep(.49,.76,dust)*haze*lanes;
+          col+=starlight(p,31.,.964)*1.18+starlight(p+.74,84.,.921)*.89;
+          col+=starlight(p,191.,.932)*(.26+.67*haze+band);
+          col+=starlight(p-.38,252.,.91)*(.12+.63*band);
           bool eclipse=uOrbit>1.5;
           vec2 center=eclipse?vec2(.14,.21):vec2(-.17,-.53);
           float radius=eclipse?.138:.671;
@@ -112,6 +123,8 @@ export class Sky {
             col+=vec3(.28,.15,.23)*exp(-radial*2.4)*ray;
             vec3 rim=vec3(1.,.34,.087)*(1.1+1.55*ray);
             col+=rim*exp(-radial/(spikes+.14*ray));
+            float flare=cloudField(arc*vec2(83.,74.)+5.*ray+disk*2.);
+            col+=vec3(.94,.32,.073)*pow(flare,2.)*exp(-radial*3.7)*(.45+spikes*3.);
             col+=vec3(1.,.82,.54)*exp(-radial*53.);
             col+=vec3(.83,.18,.32)*exp(-abs(disk.y-.13)*90.-abs(disk.x-.97));
             vec3 moon=vec3(disk,sqrt(max(0.,1.-r*r)));
@@ -141,7 +154,11 @@ export class Sky {
               wind+=mat2(cos(spin),sin(spin),-sin(spin),cos(spin))*cyclone-cyclone;
               float cloudCover=cloudField(wind*.64);
               float storm=cloudField(wind*3.+cloudCover*4.);
-              float vapour=smoothstep(.42,.74,storm*.61+cloudCover*.39);
+              float wisps=cloudField(wind*17.+storm*3.);
+              float vapour=smoothstep(.38,.75,storm*.50+cloudCover*.34+wisps*.16);
+              float shadow=cloudField(wind*3.+cloudCover*4.+vec2(.14,-.17));
+              ground*=1.-.41*smoothstep(.41,.65,shadow);
+              ground+=vec3(.42,.31,.25)*pow(max(0.,dot(n,normalize(vec3(.49,.41,.76)))),46.)*(1.-land);
               float ice=smoothstep(.88,.99,n.y+.14*(landField-.5));
               ground=mix(ground,vec3(.71,.91,.99),ice*.77);
               float white=cloudField(wind*12.+storm*3.);
@@ -202,7 +219,14 @@ export class Sky {
             // Wind stretches the upper cirrus over the lower cloud banks.
             vec2 p=vec2(atan(dir.x,-dir.z),h);
             float dark=1.-smoothstep(.035,.31,dot(uTop,vec3(.21,.72,.07)));
-            col+=starlight(p,93.,.964)*dark*smoothstep(.05,.32,h)*.81;
+            float night=smoothstep(.04,.39,h)*dark*mix(.16,1.,smoothstep(.64,.98,dark));
+            col+=(starlight(p,58.,.94)+starlight(p,134.,.943)*.63)*night;
+            if(uAurora>.1) {
+              float dust=cloudField(p*vec2(6.,24.)+.57);
+              float band=exp(-13.*abs(h-.33+.19*p.x+.11*dust));
+              col+=vec3(.095,.136,.27)*night*band*dust;
+              col+=starlight(p,224.,.93)*night*(.22+.61*band);
+            }
             vec2 wind=dir.xz/(h+.11)*vec2(1.78,4.8)+vec2(.041*uDrift,0.);
             float w=cloudField(wind*.51);
             float lace=cloudField(wind+vec2(w,w*.6)*2.45);
@@ -312,7 +336,7 @@ export class Sky {
       uSnowLine: { value: 0.72 },
     };
     const makeMountainLayer = ({ r, h, yPos, segs, f1, f2, f3, seed, notchWidth, notchDepth, opacity, haze, renderOrder }) => {
-      const geo = new THREE.CylinderGeometry(r, r + 26, h, segs, 6, true);
+      const geo = new THREE.CylinderGeometry(r, r - 76, h, segs*3, 13, true);
       const pos = geo.attributes.position;
       const elev = new Float32Array(pos.count);
       const ridge = (t) => 1.0 - Math.abs(Math.sin(t));
@@ -328,15 +352,21 @@ export class Sky {
         const p4 = (0.5 + 0.5 * Math.sin(a * (f3 * 2 + 1) + seed)) * 0.04;
         // Leave an inviting open valley / sea channel directly ahead (-Z) for the sun & flight corridor
         const frontNotch = 1.0 - Math.exp(-Math.pow(Math.sin(a + Math.PI * 0.5) * notchWidth, 2)) * notchDepth;
-        const profile = (0.24 + (p1 + p2 + p3 + p4) * 1.18) * frontNotch;
+        const crest=.054*ridge(a*89+3.6*seed)+.037*ridge(189*a-4*seed);
+        const mesa=.15*Math.sin(6*a+seed*3.3)+.09*Math.cos(10*a+seed);
+        const spurRidge=.079*Math.abs(Math.sin(37*a+Math.sin(11*a)*2.4+seed));
+        const profile = (.71+mesa+crest+spurRidge+(p1+p2+p3+p4)*1.08)*(.54+.46*frontNotch);
         // Intermediate rows follow the mountain silhouette smoothly and push outward slightly at spurs
-        const sculptedY = -h * 0.5 + yn * h * profile;
-        const spur = (1.0 - yn) * (p2 * 44.0 + Math.sin(a * f2 + yn * 3.1) * 14.0);
+        const shelf=yn*(1-yn);
+        const spine=a*37+seed+.65*Math.sin(9*a+yn*3.);
+        const ribs=ridge(spine)+.43*ridge(1.97*spine+yn)+.18*ridge(7*spine);
+        const sculptedY = -h*.5 + yn*h*profile+shelf*h*.22*(ribs-.5);
+        const spur = -(1-yn)*(65*p2+44*Math.sin(a*f2+yn*3.1)) - 139*ribs*(shelf+.15);
         const lenXZ = Math.hypot(x, z) || 1;
         pos.setX(i, x + (x / lenXZ) * spur);
         pos.setZ(i, z + (z / lenXZ) * spur);
         pos.setY(i, sculptedY);
-        elev[i] = Math.min(1.0, Math.max(0.0, yn * profile * 1.12));
+        elev[i] = Math.min(1.0, Math.max(0.0, yn * profile * .68));
       }
       geo.setAttribute('aElev', new THREE.BufferAttribute(elev, 1));
       geo.computeVertexNormals();
@@ -376,6 +406,7 @@ export class Sky {
         fragmentShader: /* glsl */`
           uniform vec3 uBase, uMid, uPeak, uSunColor, uHorizon, uSunDir;
           uniform float uSnowLine, uHaze, uOpacity;
+          ${skyNoise}
           varying float vElev;
           varying float vRelY;
           varying vec3 vNorm;
@@ -385,25 +416,35 @@ export class Sky {
             vec3 N = normalize(vNorm);
             vec3 L = normalize(uSunDir);
             // Crisp cel-painterly ridge lighting + backlit sunset rim glow near the sun!
-            float ndl = dot(N, L) * 0.5 + 0.5;
+            float ndl = dot(N, normalize(vec3(L.x+.69,.38,.07))) * 0.5 + 0.5;
             float sunStep = smoothstep(0.32, 0.68, ndl);
             float backlit = pow(max(dot(normalize(vDir), L), 0.0), 5.0);
             // Subtle geological horizontal strata & vertical gully veins across mountain slopes
             float strata = sin(vRelY * 0.14 + sin(vAngle * 18.0) * 1.6) * 0.5 + 0.5;
             float gully = sin(vAngle * 64.0 + vRelY * 0.05) * 0.5 + 0.5;
             vec3 rockCol = mix(uBase, uMid, smoothstep(10.0, 150.0, vRelY));
-            rockCol *= 0.88 + strata * 0.14 + gully * 0.08;
+            vec2 map=vec2(vAngle*57.,vRelY*.026);
+            float flutes=cloudField(map+vElev);
+            float erosion=cloudField(map*vec2(4.2,2.3)+flutes*2.);
+            float vein=smoothstep(.31,.69,erosion*.77+flutes*.23);
+            rockCol *= .59 + strata*.07+gully*.065+flutes*.35+vein*.36;
             // Warm directional sunlight & atmospheric shadow contrast
-            rockCol = mix(rockCol * 0.72, rockCol * 1.12 + uSunColor * 0.22, sunStep);
-            rockCol += uSunColor * backlit * 0.34;
+            float skylight=smoothstep(.22,.81,sunStep*.66+.34*vein);
+            rockCol = mix(rockCol * vec3(.32,.48,.63), rockCol * .92 + uSunColor*.14, skylight);
+            rockCol += uSunColor*backlit*(.09+.19*smoothstep(.48,.99,vElev));
             // Altitude snow peaks / sunlit sandstone crowns / glowing volcanic ridge crests
-            float snowMask = smoothstep(uSnowLine, uSnowLine + 0.22, vElev + (strata - 0.5) * 0.10) * smoothstep(55.0, 130.0, vRelY);
-            rockCol = mix(rockCol, mix(uPeak, uSunColor, 0.22), snowMask * (0.65 + sunStep * 0.35));
+            float snowLine=vElev+.32*(flutes-.51)+.26*(erosion-.5)+.14*N.y;
+            float snowMask=smoothstep(uSnowLine+.095,uSnowLine+.29,snowLine)*smoothstep(40.,112.,vRelY);
+            snowMask*=.32+.68*smoothstep(.31,.63,vein+.41*N.y);
+            vec3 ice=mix(uPeak*vec3(.11,.23,.36),mix(uPeak,uSunColor,.19),skylight);
+            rockCol = mix(rockCol,ice,snowMask*(.68+.32*erosion));
             // Atmospheric aerial perspective + misty valley base anchored right at horizon y=0..80
             float valleyMist = 1.0 - smoothstep(-8.0, 82.0, vRelY);
-            vec3 col = mix(rockCol, uHorizon, clamp(uHaze + valleyMist * 0.68, 0.0, 0.94));
+            vec3 col = mix(rockCol, uHorizon, clamp(uHaze*.48 + valleyMist*.73, 0.0, 0.94));
             float alpha = uOpacity * smoothstep(-30.0, 12.0, vRelY);
             gl_FragColor = vec4(col, alpha);
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
           }`,
       });
       const mesh = new THREE.Mesh(geo, mat);
@@ -450,7 +491,7 @@ export class Sky {
       ember: { base: 0x261529, mid: 0x612a3b, peak: 0xff823e, snow: 0.70 },
       dune:  { base: 0x7b5239, mid: 0xc28a54, peak: 0xfae3b4, snow: 0.74 },
     };
-    const mp = mtnPresets[zone.id] ?? mtnPresets.dune;
+    const mp = mtnPresets[{jade:'gorge',rift:'ember'}[zone.id]??zone.id] ?? mtnPresets.dune;
     this._from = this._snapshot();
     this._target = {
       top: new THREE.Color(s.top), mid: new THREE.Color(s.mid), horizon: new THREE.Color(s.horizon),
@@ -491,15 +532,26 @@ export class Sky {
     target.horizon.setHex(horizon);
     target.mid.lerp(new THREE.Color(zenith),dusk ? .84 : .29);
     target.cloudTint.lerp(overcast,dusk ? .57 : .3);
+    target.cloudOp*=wave===5||wave===6||wave===22?.65:.88;
     target.horizonRidge.lerp(overcast,.42);
-    target.planet.lerp(overcast,.45);
+    target.planet.lerp(overcast,.26);
     target.glow.lerp(overcast,.46);
     target.size*=dusk ? .58 : 1;
     target.aurora=aurora;
     const root=this.giant.root;
-    root.position.set(1340*Math.sin(azimuth),390+76*Math.cos(wave*1.7),-1340*Math.cos(azimuth));
+    root.position.set(1340*Math.sin(azimuth),452+34*Math.cos(wave*1.7),-1340*Math.cos(azimuth));
+    // Reserve some clear sky around the limb. Only low cloud is left in
+    // front of each planet, retaining the scale cue of an intervening bank.
+    for (const cloud of this.weather.group.children) {
+      const az=Math.atan2(cloud.position.x,-cloud.position.z)-this.weather.group.rotation.y;
+      const cover=Math.max(0,1-Math.abs(az-azimuth)/.5);
+      cloud.userData.altitude??=cloud.position.y;
+      cloud.position.y=cloud.userData.altitude*(1-.42*cover);
+      cloud.userData.h??=cloud.scale.y;
+      cloud.scale.y=cloud.userData.h*(1-.48*cover);
+    }
     root.lookAt(0,0,0);
-    root.scale.setScalar(.74+.082*(wave%5)+(climate===1?.15:0));
+    root.scale.setScalar(.86+.057*(wave%5)+(climate===1?.09:0));
     for (const [index,range] of this.mountainRanges.entries()) {
       range.mesh.scale.y=relief*(1-index*.04);
       range.mesh.rotation.y=.06*Math.sin(wave+index);

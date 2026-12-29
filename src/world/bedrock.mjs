@@ -1,0 +1,135 @@
+import * as T from 'three';
+
+// The shape vocabulary follows the local geology. All samples are in the
+// rock's own coordinate frame, including the duplicate vertex at 2*pi.
+export const formations={
+  sea:['slate','stack','granite','basalt'],
+  gorge:['karst','travertine','granite','cuesta'],
+  ember:['basalt','dyke','scoria','stack'],
+  dune:['cuesta','hoodoo','sandstone','travertine']
+};
+export function formation(zone,seed) {
+  const province={rift:'ember',jade:'gorge',mesa:'dune'}[zone]||zone;
+  const set=formations[province]||formations.sea;
+  return set[Math.floor(Math.abs(seed)*3.736)%set.length];
+}
+
+// Return the signed radial departure. No per-vertex RNG, including on
+// the cylinder cap. Consume exactly the same layout stream on every LOD.
+export function weathering(type,seed,a,t) {
+  const u=a+seed, s=Math.sin, c=Math.cos;
+  const v=t+.036*s(a*2-seed)+.017*s(5*a+seed+t*4);
+  const cleft=Math.max(0,1-4.4*Math.abs(s(3*u+.34*s(5*a)+t*.48)));
+  const slab=2*(v*5.6+seed-Math.floor(v*5.6+seed)) - 1;
+  const strata=.75*s(v*31+seed)+.25*s(v*71+seed);
+  const spine=Math.abs(s(4*a+seed+t*.77+.34*c(3*u)));
+  const shoulder=.07*s(2*u+.87*t)+.052*c(3*a+seed+t*2);
+  let cut=0;
+  switch(type) {
+    case 'slate': cut=.098*strata-.19*cleft+.063*s(2*u+v*4)-.105*s(v*5);break;
+    case 'stack': cut=.12*c(u*2.0)-.14*cleft-.14*s(v*6.1)+.045*strata;break;
+    case 'granite': cut=.153*s(2*a+seed+v*4)+.065*s(4*u-8*v)-.16*cleft+.085*s(7*v);break;
+    case 'karst': cut=.24*(spine-.58)-.19*cleft+.073*s(4*u)+.15*v;break;
+    case 'cuesta': cut=.15*s(2*u)+.094*slab+.087*c(4*v+u)-.065*cleft;break;
+    case 'hoodoo': cut=.24*Math.tanh((v-.76)*14)-.089*s(17*v)+.097*strata;break;
+    case 'travertine': cut=.066*slab+.085*strata+.097*s(8*v)-.09*cleft;break;
+    case 'sandstone': cut=.185*s(2*u+v*4.7)+.089*s(13*v+seed)-.16*cleft;break;
+    case 'basalt': cut=.083*Math.sign(c(7*u+.16*v))+.068*c(3*u)-.23*cleft+.09*t;break;
+    case 'dyke': cut=.209*c(2*u)-.155*cleft+.086*c(6*u)-.112*v;break;
+    case 'scoria': cut=.085*c(6*a-7*v)+.062*s(12*u+15*v)+.09*strata-.23*cleft;break;
+  }
+  return Math.min(.29,Math.max(-.32,cut+shoulder));
+}
+
+// One tile of periodic noise for rock faces, leaves, river spray and lava.
+// R fractured planes, G the distance to the boundary between cells,
+// B fine broken mineral layers, A grit. A mip chain filters distant flecks.
+function makeRelief() {
+  const size=256, pixels=new Uint8Array(size*size*4);
+  const rand=(x,y,n,k=0)=>{
+    let i=((x+n)%n)+((y+n)%n)*n+k*6571;
+    i=Math.imul(i^(i>>>16),0x7feb352d);
+    i=Math.imul(i^(i>>>15),0x846ca68b);
+    return ((i^(i>>>16))>>>0)/4294967296;
+  };
+  function field(x,y,n) {
+    x*=n;y*=n;
+    const a=Math.floor(x),b=Math.floor(y),u=x-a,v=y-b;
+    const f=u*u*(3-2*u),g=v*v*(3-2*v);
+    const ab=(1-f)*rand(a,b,n)+f*rand(a+1,b,n);
+    const cd=(1-f)*rand(a,b+1,n)+f*rand(a+1,b+1,n);
+    return (1-g)*ab+g*cd;
+  }
+  for(let j=0;j<size;j++)for(let i=0;i<size;i++){
+    const id=4*(i+size*j),u=i/size,v=j/size;
+    const b=field(u,v,16),c=field(u,v,32),d=field(u,v,64),e=field(u,v,128);
+    const x=u*9+.28*b+.13*c+.069*d,y=v*9+.33*field(v,u,16)+.08*e;
+    let m=10,l=10;
+    for(let yy=Math.floor(y)-1;yy<=Math.floor(y)+1;yy++)
+      for(let xx=Math.floor(x)-1;xx<=Math.floor(x)+1;xx++) {
+        const dx=xx+.13+.74*rand(xx,yy,9,1)-x,dy=yy+.13+.74*rand(xx,yy,9,2)-y;
+        const dist=dx*dx+dy*dy;
+        if(dist<m){l=m;m=dist;}else if(dist<l)l=dist;
+      }
+    pixels[id]=255*(.42*field(u,v,8)+.31*b+.16*c+.08*d+.03*e);
+    pixels[id+1]=255*Math.min(1,Math.sqrt(l)-Math.sqrt(m));
+    pixels[id+2]=255*(.41*c+.29*d+.18*e+.12*rand(i,j,size));
+    pixels[id+3]=255*rand(i,j,size,3);
+  }
+  const texture=new T.DataTexture(pixels,size,size);
+  texture.wrapS=texture.wrapT=T.RepeatWrapping;
+  texture.generateMipmaps=true;
+  texture.magFilter=T.LinearFilter;
+  texture.minFilter=T.LinearMipMapLinearFilter;
+  texture.name='Mineral grain';
+  texture.userData.shared=true;
+  texture.needsUpdate=true;
+  return texture;
+}
+
+export const reliefMap={value:makeRelief()};
+
+// Use the dominant plane pair, in metres. Filtering the fissures by
+// projected width keeps them from flickering on rapidly receding faces.
+export const mineralGLSL=`
+uniform sampler2D mineral;
+vec3 bedColour(vec3 albedo,vec3 p,vec3 normal,float wet,float heat,float depth){
+  vec3 weights=normal*normal;
+  weights/=max(.0001,dot(weights,vec3(1.)));
+  vec2 slope=vec2(p.x*.77+p.z*.61,p.y+p.x*.075-p.z*.12);
+  vec4 erosion=texture2D(mineral,slope*vec2(.009,.013));
+  vec3 s=p+vec3(erosion.b,erosion.r,erosion.a*.22)*1.38;
+  vec4 m=texture2D(mineral,s.zy*vec2(.021,.033))*weights.x
+        +texture2D(mineral,s.xz*.028)*weights.y
+        +texture2D(mineral,s.xy*vec2(.021,.033))*weights.z;
+  float age=smoothstep(.28,.69,erosion.r+.29*(m.b-.5));
+  float strata=slope.y+.66*erosion.r+1.84*m.r;
+  vec4 grit=texture2D(mineral,vec2(slope.x*.058,strata*.21));
+  float seam=smoothstep(.008,.08,m.g+.026*(grit.r-.5));
+  float lip=smoothstep(.05,.12,m.g)*(1.-smoothstep(.12,.26,m.g));
+  float ao=.61+.38*seam+.16*lip;
+  float lamina=smoothstep(.20,.84,grit.r+.21*(grit.a-.5));
+  float wear=(.49+.49*m.r+.32*m.b+.24*lamina+.096*grit.b)*ao;
+  vec3 col=albedo*mix(vec3(.81,.85,.91),vec3(1.16,1.075,.95),age)*wear;
+  col+=vec3(.077,.062,.045)*smoothstep(.65,.89,m.b)*seam;
+  float shore=1.-smoothstep(1.,8.,p.y+2.2*(m.r-.5));
+  float moss=smoothstep(.5,.75,.55*erosion.r+.29*m.r+.18*grit.b+.21*normal.y);
+  vec3 turf=mix(vec3(.027,.09,.025),vec3(.31,.46,.075),lamina)*(.56+.74*m.r)*ao;
+  col=mix(col,turf,wet*moss*(1.-shore)*.85);
+  col=mix(col,col*vec3(.41,.53,.64)+.025*vec3(.4,.83,1.),shore*wet);
+  col+=heat*vec3(.73,.097,.012)*(1.-seam)*smoothstep(.49,.8,erosion.b)*(.38+shore);
+  return mix(albedo,col,1.-smoothstep(180.,720.,depth));
+}`;
+
+export function stoneFinish(shader,wet,hot) {
+  shader.uniforms.mineral=reliefMap;
+  shader.uniforms.wetCliff={value:wet};
+  shader.uniforms.hotCliff={value:hot};
+  shader.vertexShader='varying vec3 wallP,wallN;\n'+shader.vertexShader.replace(
+    '#include <begin_vertex>','#include <begin_vertex>\n wallP=position;wallN=normal;');
+  shader.fragmentShader=mineralGLSL+'\nvarying vec3 wallP,wallN;uniform float wetCliff,hotCliff;\n'+
+    shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+      vec3 cliffN=wallN*inversesqrt(max(.0001,dot(wallN,wallN)));
+      diffuseColor.rgb=bedColour(diffuseColor.rgb,wallP,cliffN,wetCliff,hotCliff,gl_FragCoord.z/gl_FragCoord.w);
+    `);
+}

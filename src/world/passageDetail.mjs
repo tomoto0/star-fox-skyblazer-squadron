@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { reliefMap } from './bedrock.mjs';
 import { skyNoise } from './skyMeshes.mjs';
 
 // All trim is baked into the existing section buffers. These are ribs,
@@ -359,9 +360,10 @@ export function flowMaterial(clock) {
     transparent:true,opacity:.88,depthWrite:false,toneMapped:false});
   mat.onBeforeCompile=shader=>{
     shader.uniforms.riverTime=clock;
+    shader.uniforms.mineral=reliefMap;
     shader.vertexShader='attribute float swell; varying float shore; varying vec3 streamP; varying float streamDepth;\n'+shader.vertexShader.replace(
       '#include <project_vertex>','#include <project_vertex>\n streamP=position; streamDepth=-mvPosition.z; shore=swell;');
-    shader.fragmentShader=skyNoise+'uniform float riverTime; varying float shore; varying vec3 streamP; varying float streamDepth;\n'+
+    shader.fragmentShader=skyNoise+'uniform sampler2D mineral;uniform float riverTime; varying float shore; varying vec3 streamP; varying float streamDepth;\n'+
       shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
         if (streamDepth<23.) discard;
         float water=step(diffuseColor.r*.72,diffuseColor.b);
@@ -370,11 +372,18 @@ export function flowMaterial(clock) {
         float flow=noise2(shift*vec2(2.5,2.1)+plait);
         float spray=noise2(shift*vec2(9.2,4.1)+flow*1.73);
         float foam=smoothstep(.26,.91,plait*.43+flow*.39+spray*.28);
-        vec3 falls=mix(vec3(.013,.19,.34),vec3(.85,1.07,1.16),foam);
+        vec4 sprayGrain=texture2D(mineral,shift*vec2(.34,.14)+.028*plait);
+        float streamlet=texture2D(mineral,shift*vec2(.095,.041)+sprayGrain.r*.013).r;
+        float aeration=smoothstep(.28,.84,foam*.47+.3*streamlet+.25*sprayGrain.b+.14*sprayGrain.r);
+        vec3 falls=mix(vec3(.019,.21,.31),vec3(.86,1.07,1.16),aeration);
+        falls+=vec3(.16,.21,.27)*smoothstep(.54,.87,sprayGrain.b);
         falls+=vec3(.24,.33,.4)*(1.-smoothstep(.2,6.,streamP.y));
         vec3 hot=mix(vec3(.31,.017,.003),vec3(1.65,.31,.007),foam)+vec3(1.,.52,.081)*pow(foam,5.);
-        diffuseColor.rgb=mix(hot,falls,water)*(.72+.32*spray);
-        diffuseColor.a*=.88+.115*foam;
+        float clinker=smoothstep(.47,.83,sprayGrain.r+.15*flow);
+        hot*=1.-.77*clinker;
+        hot+=vec3(1.,.69,.081)*pow(sprayGrain.b,4.)*foam;
+        diffuseColor.rgb=mix(hot,falls,water)*(.79+.29*spray);
+        diffuseColor.a*=mix(.99,.29+.71*aeration,water);
         if(shore>=0.) {
           float tide=.39+.12*sin(.54*streamP.z+riverTime*2.)+.23*plait+.19*spray;
           float front=shore-tide;

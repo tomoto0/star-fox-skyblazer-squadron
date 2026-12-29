@@ -1,7 +1,7 @@
+import { stoneFinish } from './bedrock.mjs';
 import * as THREE from 'three';
 import { machineGallery, geology, flowMaterial, finalGallery } from './passageDetail.mjs';
 import { bulkheads, outcrops } from './inlays.mjs';
-import { skyNoise } from './skyMeshes.mjs';
 import { polarGallery } from './polar.mjs';
 import { bevel, bluffWidth } from './course.mjs';
 
@@ -61,23 +61,7 @@ function cutaway(mat,clock,rock=false) {
       '#include <project_vertex>', '#include <project_vertex>\n guideDepth=-mvPosition.z; railZ=(modelMatrix*vec4(transformed,1.)).z;');
     shader.fragmentShader='varying float guideDepth,railZ;\n'+shader.fragmentShader.replace(
       '#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n if(railZ> -19. || guideDepth<20.) discard;');
-    if (rock) {
-      // Two scales of mineral bedding. Sample the local rock so the
-      // seams stay attached to moving arches and the recycling terrain.
-      shader.vertexShader='varying vec3 stoneP;\n'+shader.vertexShader.replace(
-        '#include <begin_vertex>', '#include <begin_vertex>\n stoneP=position;');
-      shader.fragmentShader=skyNoise+'varying vec3 stoneP;\n'+shader.fragmentShader.replace(
-        '#include <color_fragment>', `#include <color_fragment>
-          vec2 plane=vec2(stoneP.z*.67+stoneP.x*.74,stoneP.y);
-          float wear=noise2(plane*vec2(.097,.16));
-          float grain=noise2(plane*vec2(.53,1.52)+wear*3.);
-          float stratum=plane.y*.72+.06*plane.x+wear*1.6+.23*grain;
-          float seam=smoothstep(.014,.093,abs(fract(stratum*.42)-.5));
-          float detail=1.-smoothstep(95.,310.,guideDepth);
-          diffuseColor.rgb*=mix(1.,.64+.21*grain+.22*wear+.18*seam,detail);
-          diffuseColor.rgb+=detail*vec3(.077,.082,.067)*pow(grain,5.)*seam;
-        `);
-    }
+    if(rock)stoneFinish(shader,mat.userData.wet??0,mat.userData.hot??0);
     if (clock) {
       shader.uniforms.runwayTime=clock;
       shader.fragmentShader='uniform float runwayTime;\n'+shader.fragmentShader.replace(

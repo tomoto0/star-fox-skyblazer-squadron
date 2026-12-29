@@ -56,7 +56,7 @@ function crown(g,rng,x,y,z,w,h,colour,conifer) {
 export function tree(g, rng, x,y,z, h, wave) {
   const pine = wave===6 || (wave!==22 && rng() < (wave===4?.43:.21));
   const lean = (rng()-.33)*h*(pine?.09:.28);
-  const foliage = C(pine?0x114834:0x185637).lerp(C(wave===22?0x8fbd38:0xadc251),rng()*(pine?.36:.66));
+  const foliage = C(pine?0x114834:0x185637).lerp(C(wave===22?0x77af36:0x96ae3b),rng()*(pine?.36:.66));
   const stemH=h*(pine?.94:.62);
   branch(g,x,y-1.8,z,lean,stemH+1.8,0,h*.052);
   const count=pine ? 5:4;
@@ -72,13 +72,40 @@ export function tree(g, rng, x,y,z, h, wave) {
       branch(g,cx,y+fork,z,dx,h*.28,dz,h*.027);
       crown(g,rng,cx+dx,y+fork+.28*h,z+dz,h*.244,h*(.16+.09*rng()),foliage,false);
     }
-    foliage.lerp(C(0xcde061),.066);
+    foliage.lerp(C(0x99c74e),.051);
   }
   if(!pine) crown(g,rng,x+lean,y+.84*h,z,h*.26,h*.22,foliage,false);
   // Silhouette break-up on large foreground trees. Keep the surrounding
   // terrain stream stable by deriving these sprays from the tree itself.
   if(h>9) {
-    const tip=C(pine?0x55814c:0xb7d957);
+    // Sprays grow out from the canopy. The two local coordinates give
+    // each cluster a feathery edge without a separate draw or billboard.
+    const detail=g.index.length;
+    const cluster=scatter((x*3093+z*79+h*39)|0);
+    const count=pine?22:28;
+    for(let i=0;i<count;i++){
+      const u=i*2.39996+z, t=i/count;
+      const r=pine?.26*(1-.82*t):.30*(1-.56*t*t);
+      const a=Math.cos(u),b=Math.sin(u);
+      const y0=pine?.36+.69*t:.53+.37*t+.11*cluster();
+      const mid=x+lean*Math.min(1,y0*h/stemH);
+      const w=(pine?.41*(1-.64*t):.34)*(.68+.54*cluster());
+      const y1=y0+(pine?-.08:.08)+.044*cluster();
+      for(const [across,v] of [[-1,0],[1,0],[.69,1],[-.69,1]]) {
+        const dist=h*r*(.49+1.28*v);
+        const delta=h*w*across*.54;
+        g.add(mid+a*dist-b*delta,y+h*(y1*v+(1-v)*y0+.08*across*Math.sin(i)),
+          z+b*dist+a*delta,foliage,1,.57+.52*v+.34*t,across,v);
+      }
+      const f=g.kind.length-4;
+      g.index.push(f,f+1,f+2,f,f+2,f+3);
+    }
+    for(let j=0;j<4;j++){
+      const a=j*2.39;
+      branch(g,x+lean*.19,y+h*.17,z,h*.145*Math.cos(a),-.23*h,h*.145*Math.sin(a),.048*h);
+    }
+    const tip=C(pine?0x55814c:0x96c64b);
+    g.nearOnly(detail);
     for(let i=0;i<16;i++) {
       const a=i*2.4+x, t=(i+.5)/16, dx=Math.cos(a),dz=Math.sin(a);
       const r=h*(pine?.18*(1-.77*t):.31-.08*t);
@@ -94,7 +121,7 @@ export function tree(g, rng, x,y,z, h, wave) {
 // Root on a solid hummock rather than the tangent plane of the sloping cliff.
 // The grass positions use the same radial footprint and dome height.
 export function meadow(g,rng,x,y,z,r,wave,trees,detailed=true) {
-  const bed=C(wave===22?0x538137:0x698e43);
+  const bed=C(wave===22?0x42712d:0x618339);
   const h=Math.min(4.5,r*.26);
   const start=g.kind.length, n=20;
   for(const [level,width] of [[-1.9,.81],[-.12,1],[.77,.69]]) {
@@ -113,6 +140,7 @@ export function meadow(g,rng,x,y,z,r,wave,trees,detailed=true) {
     tree(g,rng,x+d*Math.cos(a),y+.47*h,z+d*Math.sin(a),
       Math.min(r*1.72,28)*(.57+.59*rng()),wave);
   }
+  const bladesAt=g.index.length;
   for(let i=0;i<(detailed?32:7);i++){
     const a=i*2.4, d=Math.sqrt(rng())*.88;
     const px=x+r*d*Math.cos(a), pz=z+r*d*Math.sin(a);
@@ -126,7 +154,42 @@ export function meadow(g,rng,x,y,z,r,wave,trees,detailed=true) {
       g.index.push(base,base+1,base+2);
     }
   }
-  if(!detailed)return;
+  if(!detailed){g.nearOnly(bladesAt);return;}
+  // Wind-bent tufts and flowering seed heads share one rooted fan.
+  const blades=scatter(Math.trunc(379*x+317*y+71*z));
+  const flowers=[0xffc265,0xffedab,0xf39a84].map(C);
+  for(let j=0;j<Math.min(64,12+2*r);j++) {
+    const a=j*2.39996+offset,t=.13+.78*Math.sqrt(blades());
+    const dx=Math.cos(a),dz=Math.sin(a);
+    const bx=x+r*t*dx,bz=z+r*t*dz;
+    const by=y+h*(t<.67?.96-.3*t:2.62-2.79*t)-.58;
+    const len=.98+1.92*blades();
+    for(let k=0;k<3;k++) {
+      const u=a+k*2.1,w=.42+.53*blades();
+      const c=Math.cos(u),s=Math.sin(u);
+      const first=g.kind.length;
+      for(let m=0;m<=2;m++){
+        const v=m*.5,reach=len*v*(.19+.38*v);
+        for(const sign of [-1,1]) {
+          const width=sign*w*(1-.94*v);
+          g.add(bx+c*reach-s*width+.32*v*v,by+len*v*(1.35-.51*v),bz+s*reach+c*width,
+            m?grass[j%4]:stem,1,.56+.61*v);
+        }
+      }
+      for(let f=first;f<first+4;f+=2)g.index.push(f,f+1,f+2,f+2,f+1,f+3);
+    }
+    if(j%4===0){
+      const col=flowers[j%3],ty=by+len*1.12;
+      for(let i=0;i<4;i++) {
+        const u=i*1.57;
+        const b=g.add(bx,ty-.32,bz,col,1);
+        g.add(bx+.51*Math.cos(u),ty,bz+.51*Math.sin(u),col,1,1.45);
+        g.add(bx+.3*Math.cos(u+1.42),ty+.23,bz+.3*Math.sin(u+1.42),col,1,1.18);
+        g.index.push(b,b+1,b+2);
+      }
+    }
+  }
+  g.nearOnly(bladesAt);
   for(let j=0;j<11;j++) {
     const a=j*2.4+offset, c=Math.cos(a),s=Math.sin(a);
     const l=(.31+rng()**2)*r;
@@ -147,26 +210,99 @@ export function meadow(g,rng,x,y,z,r,wave,trees,detailed=true) {
 // The first row is buried in the rock and the last penetrates the river.
 export function cataract(g,rng,x,y,z,side,width,reach) {
   const water=C(0xb6faff);
-  for(let q=0;q<4;q++){
-    const split=(q-1.5)*.235, w=width*(.115+.057*rng());
-    const thrust=reach*(.91+.17*rng());
+  const spray=scatter(Math.floor(z*281+y*11+x*251));
+  for(let q=0;q<7;q++){
+    const centre=q<4, split=centre?(q-1.5)*.235:(q%2?1:-1)*(.41+.19*spray());
+    const w=width*(centre?.134+.077*rng():.016+.053*spray());
+    const thrust=reach*(centre?1.16+.12*rng():1.18+.16*spray());
     let last;
     for(let j=0;j<=22;j++){
       const t=j/22, start=g.kind.length;
       for(let k=0;k<=5;k++){
         const v=k/5-.5;
         const scallop=.52*Math.sin(v*10+q*9+t*8)+.28*Math.sin(v*24+q*3-t*11);
-        const along=thrust*(1-Math.exp(-4*t)+.32*t)+scallop;
-        g.add(x-side*along,y-(y+2)*t*t,z+(split*width+v*w*2)*(1+.46*t*t)+scallop*.26,water,2,.56+.55*rng());
+        const along=thrust*(1-Math.exp(-4.6*t)+.29*t)+scallop*(.69+t);
+        const bow=width*.048*Math.sin(q+7*t)*t;
+        g.add(x-side*along,y-(y+2)*t*t,z+(split*width+v*w*2)*(1+.62*t*t)+scallop*.26+bow,water,2,.71+.45*(centre?rng():spray()),v*2,t);
         if(j&&k) g.index.push(last+k-1,start+k-1,start+k,last+k-1,start+k,last+k);
       }
       last=start;
     }
   }
-  const toe=x-side*reach*1.31;
+  const toe=x-side*reach*1.475;
+  // Ballistic spray. A shared phase across each droplet keeps the thin
+  // streak together, then resets below the foam at the foot of the fall.
+  const sprayAt=g.index.length;
+  for(let i=0;i<107;i++) {
+    const a=spray()*TAU, r=width*(.24+.42*spray());
+    const px=toe+.6*r*Math.cos(a),pz=z+r*Math.sin(a);
+    const phase=spray(),e=.064+spray()*.17;
+    const vx=.19*Math.cos(a)-side*.46;
+    const b=g.add(px-e,-.17,pz,water,6,1,phase,vx);
+    g.add(px+e,-.14,pz+e,water,6,1,phase,vx);
+    g.add(px,.17+e,pz,water,6,1,phase,vx);
+    g.index.push(b,b+1,b+2);
+  }
+  for(let j=0;j<3;j++){
+    for(let k=0;k<32;k++) {
+      const pt=(n,d)=>{
+        const a=TAU*n/32, r=width*(.68+j*.22+.093*Math.sin(a*5+j)+.072*Math.sin(a*9)+d);
+        return [toe-.43*side*r*Math.cos(a),.36+.28*Math.cos(7*a+j),z+r*Math.sin(a)];
+      };
+      if(Math.cos(k*.72+j)>.61)continue;
+      g.quad(pt(k,0),pt(k+1,0),pt(k+1,.077),pt(k,.12),water,6);
+    }
+  }
+  g.nearOnly(sprayAt);
   for(let i=0;i<19;i++) {
     const u=i*2.4, spread=.12+.57*rng(), swell=width*.19*(.55+.67*rng());
     g.put('bush',toe+Math.sin(u)*spread*width*.66,.18,z+Math.cos(u)*spread*width*1.33,
-      swell*1.38,swell*(.55+.91*rng()),swell*1.6,water,6,.25,u);
+      swell*1.66,swell*(.58+.92*rng()),swell*1.94,water,6,.25,u);
   }
+}
+
+// Partly drowned shelves. Each terrace grows into the bank and stops just
+// at the waterline. Never advance the generator used to place colliders.
+export function riverShelf(g,x,z,r,side,seed) {
+  const rng=scatter(seed), px=x-side*r*.79, pz=z+r*(seed%2?.56:-.56);
+  const bed=C(0x3b453a), basalt=C(0x283238), moss=C(0x547630);
+  const w=r*.28;
+  g.put('boulder',px,.48,pz,w*1.22,5.6,w*1.51,bed,0,.09,0,-side*.19);
+  meadow(g,rng,px,4.58,pz,w,22,1,false);
+  // Debris sorted along the wet edge, with bright moss on the upper faces.
+  for(let i=0;i<13;i++) {
+    const a=-1.42+i*.237, c=Math.cos(a),s=Math.sin(a);
+    const width=(.1+.28*rng())*w;
+    const bx=px-side*c*w*(.75+.38*rng()), bz=pz+1.32*s*w;
+    const height=width*(.34+.73*rng());
+    g.put('boulder',bx,.24,bz,width*1.3,height,width,basalt,0,.21,a,.13);
+    if(i%3)g.put('bush',bx,height*.66,bz,width,.39*height,width,moss,1,.16,a);
+  }
+  const base=g.index.length;
+  for(let i=0;i<6;i++){
+    const a=i*1.047, tx=px-.7*side*w*Math.cos(a),tz=pz+.79*w*Math.sin(a);
+    const length=1.87+3.7*rng();
+    // A pleated fan of banana leaves. The outer ribs bend down past
+    // their highest point while the central leaves remain upright.
+    const frond=C(0x185339).lerp(C(0x9ec532),rng()*.71);
+    for(let j=0;j<8;j++) {
+      const u=j*2.4,dx=Math.cos(u),dz=Math.sin(u);
+      const n=g.kind.length, spread=length*(.44+.72*rng());
+      for(let k=0;k<=5;k++){
+        const t=k/5,m=Math.sin(t*Math.PI);
+        for(const q of [-1,0,1]){
+          const h=length*t*(2.2-t*(.75+1.15*j/8));
+          const reach=t*spread;
+          const rib=q*(.12*length*m+.01);
+          g.add(tx+dx*reach-dz*rib,4+h+.18*m*(1-Math.abs(q)),tz+dz*reach+dx*rib,frond,1,
+            (.5+.58*t+.29*m)*(1+.18*q));
+        }
+        if(k)for(let d=0;d<2;d++){
+          const b=n+(k-1)*3+d;
+          g.index.push(b,b+1,b+4,b,b+4,b+3);
+        }
+      }
+    }
+  }
+  g.nearOnly(base);
 }

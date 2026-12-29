@@ -1,3 +1,5 @@
+import { lavaGLSL } from './volcano.mjs';
+import { formation, weathering, stoneFinish, reliefMap } from './bedrock.mjs';
 import { ringPierOffset, rimSegments } from '../game/contact.mjs';
 import { radarDish, controlBlock, shieldBattery } from './relay.mjs';
 import { makeCourse, sectionType, courseContact, advanceCourse, animateCourse, markScrape, flightLine } from './course.mjs';
@@ -304,6 +306,11 @@ const CLIFF_MATS = {
   // DUNE SEA — seamless cross-bedded wind-eroded golden/terracotta sandstone strata
   dune: makeCliffMaterial(null, null, { map: duneCliffMaps.map, normalMap: duneCliffMaps.normalMap, normal: 0.66 }),
 };
+for(const [zone,material] of Object.entries(CLIFF_MATS)) {
+  material.userData.wet=zone==='gorge'?1:zone==='sea'?.7:0;
+  material.userData.hot=zone==='ember'?1:0;
+  material.onBeforeCompile=shader=>stoneFinish(shader,material.userData.wet,material.userData.hot);
+}
 const cliffMat = CLIFF_MATS.sea;
 let _activeCliffMat = CLIFF_MATS.sea;
 const rockMat = CLIFF_MATS.sea;
@@ -395,9 +402,10 @@ const emberGroundMat = FLOOR_MATS.ember;
 // the virtual Z of each chunk so the main flow spans recycling boundaries.
 emberGroundMat.onBeforeCompile = shader => {
   shader.uniforms.magmaTime=surfTime;
+  shader.uniforms.mineral=reliefMap;
   shader.vertexShader='varying vec2 lavaUV;\n'+shader.vertexShader.replace(
     '#include <begin_vertex>', '#include <begin_vertex>\n lavaUV=uv*14.;');
-  shader.fragmentShader=skyNoise+'varying vec2 lavaUV; uniform float magmaTime;\n'+shader.fragmentShader.replace(
+  shader.fragmentShader=skyNoise+'uniform sampler2D mineral;'+lavaGLSL+'varying vec2 lavaUV; uniform float magmaTime;\n'+shader.fragmentShader.replace(
     '#include <emissivemap_fragment>',`#include <emissivemap_fragment>
       vec2 p=lavaUV*vec2(1.,.61);
       float crust=cloudField(p+cloudField(p*.71)*1.41);
@@ -406,7 +414,9 @@ emberGroundMat.onBeforeCompile = shader => {
       float flow=1.-smoothstep(.003,.063,edge);
       float core=smoothstep(.41,.78,heat)*flow;
       diffuseColor.rgb*=.57+.72*crust;
-      totalEmissiveRadiance*=.39+heat*.81;
+      vec3 pools=meltField(p*1.46,magmaTime,vec3(.021,.012,.023));
+      totalEmissiveRadiance*=.36+heat*.64;
+      totalEmissiveRadiance+=pools*(.43+.83*crust);
       totalEmissiveRadiance+=vec3(.56,.046,.006)*flow*flow+vec3(1.31,.39,.01)*core*core;
     `);
 };
@@ -744,6 +754,8 @@ function vertexColoredRock(radius, height, baseColor, topColor, sides = 7) {
   _tc1.set(baseColor); _tc2.set(topColor);
   const colors = new Float32Array(pos.count * 3);
   const phase = rand(TAU);
+  const type=formation(_activeCliffMat===CLIFF_MATS.gorge?'gorge':_activeCliffMat===CLIFF_MATS.ember?'ember':
+    _activeCliffMat===CLIFF_MATS.dune?'dune':'sea',phase);
   const bedding = rand(4.2, 7.2);
   const overhangBand = rand(0.32, 0.68);
   for (let i = 0; i < pos.count; i++) {
@@ -757,7 +769,8 @@ function vertexColoredRock(radius, height, baseColor, topColor, sides = 7) {
     const strataWave = Math.sin(yn * Math.PI * bedding + Math.sin(theta) * .8 + phase);
     const shelf = Math.max(0, 1 - Math.abs(yn - overhangBand) * 9) * 0.13;
     const fluting = Math.cos(theta * 5 + phase + yn * .75) * .072 + Math.sin(theta * 3 - phase) * .084;
-    const erosion = 1 + fluting + broad + chip + strataWave * 0.045 + shelf;
+    const reliefCut=minor?0:weathering(type,phase,theta,yn);
+    const erosion = 1 + fluting + broad + chip + strataWave * 0.045 + shelf + .62*reliefCut;
     pos.setX(i, x0 * erosion);
     pos.setZ(i, z0 * erosion * (0.90 + noise(Math.sin(theta) * .8 + phase, yn) * 0.08));
     // A chipped, sloping crest replaces the flat cylinder cap. All cap and
@@ -771,7 +784,7 @@ function vertexColoredRock(radius, height, baseColor, topColor, sides = 7) {
     const baseAO = yn < 0.18 ? (0.66 + (yn / 0.18) * 0.34) : 1.0;
     const creviceAO = clamp(0.92 + (fluting + broad + chip) * 0.63, 0.68, 1.16);
     const crownLift = yn > 0.76 ? ((yn - 0.76) / 0.24) * 0.18 : 0;
-    const weather = (0.78 + strata * 0.24 + shelf * 0.44) * baseAO * creviceAO + crownLift;
+    const weather = (0.81 + strata * 0.24 + shelf * 0.44 + .51*reliefCut) * baseAO * creviceAO + crownLift;
     _tcOut.copy(_tc1).lerp(_tc2, Math.pow(yn, 1.45)).multiplyScalar(weather);
     colors[i * 3] = clamp(_tcOut.r, 0, 1); colors[i * 3 + 1] = clamp(_tcOut.g, 0, 1); colors[i * 3 + 2] = clamp(_tcOut.b, 0, 1);
   }
@@ -1490,15 +1503,18 @@ export class Terrain {
       for (const ledge of ledges) {
         const {x,y,z,radius,base}=ledge;
         // The outer shelves carry trees. Keep the central slalom bare.
-        const trees=coastal ? (g.detail()<.48 ? 0:2) : 2+Math.floor(g.detail()*3);
+        const trees=coastal ? (g.detail()<.38 ? 0:3) : 2+Math.floor(g.detail()*3);
         meadow(g,g.detail,x,y-1.1,z,radius*.94,this.stage,trees);
         // Low, lush terraces at selected rock toes, embedded in the outer
         // shoulder. The central reward lanes and the boss arena stay clear.
         if(base>31 && Math.abs(x)>144 && g.detail()<.66) {
-          const r=base*.41;
+          const r=base*.54;
           const foot=x-Math.sign(x)*base*.78, bankZ=z+base*.32;
           g.put('boulder',foot,1,bankZ,r*1.28,6,r*1.25,new THREE.Color(zone.rock.base));
-          meadow(g,g.detail,foot,5,bankZ,r,this.stage,coastal?0:1);
+          meadow(g,g.detail,foot,4.7,bankZ,r,this.stage,coastal?1:2);
+          const lobe=r*.74;
+          g.put('boulder',foot,1,bankZ-lobe*1.52,lobe,4,lobe*1.4,new THREE.Color(zone.rock.base));
+          meadow(g,g.detail,foot,3.8,bankZ-lobe*1.52,lobe,this.stage,coastal?0:1,false);
         }
         for (let j=0;j<6;j++) {
           const a=j*2.4, r=base*(.041+.16*g.detail());
@@ -3610,6 +3626,13 @@ export class Terrain {
       // Keep one chunk of overlap around the fog edge to prevent visible pop-in.
       // Hidden chunks continue to scroll/recycle but skip rendering and ambient transforms.
       chunk.visible = chunk.position.z > -this._drawDistance - CHUNK_LEN;
+      if(chunk.visible) {
+        const distant=chunk.position.z < -this._drawDistance*.39;
+        for(const child of chunk.children){
+          const geometry=child.geometry, coarse=geometry?.userData.distant;
+          if(coarse!==undefined)geometry.setDrawRange(0,distant?coarse:geometry.index.count);
+        }
+      }
       // Floating islands are purely ambient. Scrolling and collider positions
       // remain full-rate; only decorative transform work is sampled.
       if (animateAmbient && chunk.visible) for (const o of chunk.children) {
