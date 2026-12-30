@@ -38,6 +38,14 @@ PORT=4173 node server.mjs
 
 `file://`から`index.html`を直接開く方式は、ES Modulesおよびアセット読み込みのためサポートしていません。動画の部分配信には付属の`server.mjs`を使用してください。`npm test`で戦闘バランス、衝突、3Dモデル、動画配信を検証できます。
 
+## Flight 38 · Shorelines, ice fronts and volcanic rivers
+
+- Coastal shelves break into shingle. Some waterfalls hit a mossy ledge, spray outward and drop a second time. Lava splits around black ridges and follows the cliff face down to the caldera.
+- Eroded arches span the rockfall sites. The dunes share heights across section boundaries. Calving ice, pressure ridges and cratered asteroids break up repeating silhouettes. Distant sections omit small fragments.
+- The observation deck and two parked utility craft have new hulls and lights. Their proportions preserve the previous footprints.
+- Open `tools/landforms.blend` to inspect the twelve Blender models. Save manual edits separately. Running `blender -b -t 2 --python-exit-code 1 -P tools/landforms.py` rebuilds both the scene and `src/refit/landformsData.mjs`. Restart the Node server to load the new bundle.
+- Run `node --test tools/tests/flight38.mjs` to check model geometry, arch clearance, tile seams, flow coordinates, ice detail and facility dimensions.
+
 ## Flight 37 · Moving weapons, landmarks and low passes
 
 - The thirteen aircraft types deploy individual gun covers or sensor housings before firing. Each clone has its own animation weight and shares the geometry for both poses.

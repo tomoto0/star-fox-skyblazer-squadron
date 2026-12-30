@@ -87,25 +87,28 @@ test('Reflections restore the active render target and clear colour, including f
   mirror.dispose();
 });
 
-test('Waterfall mist and ash follow their own chunks and recycle without a stale plume',()=>{
-  const g=new Landscape(282),chunk=new T.Group();
-  cataract(g,g.detail,120,100,-90,1,16,22);
-  stratovolcano(g,g.detail,-351,-195,172,190,24);
-  g.finish(chunk,new T.MeshBasicMaterial());
-  const air=new Vapour(new T.Scene(),{value:0});
-  air.update([chunk],0);
-  assert.equal(air.mesh.count,40);
-  const initial=air.mesh.instanceMatrix.array[14];
-  chunk.position.z+=13;
-  air.update([chunk],1);
-  assert.equal(air.mesh.count,30);
-  assert(Math.abs(air.mesh.instanceMatrix.array[14]-initial-13)<.001);
-  air.update([chunk],3);
-  assert(!air.mesh.visible);
-  chunk.userData.vapour=[];
-  air.update([chunk],0);
-  assert.equal(air.mesh.count,0);
-});
+for(const [x,drops] of [[160,1],[120,2]]){
+  test(`Waterfall mist (${drops} drops) and ash follow their chunks and recycle without a stale plume`,()=>{
+    const g=new Landscape(282),chunk=new T.Group();
+    cataract(g,g.detail,x,100,-90,1,16,22);
+    assert.equal(g.vapour.length,drops);
+    stratovolcano(g,g.detail,-351,-195,172,190,24);
+    g.finish(chunk,new T.MeshBasicMaterial());
+    const air=new Vapour(new T.Scene(),{value:0});
+    air.update([chunk],0);
+    assert.equal(air.mesh.count,(9+drops)*4);
+    const initial=air.mesh.instanceMatrix.array[14];
+    chunk.position.z+=13;
+    air.update([chunk],1);
+    assert.equal(air.mesh.count,(9+drops)*3);
+    assert(Math.abs(air.mesh.instanceMatrix.array[14]-initial-13)<.001);
+    air.update([chunk],3);
+    assert(!air.mesh.visible);
+    chunk.userData.vapour=[];
+    air.update([chunk],0);
+    assert.equal(air.mesh.count,0);
+  });
+}
 
 test('Drifting clinker stays below the flight floor, including across LOD transitions',()=>{
   for (const level of [-1,0]){

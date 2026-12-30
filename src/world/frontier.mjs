@@ -1,3 +1,5 @@
+import { deposit } from './landforms.mjs';
+import { columns, desertShelf, drift, lavaChute, rockBridge } from './geology.mjs';
 import { beacon, aqueduct, chimneys, sunGate, gantry, iceSpurs } from './monuments.mjs';
 import { skyline, specimen } from './outcrops.mjs';
 import { waterBindings, mirrorGLSL } from './waterMirror.mjs';
@@ -71,7 +73,7 @@ export class Landscape {
   }
   // Layered rock contours with undercuts. Match each collider to the
   // adjacent pair of radial sections rather than the full pillar base.
-  pillar(x,z,height,r,zone,collide) {
+  pillar(x,z,height,r,zone,collide,rows=null) {
     const jade=zone.id==='jade'||zone.id==='gorge';
     const mesa=zone.id==='mesa'||zone.id==='dune',lava=zone.id==='rift';
     const base=C(zone.rock.base), top=C(zone.rock.top),hi=C(zone.rock.rim);
@@ -94,6 +96,7 @@ export class Landscape {
       if(jade && i>=rings.length-2)color.lerp(C(0x608436),.78);
       if(lava && i===rings.length-1)color.copy(hi);
       const start=this.kind.length;
+      if(rows)rows.push({start,sides,spin:twist*t});
       for(let j=0;j<sides;j++){
         const angle=j*TAU/sides, a=angle+twist*t;
         const ridge=1+.043*Math.sin(11*angle+teeth+t*.9)+.082*Math.sin(4*angle+teeth)+.065*Math.cos(5*angle+teeth+t*4);
@@ -117,38 +120,8 @@ export class Landscape {
     const pole=this.add(x,height+1,z,jade?C(0x708938):top,0);
     for(let j=0;j<sides;j++)this.index.push(last+j,pole,last+(j+1)%sides);
   }
-  // Cooling basalt fractures into hexagonal columns. The largest stacks
-  // stand in the background beyond the outer flight boundary.
-  colonnade(x,z,height,zone) {
-    const charcoal=C(zone.rock.base),purple=C(zone.rock.top),amber=C(zone.rock.rim);
-    for(let j=0;j<13;j++){
-      const u=j*2.4, radius=7+this.rand()*6, spread=12*Math.sqrt(j);
-      const cx=x+spread*Math.cos(u),cz=z+spread*Math.sin(u);
-      const h=height*(1.15-j*.044+this.rand()*.33);
-      const ring=(k,y,r)=>[cx+Math.cos(k*TAU/6)*r,y,cz+Math.sin(k*TAU/6)*r];
-      const tilt=1.2+this.rand()*1.6;
-      for(let k=0;k<6;k++){
-        const a=y=>ring(k,y,radius),b=y=>ring(k+1,y,radius);
-        const rim=i=>ring(i,h+tilt*Math.cos(i*TAU/6),radius*.78);
-        const shade=.72+.31*Math.cos(k*TAU/6);
-        this.quad(a(-4),a(h-6),b(h-6),b(-4),charcoal.clone().lerp(purple,.54),0,shade);
-        this.quad(a(h-6),a(h-4),b(h-4),b(h-6),j%4?purple:amber,j%4?0:4,shade);
-        this.quad(a(h-4),rim(k),rim(k+1),b(h-4),purple,0,shade*1.36);
-        if(k<2)this.quad(rim(k*3),rim(k*3+1),rim(k*3+2),rim(k*3+3),purple,0,1.48);
-      }
-    }
-  }
-  // An overhead span breaks above the pilot. Its intact shoulders sit
-  // beyond the lateral limits and the crown above maximum flight height.
-  bridge(z,rock) {
-    const base=C(rock.base),rim=C(rock.rim);
-    for(let i=-12;i<=12;i++){
-      const u=i/12,x=u*232;
-      this.put('boulder',x,174-15*u*u,z,17.5,14+this.rand()*8,17,base.clone().lerp(rim,.31+.39*this.rand()),0,u,u*.4,u*.1);
-      for(let k=0;k<3;k++)this.put('bush',x+this.rand()*15-8,157-12*u*u,z+6,8,11,8,
-        base.clone().lerp(rim,.24+this.rand()*.28),0,.23,k,.47);
-    }
-  }
+  colonnade(x,z,height,zone) { columns(this,x,z,height,zone); }
+  bridge(z,rock) { rockBridge(this,z,rock); }
   // Detail runs do not overlap. Persist the base first so changing LOD
   // only adjusts the index count of one draw, without rebuilding a chunk.
   nearOnly(start) {
@@ -369,6 +342,13 @@ export function vistaMaterial(clock) {
             col+=vec3(1.,.67,.06)*pow(heat,5.)*streak;
             col=mix(col,vec3(.031,.009,.016)+.15*col,bank);
             col+=vec3(.62,.19,.01)*smoothstep(.52,.78,shell.b)*heat;
+            if(coord.x>=-1.01){
+              float edge=smoothstep(.41,.99,abs(coord.x)+.15*shell.g);
+              float tube=smoothstep(.27,.83,heat+.15*shell.b);
+              float jet=sin(21.*coord.y-clock*3.+shell.r+2.*flow);
+              col+=vec3(1.21,.44,.063)*tube*(.48+.34*jet);
+              col=mix(col,vec3(.114,.027,.018)*(.61+.78*shell.r),.84*edge);
+            }
           } else {
             vec4 lace=texture2D(mineral,vec2(stream.x*.39,stream.y*.32)+flow*.036);
             float fizz=smoothstep(.31,.72,lace.b+.08*coord.y);
@@ -394,6 +374,11 @@ export function vistaMaterial(clock) {
             col*=mix(vec3(.26,.53,.72),vec3(.94,1.,1.),.48*filament+.48*white);
             col+=vec3(.19,.24,.27)*highlight*(.31+.55*white);
             col+=vec3(.28,.33,.34)*filament*filament*(.38+.57*shadow);
+            float thread=texture2D(mineral,vec2(stream.x*.97+braid*.086,streamY*.008)).b;
+            float cavity=smoothstep(.32,.82,.56*thread+.52*flow+.21*plume.b);
+            col*=mix(vec3(.17,.41,.51),vec3(1.04,1.11,1.2),cavity);
+            col+=vec3(.14,.23,.25)*smoothstep(.63,.94,thread)*highlight;
+            if(coord.y>.28 && abs(coord.x)>.12 && cavity<.26*coord.y)discard;
             if(abs(coord.x)>.47 && spray.b+.18*streak<.38*coord.y)discard;
             if(coord.y>.32 && lace.g<.055 && braid+.36*streak<.31) discard;
           }
@@ -431,6 +416,7 @@ export function vistaMaterial(clock) {
             col=mix(vec3(.27,.65,.77),vec3(.89,1.15,1.23),smoothstep(.28,.89,veil+.16*coord.y));
           } else {
             if(coord.x<0. && mist.r+.49*mist.a<.32) discard;
+            if(coord.x< -1.5 && mist.b+.44*mist.a<.34+.16*coord.y)discard;
             col=mix(vec3(.036,.26,.32),vec3(.89,1.12,1.2),smoothstep(.33,.89,mist.b*.73+fine*.56));
           }
         }
@@ -541,7 +527,15 @@ export function frontierFloor(zone,clock) {
           float ripple=.5+.5*sin(wind*35.+grain(q*3.)*2.);
           float crest=smoothstep(.64,.92,ripple)*smoothstep(.3,.75,b);
           col=mix(vec3(.14,.044,.063),vec3(.73,.32,.12),b*.63+d*.3+.07*line);
-          col+=.033*grain(q*17.)+vec3(.15,.069,.021)*crest;
+          float slip=abs(normalize(cross(dFdx(eye),dFdy(eye))).y);
+          vec4 patina=texture2D(mineral,.061*q);
+          vec4 sand=texture2D(mineral,vec2(.31,.85)*q+.097*patina.bg);
+          float grainMask=1.-smoothstep(.37,2.3,fwidth(wind)*28.);
+          float leeward=sin(4.3*wind+patina.g+.31*sand.b);
+          col+=.024*grain(q*17.)+vec3(.16,.086,.037)*crest*grainMask;
+          col*=.68+.29*patina.g+.29*sand.a+.13*leeward;
+          col*=.52+.53*slip;
+          col=mix(col,vec3(.31,.142,.081),.46*smoothstep(.58,.92,patina.g*sand.r));
         #else
           vec2 crust=vec2(grain(q*.85+d*.27),grain(q*1.03+b));
           vec2 fault=vec2(grain(q*2.2+b),grain(q*3.1+d*1.31));
@@ -582,9 +576,14 @@ export function buildFrontier(chunk,zone,ordinal,wave,collide,material,floor) {
     stratovolcano(g,g.detail,ordinal%8===1 ? -356:356,-193,196,235,wave);
   }
   if(!space){
-    const tile=new T.Mesh(new T.PlaneGeometry(1650,300,44,18),floor);
+    const sand=zone.id==='mesa';
+    const tile=new T.Mesh(new T.PlaneGeometry(1650,300,sand?137:44,sand?52:18),floor);
     const {position,uv}=tile.geometry.attributes;
-    for(let i=0;i<uv.count;i++)uv.setY(i,position.getY(i)+ordinal*300+150);
+    for(let i=0;i<uv.count;i++){
+      const station=position.getY(i)+ordinal*300+150;
+      uv.setY(i,station);
+      if(sand)position.setZ(i,drift(position.getX(i),station));
+    }
     tile.rotation.x=-Math.PI/2;tile.position.z=-150;
     tile.userData.noCollide=true;
     chunk.add(tile);
@@ -601,8 +600,12 @@ export function buildFrontier(chunk,zone,ordinal,wave,collide,material,floor) {
         const z=close?-48-i*100:-300*rand();
         const y=close?rand()*115:-64+rand()*249-.29*x;
         const c=base.clone().lerp(tint,.09+rand()*.49);
-        g.put(close?'Iron':r>10?'Breccia':'boulder',x,y,z,r,r*(close?.78:.46+rand()*.74),
-          r*(close?.96:.65+rand()*.5),c,5,rand()*.42,rand()*6.28,rand()*(close?.4:3.14));
+        const ry=r*(close?.78:.46+rand()*.74),rz=r*(close?.96:.65+rand()*.5);
+        const pitch=rand()*.42,yaw=rand()*6.28,roll=rand()*(close?.4:3.14);
+        if((close && (i+ordinal+(s>0?1:0))%3===1) || (!close && r>11 && (i+ordinal)%5===1)){
+          const towards=-s*(.78+.19*Math.sin(roll+ordinal));
+          deposit(g,'Impact','nickel',x,y,z,r*.92,rz*.99,ry,towards,5,1.12+pitch);
+        }else g.put(close?'Iron':r>10?'Breccia':'boulder',x,y,z,r,ry,rz,c,5,pitch,yaw,roll);
         if(close&&wave===25)for(let j=-2;j<3;j++)
           collide(x,y+r*.312*j,z,r*Math.sqrt(1-(j*.39)**2)*.97,r*.158,15);
       }
@@ -627,7 +630,8 @@ export function buildFrontier(chunk,zone,ordinal,wave,collide,material,floor) {
         // Back-light a broken spine behind the taller mesa walls.
         // Layout and collision RNG stay independent of the sculpt.
         if(i===5||i===7)skyline(g,i===5?'Horn':'Jointed',s*(x+47),z,r*.91,height*1.24,ordinal*.94+i,zone);
-        g.pillar(s*x,z,height,r,zone,close?collide:null);
+        const runoff=lava && close && (i+ordinal)%2===0 ? [] : null;
+        g.pillar(s*x,z,height,r,zone,close?collide:null,runoff);
         if(i===3 && ordinal%3===2 && s===(ordinal%2?1:-1)){
           if(jade)aqueduct(g,s*x,height-2,z,s);
           if(mesa)sunGate(g,s*x,height-1,z,s,ordinal);
@@ -642,18 +646,10 @@ export function buildFrontier(chunk,zone,ordinal,wave,collide,material,floor) {
           if(close && (i+ordinal+(s>0?1:0))%2===0)
             cataract(g,g.detail,s*(x-r*.48),height+1,z,s,r*.51,r*.58);
         }
-        if(lava && close && (i+ordinal)%2===0){
-          // Basalt is exposed in hot joints that track the flank to the floor.
-          for(let k=0;k<2;k++){
-            const line=[.25,.31,.37,.41,.57,.66,.79,1];
-            const point=(j,v)=>[s*(x-r*line[j]),height-(height+4)*j/7,z+6*k-2+v+2*Math.sin(j*1.35+k)];
-            for(let j=0;j<7;j++)g.quad(point(j,-2),point(j,2),point(j+1,2),point(j+1,-2),C(0xff903b),3);
-          }
+        if(runoff){
+          lavaChute(g,s*x,z,r,runoff,ordinal*.79+i+s);
         }
-        if(mesa)for(let j=0;j<3;j++){
-          const color=C(j===1?0xd9884d:0x683343);
-          g.put('boulder',s*x,height-1+j*2,z,r*(.63-j*.12),5,r*(.54-j*.11),color,0,0,j);
-        }
+        if(mesa)desertShelf(g,s*x,z,r,height,s*1.15+i*2.74+ordinal,close);
       }
     }
   }

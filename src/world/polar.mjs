@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { deposit } from './landforms.mjs';
+import { reliefMap } from './bedrock.mjs';
 import { scatter } from './ecology.mjs';
 import { skyNoise } from './skyMeshes.mjs';
 
@@ -77,6 +79,8 @@ export function polarFloor() {
 // follow the leaning spine, including the narrow top of each foreground shard.
 export function iceBank(index,wave,arena,collider) {
   const xyz=[], rgb=[], faces=[];
+  const details=[];
+  const bankMesh={xyz,rgb,index:details};
   const seed=((index+11)*17713+wave*131)>>>0;
   const unit=scatter(seed);
   const blue=new THREE.Color(0x122854), aqua=new THREE.Color(0x44bee2);
@@ -99,6 +103,8 @@ export function iceBank(index,wave,arena,collider) {
     const floe=h<21;
     const spin=facet()*Math.PI, rays=floe?7:far?9:14;
     const layout=profiles[wave-17]??profiles[0];
+    const broken=floe && far && Math.sin(11*spin+x)>.03;
+    const seam=far?.17:.145;
     const buttress=facet()*.12, tilt=facet()*.09;
     const spire=far && !floe && facet()<.57;
     const levels=[0,.12,.25,.39,.48,.51,.66,.79,.87,.925,.958,.98,1];
@@ -112,6 +118,19 @@ export function iceBank(index,wave,arena,collider) {
       return [Math.sign(Math.cos(a))*Math.abs(Math.cos(a))**.73,
         Math.sign(Math.sin(a))*Math.abs(Math.sin(a))**.73,.86+facet()*.13,facet()];
     });
+    // Recess the ice along a fault line shared by every level. The two
+    // lips meet the old face at the same endpoints, including the snow.
+    const incision=(ring,k,t,level)=>{
+      const a=ring[k],b=ring[(k+1)%rays];
+      const u=levels[level];
+      const along=.43+.13*Math.sin(k*3+spin+u*5)+.07*Math.sin(spin*7+u*13);
+      const l=t===0?.036:t===1?.11:-.10;
+      const v=along+l;
+      const groove=t===0?.15+.14*Math.sin(u*2.84+spin)**2:t===1?.035:.009;
+      const depth=groove*(.26+.74*Math.sin(u*2.46))*(u===1?0:1);
+      const px=a[0]+(b[0]-a[0])*v,pz=a[2]+(b[2]-a[2])*v;
+      return [px+(x-px)*depth,a[1]+(b[1]-a[1])*v,pz+(z-pz)*depth];
+    };
     let prev, lastWidth=1, lastHeight=0;
     const cuts=floe?[0,7,10,12]:far?[0,2,4,6,8,10,12]:[0,1,2,3,4,5,6,7,8,9,10,11,12];
     for(const j of cuts) {
@@ -124,7 +143,8 @@ export function iceBank(index,wave,arena,collider) {
         const cut=1-(k%4===1?.12:0)*Math.sin(u*Math.PI)
           -(floe?.04:.15)*cleft*(.28+.72*u);
         const d=r*width*w*cut*(.966+.034*facet());
-        const dip=tilt*(.48+.51*dx)+.058*notch+(floe?.03:.095)*cleft*u;
+        const dip=tilt*(.48+.51*dx)+.07*notch+(floe?.066:seam)*cleft*u
+          +.076*Math.cos(3*spin+dx*3.9-dz)*u*u;
         return [cx+dx*d,-4+h*(u-dip*u**3+.015*Math.sin(u*7+spin+dz)*Math.sin(u*Math.PI)),z+dz*d*.98];
       });
       if(prev){
@@ -132,11 +152,20 @@ export function iceBank(index,wave,arena,collider) {
           const next=(k+1)%rays;
           color.copy(blue).lerp(aqua,.18+.75*u);
           if(j===5) color.lerp(vein,.27);
-          if(j>=9) color.lerp(snow,[.30,.64,.91,.985][j-9]);
+          if(j>=9) color.lerp(snow,[.19,.42,.75,.98][j-9]*(.77+.23*Math.cos(k*1.43+spin)));
           const shade=(.82+.13*Math.sin(k+spin)+.17*facet())*(k%4===1?.69:1);
-          quad(prev[k],ring[k],ring[next],prev[next],color,shade);
+          if(broken)continue;
+          if(!far && !floe && (k+Math.floor(spin*4))%3===0){
+            let lo=prev[k],hi=ring[k];
+            for(let f=-1;f<=1;f++){
+              const lower=incision(prev,k,f,j-1),upper=incision(ring,k,f,j);
+              quad(lo,hi,upper,lower,color,shade*(f===0?.44:f===1?.69:1.16));
+              lo=lower;hi=upper;
+            }
+            quad(lo,hi,ring[next],prev[next],color,shade*1.07);
+          }else quad(prev[k],ring[k],ring[next],prev[next],color,shade);
         }
-        if(j===levels.length-1){
+        if(j===levels.length-1 && !broken){
           const cap=[cx,-4+h*(1-tilt*.43),z];
           for(let k=0;k<rays;k++){
             const m=xyz.length/3;
@@ -157,6 +186,27 @@ export function iceBank(index,wave,arena,collider) {
         lastWidth=width;
       }
       prev=ring;
+    }
+    // Keep the bases buried in the calving front. A separate placement
+    // rule leaves the seeded bank layout and every collider untouched.
+    const size=r*layout[4];
+    if(!far && !floe && h>49 && Math.cos(spin*7)<.26){
+      const centre=spine(1,layout[4]*.86);
+      const lift=Math.min(12,h*.111);
+      deposit(bankMesh,Math.sin(spin*5)>.48?'Fins':'Seracs','ice',
+        centre,h*(.863-tilt*.49)-4,z,size*.89,lift,size*.62,spin);
+    }
+    if(far && !spire && !floe && h>116 && Math.cos(spin*7.4)<-.13){
+      const centre=spine(1,layout[4]*.86);
+      // Distant pinnacles can break the skyline above the cockpit ceiling.
+      const rise=Math.min(56,h*(.16+.085*Math.cos(spin*2)));
+      deposit({xyz,rgb,index:faces},'Seracs','ice',centre,h*(.865-tilt*.4),z,
+        size*1.13,rise,size*.93,spin*.57);
+    }
+    if(broken){
+      const fins=Math.cos(spin*6.3)>.61;
+      deposit({xyz,rgb,index:faces},fins?'Fins':'Growlers','ice',x,-.48,z,
+        (fins?.77:1.02)*r,(h-3.8)*(fins?.78:1.11),r*.91,spin);
     }
   }
   const bank=arena ? 213 : wave===19 ? 131 : 143;
@@ -180,7 +230,10 @@ export function iceBank(index,wave,arena,collider) {
   const geo=new THREE.BufferGeometry();
   geo.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3));
   geo.setAttribute('color',new THREE.Float32BufferAttribute(rgb,3));
-  geo.setIndex(faces);
+  // Ice rafts and close calving fins recede first. The underlying
+  // channel and all far skyline silhouettes are always drawn.
+  geo.userData.distant=faces.length;
+  geo.setIndex(faces.concat(details));
   geo.computeVertexNormals();
   if (!ice) {
     ice=new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide,
@@ -189,17 +242,22 @@ export function iceBank(index,wave,arena,collider) {
     // Embedded glacial layers and irregular refraction through the faces.
     // Object space keeps the veins pinned while the world scrolls.
     ice.onBeforeCompile=shader=>{
+      shader.uniforms.iceGrain=reliefMap;
       shader.vertexShader='varying vec3 polarPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>',
         '#include <begin_vertex>\npolarPoint=position;');
-      shader.fragmentShader=skyNoise+'varying vec3 polarPoint;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+      shader.fragmentShader=skyNoise+'uniform sampler2D iceGrain; varying vec3 polarPoint;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
         #include <color_fragment>
         vec3 p=polarPoint;
-        vec2 face=vec2(.71*p.x+.64*p.z,p.y);
-        vec2 crossFace=vec2(.64*p.x-.71*p.z,p.y);
+        vec2 face=vec2(.52*p.x+.867*p.z,.31*p.x+.976*p.y);
+        vec2 crossFace=vec2(.84*p.x-.54*p.z,p.y+.39*p.z);
+        // Blend two different projections so a face parallel to the
+        // direction of compression never becomes a vertical streak.
+        vec4 grains=texture2D(iceGrain,face*.097+vec2(.012,.02)*p.xz);
+        vec4 inclusions=texture2D(iceGrain,crossFace*vec2(.213,.067)+.21*grains.rb);
         float breakUp=noise2(crossFace*vec2(.42,.11));
-        float warp=.68*cloudField(face*vec2(.074,.038))+.32*breakUp;
-        float glint=noise2(face*vec2(.77,.134)+warp*1.46);
-        float powder=noise2(face*1.37+warp);
+        float warp=.52*cloudField(face*vec2(.081,.054))+.29*breakUp+.19*inclusions.a;
+        float glint=noise2(face*vec2(.53,.23)+warp*1.46);
+        float powder=.37*noise2(face*1.37+warp)+.33*grains.b+.3*inclusions.r;
         float v=p.y*.35+.046*face.x+1.72*warp+.26*glint;
         float veins=pow(abs(sin(v)),17.)*(.07+.19*glint);
         float joint=face.x*.72+face.y*.12+1.77*warp+.16*powder;
@@ -208,7 +266,18 @@ export function iceBank(index,wave,arena,collider) {
         float snowDust=smoothstep(.54,.84,.47*warp+.38*glint+.31*powder);
         float detail=1.-smoothstep(195.,700.,vViewPosition.z);
         float edge=1.-clamp(abs(dot(normalize(vNormal),normalize(vViewPosition))),0.,1.);
-        diffuseColor.rgb*=.59+.54*warp+.19*powder+.13*glint-.46*crack*detail;
+        float melt=smoothstep(.1,.76,.5*breakUp+.37*warp+.13*grains.g);
+        float cold=max(0.,1.-vColor.r*1.56);
+        float vein=abs(fract(.087*crossFace.x+.025*p.y+.26*warp+.034*powder)-.5);
+        float seamIce=(1.-smoothstep(.003,.015+fwidth(vein),vein))*detail
+                     * smoothstep(.42,.75,.6*glint+.4*inclusions.b);
+        diffuseColor.rgb*=.56+.48*warp+.23*powder+.16*glint-.39*crack*detail;
+        diffuseColor.rgb*=mix(vec3(.58,.77,.97),vec3(1.0,1.09,1.01),melt);
+        diffuseColor.rgb+=vec3(.047,.154,.162)*melt*cold*detail*(.21+grains.b+.37*inclusions.g);
+        diffuseColor.rgb+=vec3(.18,.29,.32)*seamIce*(.32+grains.a)*cold;
+        float firn=smoothstep(.18,.65,vColor.r+.13*(grains.b-.5));
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.73,.91,1.)*(.74+.35*powder),.67*firn);
+        diffuseColor.rgb*=.73+.27*smoothstep(0.,7.,p.y+2.*glint);
         diffuseColor.rgb+=vec3(.15,.21,.24)*snowDust*detail*(.23+.52*glint);
         diffuseColor.rgb+=detail*vec3(.067,.27,.34)*veins;
         diffuseColor.rgb+=vec3(.021,.12,.17)*pow(edge,3.)*(.61+glint);

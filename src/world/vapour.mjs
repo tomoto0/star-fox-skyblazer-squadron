@@ -2,7 +2,7 @@ import * as T from 'three';
 import { reliefMap } from './bedrock.mjs';
 
 // Each emitter lives in the coordinates of its scrolling chunk. Draw the
-// projected cross-sections of three overlapping ellipsoids in a single pass.
+// projected cross-sections of overlapping ellipsoids in a single pass.
 const count=120;
 export class Vapour {
   constructor(scene,clock){
@@ -77,6 +77,8 @@ export class Vapour {
           #include <colorspace_fragment>
         }`
     });
+    this.sources=new Array(count/2);
+    this.depths=new Float64Array(count/2);
     const mesh=this.mesh=new T.InstancedMesh(g,m,count);
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
     mesh.count=0;
@@ -87,20 +89,41 @@ export class Vapour {
   }
   update(chunks,quality) {
     const mesh=this.mesh, a=mesh.instanceMatrix.array;
-    let n=0;
     const layers=quality===0?4:quality===1?3:quality===2?2:0;
-    if(layers) for(const chunk of chunks) {
-      if(!chunk.visible)continue;
-      for(const [x,y,z,width,height,kind] of chunk.userData.vapour||[]) {
-        const depth=chunk.position.z+z;
-        if(depth>2 || depth< -910)continue;
-        for(let j=0;j<layers && n<count;j++){
-          // This shader uses only translation and two custom attribute columns.
-          const i=n++*16;
-          a[i]=width;a[i+1]=height;a[i+2]=j/layers+Math.sin(z*3.+x);
-          a[i+4]=kind;
-          a[i+12]=x+.37*width*Math.cos(4*j);a[i+13]=y;a[i+14]=depth+width*.34*Math.sin(4*j);
+    const limit=layers?count/layers:0;
+    const {sources,depths}=this;
+    let used=0;
+    // Recycled chunks are not in depth order. Reserve whole plumes, nearest
+    // first, then draw back to front for transparent spray and ash.
+    if(limit)for(const chunk of chunks){
+      const list=chunk.userData.vapour;
+      if(!chunk.visible||!list)continue;
+      for(const source of list){
+        const depth=chunk.position.z+source[2];
+        if(depth>2||depth< -910)continue;
+        if(used===limit&&depth<=depths[used-1])continue;
+        let i=Math.min(used,limit-1);
+        while(i>0&&depth>depths[i-1]){
+          sources[i]=sources[i-1];
+          depths[i]=depths[i-1];
+          i--;
         }
+        sources[i]=source;
+        depths[i]=depth;
+        if(used<limit)used++;
+      }
+    }
+    let n=0;
+    for(let k=used-1;k>=0;k--){
+      const [x,y,z,width,height,kind]=sources[k];
+      const depth=depths[k];
+      sources[k]=null;
+      for(let j=0;j<layers;j++){
+        // This shader uses only translation and two custom attribute columns.
+        const i=n++*16;
+        a[i]=width;a[i+1]=height;a[i+2]=j/layers+Math.sin(z*3.+x);
+        a[i+4]=kind;
+        a[i+12]=x+.37*width*Math.cos(4*j);a[i+13]=y;a[i+14]=depth+width*.34*Math.sin(4*j);
       }
     }
     mesh.count=n;

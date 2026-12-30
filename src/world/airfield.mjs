@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { observatory, surveyCraft } from './fieldStations.mjs';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { loadingApron, gantries, opsWorks, serviceDrum, integrateWorks, forkMount } from './utilityWorks.mjs';
 import { shell } from '../refit/polarFleet.mjs';
@@ -195,6 +196,8 @@ function commandPost() {
 // Normalise these shared high-detail meshes in exactly the same way as
 // imported props before adding the site foundation and fitting its collider.
 export function facility(name) {
+  if(name==='aero_station_ring')return observatory();
+  if(name==='craft_speedera'||name==='craft_miner')return surveyCraft(name==='craft_miner');
   if(name.startsWith('hangar_'))return hangar(name==='hangar_rounda');
   if(name==='scifi_bridge')return commandPost();
   if(name==='scifi_machine')return tower('reactor');

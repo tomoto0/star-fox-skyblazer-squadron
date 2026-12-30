@@ -1,3 +1,4 @@
+import { deposit } from './landforms.mjs';
 import { formation, weathering } from './bedrock.mjs';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -78,6 +79,8 @@ export function carvePass(pass, rock, shouldersOnly = false) {
     base.setHex(0x75402f); top.setHex(0xe79c58); crown.setHex(0xffe1a6);
   }
   const c = new THREE.Color();
+  const foot=[],cliff={xyz:p,rgb:colors,uv,index:indices};
+  const rubble={...cliff,index:foot};
   const falls = [], coast = [], ledges = [];
   function pinnacle(cx, cz, radius, h, seed, core = false) {
     const type=formation(zoneId,seed);
@@ -189,6 +192,29 @@ export function carvePass(pass, rock, shouldersOnly = false) {
     }
     const end = first+levels*(slices+1);
     for (let i=1;i<slices-1;i++) indices.push(end,end+i+1,end+i,first,first+i,first+i+1);
+    // Plant the outcrop on the uppermost bed, with its base sunk into
+    // the ridge. Keep the shoulders of slalom pylons completely bare.
+    if(flank && !core && radius>=24 && Math.abs(cx-center)>radius+92){
+      const toe=cx-Math.sign(cx-center)*radius*.87;
+      const azimuth=seed*2.4;
+      if(zoneId==='dune'||zoneId==='mesa'){
+        const cap=Math.cos(seed*2.64)>.38?'Pedestal':'Caprock';
+        const w=radius*(cap==='Pedestal'?.32:.52);
+        deposit(cliff,cap,'sandstone',cx+bend,h-4,cz,w,
+          cap==='Pedestal'?Math.min(24,h*.21):Math.min(16,h*.16),w*.96,azimuth);
+        deposit(rubble,'Talus','sandstone',toe,-.56,cz+radius*.28,
+          radius*.47,6+3.8*Math.sin(seed),radius*.69,azimuth);
+      }else if(zoneId==='ember'||zoneId==='rift'){
+        const side=Math.sign(cx-center);
+        const spread=radius*(.31+.13*Math.sin(seed));
+        // Columns rise from the same contact with the lava, receding
+        // into the host cliff at the back of the cluster.
+        deposit(cliff,'Pipes','caldera',cx-side*radius*.71,0,cz+radius*.33,
+          spread,h*(.31+.17*Math.sin(azimuth)),spread*1.6,azimuth);
+        deposit(rubble,'BasaltLip','caldera',toe,0,cz-radius*.37,
+          radius*.66,7,radius*.32,azimuth);
+      }
+    }
     // Average at mid-height prevents an oversized footprint at the summit.
     const sections = core || late ? 7 : 4;
     for (let j=0; j<sections; j++) {
@@ -229,7 +255,8 @@ export function carvePass(pass, rock, shouldersOnly = false) {
   geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));
   geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
   geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
-  geo.setIndex(indices);
+  if(foot.length)geo.userData.distant=indices.length;
+  geo.setIndex(indices.concat(foot));
   geo.computeVertexNormals();
   return {geo, volumes, coast, falls, ledges};
 }

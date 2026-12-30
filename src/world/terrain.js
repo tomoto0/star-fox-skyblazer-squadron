@@ -10,6 +10,7 @@ import { skyNoise } from './skyMeshes.mjs';
 import { meadow, cataract, skerries } from './ecology.mjs';
 import { Vapour } from './vapour.mjs';
 import { waterBindings, mirrorGLSL } from './waterMirror.mjs';
+import { drift } from './geology.mjs';
 import { Landscape, buildFrontier, frontierFloor, vistaMaterial, distantLandmarks } from './frontier.mjs';
 import { polarFloor, iceBank } from './polar.mjs';
 import { buildCourse } from './courseMesh.mjs';
@@ -420,6 +421,18 @@ sandMat.onBeforeCompile = shader => {
     float fade=1.-smoothstep(46.,145.,vViewPosition.z);
     diffuseColor.rgb*=mix(vec3(1.11,1.12,1.18),vec3(.80,.716,.65),bank);
     diffuseColor.rgb*=.87+.28*grain.r+.28*(grain.a-.5)-.23*gravel+.08*streak*fade;
+    // Crescent ripples follow the continuous sand UVs through bends.
+    // Suppress the specular grain once a pixel covers half a crest.
+    vec2 sandP=mat2(.73,.68,-.68,.73)*vMapUv;
+    vec4 grit=texture2D(mineral,sandP*vec2(4.2,7.3)+grain.rb*.13);
+    float ripple=sandP.x*26.+.41*sin(11.*sandP.y+3.*silt.r)+.84*grain.g;
+    float fine=1.-smoothstep(.12,.48,fwidth(ripple));
+    float slope=sin(6.28318*ripple+.51*sin(ripple*6.28318));
+    float ridge=smoothstep(.18,.96,slope)*fine*fade;
+    float scour=smoothstep(.24,.73,.6*grain.r+.22*silt.a+.28*grit.b);
+    diffuseColor.rgb*=.88+.17*scour+.16*ridge+.17*(grit.g-.46)*fine;
+    diffuseColor.rgb+=vec3(.119,.083,.043)*ridge*scour;
+    diffuseColor.rgb*=1.-.18*max(0.,-slope)*fine*fade*(1.-.51*scour);
   `);
 };
 const emberGroundMat = FLOOR_MATS.ember;
@@ -3680,7 +3693,7 @@ export class Terrain {
       const slip=Math.sin(zz*.026+x*.024+.34*wind);
       const crest=.5+.5*Math.sin(zz*.043+wind*.22+x*.015+.79*slip);
       h += lip * (dune ? 18 : 5.8) * crest**2;
-      if(dune) h+=lip*12*Math.max(0,slip-.22*ripple)**2;
+      if(dune) h+=drift(x,-zz)+lip*6*Math.max(0,slip-.22*ripple)**2;
       pos.setY(i, h - 1.5);
       const k = clamp(h / amp * 0.5 + 0.5, 0, 1);
       if (hasMid) {

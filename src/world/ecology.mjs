@@ -1,4 +1,5 @@
 import { Color } from 'three';
+import { deposit } from './landforms.mjs';
 
 const TAU = Math.PI * 2;
 const C = hex => new Color(hex);
@@ -404,6 +405,28 @@ export function meadow(g,rng,x,y,z,r,wave,trees,detailed=true) {
 export function cataract(g,rng,x,y,z,side,width,reach) {
   const water=C(0xb6faff);
   const spray=scatter(Math.floor(z*281+y*11+x*251));
+  // Alternate free-falling veils with a second drop over a projecting
+  // ledge. Both flights use elapsed fall time, so the water accelerates
+  // again after it spreads across the pool. Keep the original footprint.
+  const tier=y>37 && reach>10 && Math.sin(x*.083+z*.17+y*.131)>.0;
+  const lip=.56+.046*Math.sin(.75*x);
+  const height=y-(y+2)*lip*lip;
+  const contact=reach*1.02;
+  const drop=t=>!tier||t<lip?t*t:lip*lip+(1-lip*lip)*((t-lip)/(1-lip))**2;
+  function course(t,run){
+    if(!tier)return run*(1-Math.exp(-4.6*t)+.29*t);
+    if(t<lip){
+      const u=t/lip;
+      return contact*(1-Math.exp(-4*u)+.01832*u)+.4*(run-reach*1.2)*Math.sin(u*Math.PI);
+    }
+    const u=(t-lip)/(1-lip);
+    return contact+(run*1.28-contact)*(1-Math.exp(-4*u)+.01832*u);
+  }
+  if(tier){
+    deposit(g,'MossShelf','river',x-side*reach*.47,height-width*.088,z,
+      width*.96,width*.68,reach*.71,-side*Math.PI/2);
+    (g.vapour??=[]).push([x-side*contact,height+1,z,width*.64,width*.33,0]);
+  }
   for(let q=0;q<7;q++){
     const centre=q<4, split=centre?(q-1.5)*.235:(q%2?1:-1)*(.41+.19*spray());
     const w=width*(centre?.14+.121*rng():.014+.061*spray());
@@ -415,12 +438,13 @@ export function cataract(g,rng,x,y,z,side,width,reach) {
       for(let k=0;k<=5;k++){
         const v=k/5-.5;
         const scallop=.52*Math.sin(v*10+q*9+t*8)+.28*Math.sin(v*24+q*3-t*11);
-        const along=thrust*(1-Math.exp(-4.6*t)+.29*t)+scallop*(.69+t);
+        const along=course(t,thrust)+scallop*(.69+t);
+        const apron=tier?Math.exp(-(((t-lip)/.085)**2)):0;
         const finger=.81+.17*Math.cos(6.4*v+t*2.1+q);
         const fork=fan*t*t*(1.13-.4*t)+.82*drift*Math.sin(t*5.1+q)*t;
         const bow=width*.072*Math.sin(q+7*t)*t+width*.036*t*t*Math.sin(q*3.+v*13.);
         const braid=Math.sin(t*7+v*6.2+q)*1.3*t*t;
-        g.add(x-side*(along+braid),y-(y+2)*t*t,z+split*width+v*w*(1.91+.94*t*t)*finger+fork+scallop*.26+bow,water,2,.71+.45*(centre?rng():spray()),v*2,t);
+        g.add(x-side*(along+braid),y-(y+2)*drop(t),z+split*width*(1+.34*apron)+v*w*(1.91+.94*t*t+.48*apron)*finger+fork+scallop*.26+bow,water,2,.71+.45*(centre?rng():spray()),v*2,t);
         if(j&&k) g.index.push(last+k-1,start+k-1,start+k,last+k-1,start+k,last+k);
       }
       last=start;
@@ -433,15 +457,25 @@ export function cataract(g,rng,x,y,z,side,width,reach) {
   // Ballistic spray. A shared phase across each droplet keeps the thin
   // streak together, then resets below the foam at the foot of the fall.
   const sprayAt=g.index.length;
+  if(tier){
+    for(let j=0;j<53;j++){
+      const first=g.kind.length,X=x-side*(contact+width*.076*Math.sin(j*4.7));
+      const Z=z+width*.65*Math.sin(j*1.3);
+      const phase=j/53;
+      for(const [u,v] of [[-.12,0],[.17,0],[.09,.56]])
+        g.add(X+u,height+.16+v,Z+u,water,6,1,phase,-side*.21);
+      g.index.push(first,first+1,first+2);
+    }
+  }
   // Secondary streams separate below the lip, widening into visible fans.
   for(let q=0;q<6;q++){
     const lane=(q-2.5)*.137, at=.14+.055*(q%3),push=reach*(1.12+.078*Math.sin(q*3.61));
     const f=g.kind.length;
     for(let k=0;k<=16;k++){
       const t=at+(1-at)*k/16, fall=(t-at)/(1-at);
-      const d=push*(1-Math.exp(-4.6*t)+.29*t)+reach*.21*fall;
+      const d=course(t,push)+reach*.21*fall;
       const spread=lane*width*(1.+1.17*fall);
-      for(const s of [-1,1])g.add(x-d*side,y-(y+1)*t*t,
+      for(const s of [-1,1])g.add(x-d*side,y-(y+1)*drop(t),
         z+spread+width*s*(.019+.074*fall*fall)+fall*Math.sin(q+t*6.5),water,2,1.17,s,t);
       const b=f+k*2;
       if(k)g.index.push(b-2,b-1,b,b,b-1,b+1);
@@ -454,10 +488,10 @@ export function cataract(g,rng,x,y,z,side,width,reach) {
     const end=.71+.29*spray(),phase=TAU*spray(), start=g.kind.length;
     for(let i=0;i<=14;i++) {
       const t=i*end/14;
-      const run=push*(1-Math.exp(-4.6*t)+.29*t)+.91*t*Math.cos(13*t+phase);
+      const run=course(t,push)+.91*t*Math.cos(13*t+phase);
       const cross=lane*(1+.82*t*t)+t*1.84*Math.sin(11*t+phase);
       for(const f of [-1,1])
-        g.add(x-side*run,y-(y+2)*t*t,z+cross+f*width*(.026-.02*t),
+        g.add(x-side*run,y-(y+2)*drop(t),z+cross+f*width*(.026-.02*t),
           water,2,1.19,f,t);
       if(i) {
         const b=start+2*i;
@@ -504,10 +538,28 @@ export function cataract(g,rng,x,y,z,side,width,reach) {
     }
   }
   g.nearOnly(sprayAt);
+  // Ragged breakers rise and curl outwards at the toe. Join every run
+  // to the water, keeping the top porous instead of closing a solid dome.
   for(let i=0;i<19;i++) {
     const u=i*2.4, spread=.12+.57*rng(), swell=width*.19*(.55+.67*rng());
-    g.put('bush',toe+Math.sin(u)*spread*width*.66,.18,z+Math.cos(u)*spread*width*1.33,
-      swell*1.66,swell*(.58+.92*rng()),swell*1.94,water,6,.25,u);
+    const X=toe+Math.sin(u)*spread*width*.66,Z=z+Math.cos(u)*spread*width*1.33;
+    const h=swell*(.38+.47*rng());
+    const a=Math.cos(u),b=Math.sin(u);
+    for(let j=0;j<=8;j++){
+      const v=j/4-1,arc=1-v*v,jerk=.75+.23*Math.cos(v*9+i)+.15*Math.cos(v*17);
+      const first=g.kind.length;
+      for(let k=0;k<=4;k++){
+        const t=k/4,angle=t*2.21-.37;
+        const r=swell*(.86+.73*arc+.51*Math.sin(angle));
+        const along=v*swell*1.6;
+        const y=-.34+1.1*h*arc*jerk*(1-Math.cos(angle+.37))*.64;
+        g.add(X+.77*(a*r-b*along),y,Z+b*r+a*along,water,6,.99,-2,t);
+        if(j&&k){
+          const n=first+k;
+          g.index.push(n-6,n-5,n,n-6,n,n-1);
+        }
+      }
+    }
   }
 }
 
@@ -653,7 +705,11 @@ export function skerries(g,x,z,r,side,river){
     const rock=1+.075*Math.sin(7*a+tilt)+.045*Math.cos(12*a-tilt)+.058*Math.sin(3*a);
     if(i%4===0){
       const size=width*(.43+.9*rand());
-      g.put('boulder',x+dx*r*rock,.14,z+dz*r*rock,size*1.8,size*.72,size,stone,0,.36,a+tilt);
+      if(i===8||i===24){
+        const bed=river?'river':'foreshore';
+        deposit(g,river?'Shingle':'Littoral',bed,x+dx*r*rock,.04,z+dz*r*rock,
+          size*1.91,Math.min(3.4,size*1.19),size*1.36,a+tilt);
+      }else g.put('boulder',x+dx*r*rock,.14,z+dz*r*rock,size*1.8,size*.72,size,stone,0,.36,a+tilt);
     }
   }
   for(let i=0;i<=45;i++){
