@@ -51,10 +51,13 @@ export function emplacement(flak) {
     const part=parent===unit?'Plinth':parent===swivel?'Traverse':parent===cradle?'Cradle':'Barrels';
     const mesh=mat ? new THREE.Mesh(geo,mat) : assembly(part+count,paint,steel,m=>{
       m.stamp(geo,0,0,0);
-      const {fit,pipe,cable,box,drum,hoop}=m;
+      const {fit,pipe,cable,box,drum}=m;
       if(parent===unit){
+        fit('Traverse',0,-2.362,0,4.297,4.297,1.872,-Math.PI/2);
+        if(!flak)fit('Bogie',0,-4.968,6.744,2.376,2.499,1.121);
         for(let j=0;j<16;j++){
           const a=j*Math.PI/8,u=Math.cos(a),v=Math.sin(a);
+          if(j%(flak?4:2)===0)fit('Abutment',6.01*u,-4.71,6.01*v,1.95,1.39,1.93,0,Math.PI/2-a);
           pipe(dark,[4.35*u,-2.62,4.35*v],[6.36*u,-4.29,6.36*v],.12,7);
           drum(edge,5.71*u,-3.66,5.71*v,.166,.238,6);
           if(j%2)continue;
@@ -73,7 +76,7 @@ export function emplacement(flak) {
           pipe(edge,[x,-1.23,-1.02],[x,-.74,1.41],.146);
         }
       }else if(parent===cradle){
-        fit('Optic',0,.623,2.56,.741,.738,.678);
+        fit('Stereo',0,.666,2.679,.933,.94,.697);
         for(const s of [-1,1]){
           const x=s*width;
           fit('Louvre',x,flak?2.08:1.608,-.392,1.418,1.07,1.438);
@@ -86,7 +89,7 @@ export function emplacement(flak) {
         for(let i=0;i<count;i++){
           const x=(i%2?1:-1)*width,y=flak?(i<2?-.68:.87):.1;
           fit('Muzzle',x,y,6.357,1.141,1.141,1.167);
-          for(let j=0;j<3;j++)hoop(j===1?brass:edge,x,y,3.32+j*.269,.517,.118,.119,16);
+          fit('Jacket',x,y,4.199,1.069,1.069,1.389);
         }
       }
     });

@@ -38,6 +38,14 @@ PORT=4173 node server.mjs
 
 `file://`から`index.html`を直接開く方式は、ES Modulesおよびアセット読み込みのためサポートしていません。動画の部分配信には付属の`server.mjs`を使用してください。`npm test`で戦闘バランス、衝突、3Dモデル、動画配信を検証できます。
 
+## Flight 36 · Squadron, ground defences and tunnel entrances
+
+- Six hinged exhaust petals and the armoured leading edges follow each aircraft's original controls and wing profile. The four silhouettes use split dorsal fins, swept sensor blades, a segmented radome with outboard engines, or twin ramjets. The optional interceptor pods have their own hulls and rotating scanner rings.
+- Seven ground platforms and two stationary batteries carry new armour, sights and open muzzle sleeves. Static details share the mesh of the part they move with. Hangars, control rooms, reactors, radar towers and the offshore station use the same system for service doors, extraction fans, hoists and piping.
+- Gate actuators move with their corresponding section. Vent panels follow bends in the wall. Cave spires use the existing tapered collision probes and leave a 24-unit lane above the centre of the roof.
+- The 30 source parts are in `tools/flightworks.blend`. Run `blender -b -t 2 --python-exit-code 1 -P tools/flightworks.py` from the project root to rebuild the library and `src/refit/flightworksData.mjs`. Save manual edits separately before regenerating. Restart the Node server after rebuilding.
+- Run `node --test tools/tests/flight36.mjs tools/tests/course.mjs` to check mesh integrity, wing fit, moving nozzle clearance, base geometry reuse, gate relief and flight paths.
+
 ## Flight 35 · Sculpted airframes, wildlife and geology
 
 - The nine bosses carry recessed bearings, cowlings and hydraulic drives. The Warden's paired 14-panel radar dishes turn with the original rooftop yoke. Thirteen enemy aircraft use optical sensors and intake fittings on their close-range meshes.

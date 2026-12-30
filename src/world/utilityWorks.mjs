@@ -34,9 +34,27 @@ function condenser(m,x,y,z){
   for(const side of [-1,1])m.box(steel,x+side*.88,y,z+.47,.16,1.36,.35);
 }
 
-export function gantries(){
-  return machine('Launch shelter service level',m=>{
+export function gantries(round=false){
+  const name='Launch shelter service level';
+  const part=machine(name+(round?' arched':' flat'),m=>{
+    // The cylindrical hangar has transverse hoops and a longitudinal
+    // ridge. Its flat-roof counterpart vents through two sunken wells.
+    if(round){
+      for(const z of [-6.43,-3.21,0,3.21,6.43]){
+        m.hoop(z===0?ochre:iron,0,5.16,z,5.693,.291,.26,22,.39,Math.PI-.78);
+        m.hoop(steel,0,5.16,z+.082,5.84,.079,.172,22,.39,Math.PI-.78);
+      }
+      for(const s of [-1,1]){
+        m.pipe(iron,[s*1.82,10.52,-6.49],[s*1.82,10.52,6.49],.164);
+        m.stamp(casting('Manifold',ochre,steel),0,9.037,s*7.23,2.07,1.06,s*.961);
+      }
+    }else for(const z of [-3.21,3.21]){
+      m.box(shadow,0,8.44,z,4.76,.336,4.75);
+      m.stamp(casting('Extractor',ochre,steel),0,8.771,z,2.139,2.139,1.51,-Math.PI/2);
+    }
     for(const s of [-1,1]){
+      m.stamp(casting('Airlock',ochre,steel),s*8.12,2.174,0,1.23,1.246,.88,0,s*Math.PI/2);
+      m.stamp(casting('Hoist',ochre,steel),0,6.313,s*8.106,1.12,.918,s*.888);
       const z=s*7.43;
       rail(m,0,6.58,z,9,8);
       for(let i=0;i<3;i++){
@@ -57,10 +75,24 @@ export function gantries(){
       }
     }
   });
+  // Keep the lookup name stable while caching each roof separately.
+  part.name=name;
+  return part;
 }
 
 export function opsWorks(){
   return machine('Concourse stair, platform and pressure risers',m=>{
+    // A sheltered crew entrance and rooftop air handlers.
+    m.stamp(casting('Lantern',iron,chrome),-3.063,10.497,-2.697,4.464,1.083,-.978);
+    m.stamp(casting('Airlock',ochre,steel),-5.86,3.97,2.719,1.31,1.435,1);
+    m.box(iron,-5.86,2.166,3.33,3.84,.31,2.94);
+    m.box(iron,-5.86,4.28,2.3,3.1,4.16,1.12);
+    m.stamp(casting('Extractor',ochre,steel),4.44,9.894,.77,1.657,1.657,.86,-Math.PI/2);
+    for(const s of [-1,1]){
+      m.stamp(casting('Manifold',ochre,chrome),s*9.56,7.827,.06,2.259,1.24,.91,0,s*Math.PI/2);
+      m.stamp(casting('Baffle',ochre,steel),s*5.79,1.181,4.084,1.84,.963,.911);
+      m.box(shadow,s*6.225,9.76,-1.912,2.714,.259,1.46);
+    }
     m.box(iron,0,6.41,4,17.8,.43,.81);
     rail(m,0,6.61,4.39,17.7,16);
     for(const s of [-1,1]){
@@ -136,6 +168,20 @@ export function forkMount(){
 // tower segment without baking a new copy or changing its hit cylinder.
 export function serviceDrum(reactor=false){
   return machine(reactor?'Coolant distribution':'External tower access',m=>{
+    for(let j=0;j<4;j++){
+      const a=j*Math.PI/2;
+      m.stamp(casting(j===0?'Airlock':'Manifold',ochre,steel),
+        5.573*Math.sin(a),3.687,5.573*Math.cos(a),1.236,1.342,1.126,0,a);
+    }
+    m.stamp(casting('Traverse',ochre,steel),0,9.39,0,5.185,5.185,1.376,-Math.PI/2);
+    if(reactor){
+      m.stamp(casting('Extractor',ochre,chrome),0,15.8,0,2.957,2.957,1.508,-Math.PI/2);
+      for(let j=0;j<4;j++){
+        const a=Math.PI/4+j*Math.PI/2;
+        m.stamp(casting('Greave',ochre,steel),3.531*Math.sin(a),11.763,3.531*Math.cos(a),
+          1.149,2.406,1.55,0,a);
+      }
+    }
     for(let j=0;j<16;j++){
       const u=j*tau/16,v=u+tau/16;
       const p=(a,r,y)=>[r*Math.sin(a),y,r*Math.cos(a)];
@@ -172,5 +218,24 @@ export function relayDeck(){
     for(let j=0;j<17;j++)m.box(j%4?chrome:ochre,0,6.87+j*.4,5.44,.92,.082,.14);
     m.box(shadow,0,13.9,5.27,9.2,.32,1.75);
     rail(m,0,14.07,6.03,9.06,9);
+  });
+}
+
+export function loadingApron(){
+  return assembly('Offshore ground equipment',ochre,steel,({fit,pipe,deck})=>{
+    // The travelling hoist hangs from the existing recovery crane.
+    fit('Hoist',28,16.884,35.978,2.283,3.443,2.139);
+    for(const side of [-1,1]){
+      for(const i of [-3,-1,1,3]){
+        const x=8.7*i;
+        fit('Manifold',x,1.726,side*25.755,2.311,2.331,side*1.87);
+      }
+      // Landing deck at Y=5.37. Low wheel stops are clear of the crane.
+      for(let i=0;i<3;i++){
+        const x=side*(9.48+5.76*i),z=22.324;
+        deck(iron,x,5.662,z,4.879,.596,1.066,.19);
+        pipe(ochre,[x-1.94,6.035,z],[x+1.94,6.035,z],.215,7);
+      }
+    }
   });
 }

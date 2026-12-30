@@ -1,5 +1,6 @@
 import { resetDrive } from '../game/drive.mjs';
 import * as THREE from 'three';
+import { assembly } from '../refit/workshop.mjs';
 import { buildArwing } from './shipFactory.js';
 import { audio } from '../core/audio.js';
 import { clamp, damp, rand, toonMat, _v1 } from '../core/util.js';
@@ -205,20 +206,18 @@ export class Player {
   _buildWingpods() {
     // Orbiting automated Interceptor Wingpods unlocked via Armory Upgrades!
     this.wingpods = [];
-    const hullGeo = new THREE.OctahedronGeometry(0.95, 0);
-    const ringGeo = new THREE.TorusGeometry(1.38, 0.12, 5, 14);
-    const barrelGeo = new THREE.CylinderGeometry(0.14, 0.22, 1.6, 6);
-    barrelGeo.rotateX(Math.PI / 2);
+    const ringGeo = new THREE.TorusGeometry(1.38, .079, 8, 44);
+    const shell = assembly('Escort drone',0x2e4c78,0x98bfd9,({fit,pipe})=>{
+      fit('EscortPod',0,0,0);
+      pipe(0x162236,[0,0,-.885],[0,0,-1.824],.222,14,.145);
+    });
     for (let i = 0; i < 2; i++) {
       const g = new THREE.Group();
-      const hull = new THREE.Mesh(hullGeo, toonMat(0x2e4c78, { emissive: 0x2688cc, emissiveIntensity: 0.45, flat: true }));
-      hull.scale.set(0.9, 0.72, 1.45);
+      const hull = shell.clone();
       const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0x76f4ff, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }));
-      const barrel = new THREE.Mesh(barrelGeo, toonMat(0x162236, { flat: true }));
-      barrel.position.z = -1.0;
-      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.28, 6, 6), new THREE.MeshBasicMaterial({ color: 0xd8ffff, fog: false }));
+      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.28, 14, 10), new THREE.MeshBasicMaterial({ color: 0xd8ffff, fog: false }));
       tip.position.z = -1.85;
-      g.add(hull, ring, barrel, tip);
+      g.add(hull, ring, tip);
       g.visible = false;
       this.scene.add(g);
       this.wingpods.push({ group: g, ring, side: i === 0 ? -1 : 1 });

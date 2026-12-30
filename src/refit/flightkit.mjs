@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FlightAlloy } from './alloy.mjs';
 import { machine } from './machining.mjs';
 import { paintedMesh } from './packedMesh.mjs';
+import { parts as flightworks } from './flightworksData.mjs';
 import { colors, parts } from './flightkitData.mjs';
 
 const steel=0x586e84,carbon=0x132031,edge=0xb9cddd,copper=0xdaa051;
@@ -17,7 +18,7 @@ export function flightKit(wing,body,trim){
   palette[9].setHex(trim);
   const meshes=new Map();
   return function mount(parent,name,x,y,z,side=1){
-    if(!meshes.has(name))meshes.set(name,paintedMesh(parts[name],palette));
+    if(!meshes.has(name))meshes.set(name,paintedMesh(parts[name]??flightworks[name],palette));
     const m=new T.Mesh(meshes.get(name),finish);
     m.name=name;
     m.position.set(x,y,z);
@@ -25,6 +26,22 @@ export function flightKit(wing,body,trim){
     parent.add(m);
     return m;
   };
+}
+
+// Blender stores the armour strip as span fraction, relief and chord
+// fraction. Fit its bolts and slats to the same camber as the flying wing.
+export function leadingEdge(holder,mount,span,sweep,chord) {
+  const strip=mount(holder,'Spar',0,0,0);
+  const geo=strip.geometry.clone(),p=geo.attributes.position;
+  for(let i=0;i<p.count;i++){
+    const u=p.getX(i),v=p.getZ(i);
+    const camber=.014*(1-4*v*v);
+    const depth=.112*(1-.45*u)*(.38+.62*Math.sqrt(Math.max(0,1-4*v*v)));
+    p.setXYZ(i,span*u,camber+depth+p.getY(i),sweep*u+chord*(1-.54*u)*v);
+  }
+  geo.computeVertexNormals();
+  strip.geometry=geo;
+  return strip;
 }
 
 // Keep controls hinged along the actual swept trailing edge. Even with

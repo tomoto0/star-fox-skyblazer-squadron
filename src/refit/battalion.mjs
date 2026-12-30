@@ -31,15 +31,16 @@ function crawler(m,paint,hull){
     }
     for(const k of sides){
       const z=k*4.14;
-      for(let j=-3;j<=3;j++){
-        const a=j*Math.PI/7;
-        box(j===0?steel:iron,x,1.41+1.26*Math.sin(a),z+k*1.33*Math.cos(a),2.52,.45,.34);
+      for(let j=-4;j<=4;j++){
+        const a=j*Math.PI/9;
+        fit('Tread',x,1.41+1.26*Math.sin(a),z+k*1.33*Math.cos(a),1.26,.792,k*1.18,-k*a);
       }
     }
     deck(hull,x,2.84,0,3.25,.78,12.53,.18);
     for(let j=-2;j<=2;j++){
       const z=j*2.14;
-      deck(j===1?paint:hull,s*5.82,2.55,z,.56,1.49,2.05,.24);
+      deck(iron,s*5.82,2.55,z,.56,1.49,2.05,.24);
+      fit('Skirt',s*6.074,2.55,z,1.054,1.101,1,0,s*Math.PI/2);
       for(const d of sides)pipe(silver,[s*6.05,2.81,z+d*.62],[s*6.17,2.81,z+d*.62],.108,6);
     }
   }
@@ -69,7 +70,12 @@ function walkers(m,paint,hull,six){
       pipe(silver,shaft,[x,4.32,z+d*.76],.154,8);
       pipe(brass,[x-s*.67,3.41,z+d*.93],[x+s*.78,y+.167,z*1.27+d*.6],.142,7);
     }
+    // Align the shin guard with the sloping link in the YZ plane.
+    // The contact pad and the ankle pin retain the original footprint.
     const [u,v,w]=ankle;
+    const slope=Math.atan2(z-w,3.9-v);
+    const length=Math.hypot(z-w,3.9-v);
+    fit('Greave',x+s*1.483,.5*(3.9+v),.5*(z+w),1.18,.404*length,1,slope,s*Math.PI/2);
     deck(iron,u,v-.39,w,3.14,1.32,3.53,.46);
     deck(hull,u,v+.34,w,2.62,.87,2.7,.31);
     drum(steel,u,v+.75,w,.882,.41,10);
@@ -94,12 +100,15 @@ function skids(m,paint,hull){
       }
     }
     fit('Louvre',x,2.55,0,2.07,.98,1.87);
+    for(let i=-2;i<=2;i++)
+      fit('Skirt',x+s*1.975,1.32,i*2.11,1.07,1.39,1.22,0,s*Math.PI/2);
+    fit('Stereo',x,1.019,6.757,1.35,.86,.75);
     for(let i=-1;i<=1;i++)deck(i?steel:brass,x+s*2.07,.527,i*.82,.65,.83,.65,.18);
   }
 }
 
 function foundation(m,paint,hull,aa){
-  const {drum,box,pipe,cable}=m;
+  const {drum,box,pipe,cable,fit}=m;
   const top=aa?7.18:2.78;
   if(aa){
     drum(iron,0,1.63,0,10.51,3.26,24,8.8);
@@ -113,6 +122,8 @@ function foundation(m,paint,hull,aa){
   for(let i=0;i<16;i++){
     const a=i*tau/16,dx=Math.cos(a),dz=Math.sin(a);
     const y=aa?6.5:1.13,r=aa?7.08:6.7;
+    if(i%2===0)fit('Abutment',dx*(aa?8.81:6.91),aa?3.4:1.29,dz*(aa?8.81:6.91),
+      aa?2.42:1.74,aa?2.99:1.26,aa?2.19:1.59,0,Math.PI/2-a);
     box(i%4?hull:paint,r*dx,y,r*dz,1.32,aa?1.28:2,1.73);
     pipe(steel,[r*dx,y+.46,r*dz],[(r-.84)*dx,top+.15,(r-.84)*dz],.26,7);
     drum(brass,(r-1.04)*dx,top,(r-1.04)*dz,.198,.57,6);
@@ -140,6 +151,7 @@ function hullMesh(type,spec){
       else if(launcher)foundation(m,paint,hull,false);
       else walkers(m,paint,hull,type==='trilobite');
       const y=pivot-3.18;
+      fit('Bogie',0,y+.317,6.252,1.694,1.151,.997);
       deck(iron,0,y,0,9.14,2.39,12.04,.39,.8);
       deck(hull,0,y+.97,0,9.65,1.446,12.87,.36);
       deck(paint,0,y+1.652,4.77,5.74,.351,2.28,.54);
@@ -161,6 +173,8 @@ function hullMesh(type,spec){
     drum(iron,0,pivot-2.24,0,4.37,1.82,32,3.885);
     drum(paint,0,pivot-1.65,0,4.04,.284,32);
     drum(steel,0,pivot-1.39,0,3.85,.32,32);
+    fit('Traverse',0,pivot-1.255,0,3.979,3.979,1.347,-Math.PI/2);
+    if(aa)fit('Bogie',0,4.1,8.161,2.19,2.341,1.355);
   });
 }
 
@@ -180,6 +194,10 @@ function housing(type,{paint,hull,spacing}){
       if(spacing>1)deck(silver,s*width*.62,1.33,-.913,.587,.142,2.604,.28);
     }
     drum(ink,0,1.389,-1.873,1.137,.447,16);
+    for(const s of sides){
+      // These cheek plates travel with the yaw saddle, never with recoil.
+      fit('Skirt',s*(width+.933),.088,-1.884,1.228,1.86,.869,0,s*Math.PI/2);
+    }
     drum(silver,0,1.647,-1.873,.856,.166,16);
     for(const s of sides){
       const x=s*(width+.46);
@@ -215,7 +233,7 @@ function cluster(type,spec){
 function armament(type,{paint,hull,reach,spacing},centres){
   const rack=type==='launcher',size=spacing===0?1.51:1;
   const y=spacing===0?1.615:1.16;
-  const cradle=assembly(type+' breech',paint,hull,({deck,box,fit,hoop,pipe})=>{
+  const cradle=assembly(type+' breech',paint,hull,({deck,box,fit,pipe})=>{
     deck(iron,0,0,.98,spacing*2+2.3,2.19,2.73,.28);
     if(rack){
       for(const s of sides){
@@ -225,7 +243,7 @@ function armament(type,{paint,hull,reach,spacing},centres){
         for(const z of [-1.06,1.9])deck(paint,x,.135,z,3.7,3.94,.388,.13);
         fit('Louvre',x,2.055,.358,2.15,.94,1.51);
       }
-      for(const [x,v] of centres)hoop(steel,x,v,3.282,.606,.159,.388,16);
+      for(const [x,v] of centres)fit('Dog',x,v,3.196,1.068,1.068,1.84);
     }else{
       for(const [x,v] of centres){
         fit('Mantlet',x,v,2.519,size,size,1.55);
@@ -234,7 +252,7 @@ function armament(type,{paint,hull,reach,spacing},centres){
     }
     const sensorX=type==='trilobite'?1.345:0;
     deck(steel,sensorX,y,1.792,1.89,.708,1.563,.288);
-    fit('Optic',sensorX,y+.626,2.643,.681);
+    fit('Stereo',sensorX,y+.421,2.478,.862,.899,.819);
   });
   const barrels=assembly(type+' slides',paint,hull,({pipe,fit})=>{
     for(const [x,v] of centres){
@@ -247,7 +265,8 @@ function armament(type,{paint,hull,reach,spacing},centres){
       const end=reach-.46*size;
       tube(iron,1.47,end-.42,.53*size,.39*size);
       tube(steel,2.649,3.731,.587*size,.616*size);
-      for(let j=0;j<4;j++)tube(j===0?paint:silver,3.89+j*.247,4.003+j*.247,.54*size);
+      const length=(end-4.13)*.5;
+      fit('Jacket',x,v,3.704+length,size,size,length);
       tube(hull,4.774,end-.65,.507*size,.437*size);
       fit('Muzzle',x,v,end,size);
     }

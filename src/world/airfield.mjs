@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { gantries, opsWorks, serviceDrum, integrateWorks, forkMount } from './utilityWorks.mjs';
+import { loadingApron, gantries, opsWorks, serviceDrum, integrateWorks, forkMount } from './utilityWorks.mjs';
 import { shell } from '../refit/polarFleet.mjs';
 import { radarDish, shieldBattery } from './relay.mjs';
 
@@ -94,7 +94,7 @@ function hangar(round) {
       }
     }
   });
-  integrateWorks(hall,gantries());
+  integrateWorks(hall,gantries(round));
   return hall;
 }
 
@@ -304,6 +304,7 @@ export function coastalStation(variant) {
       neon(lamp,j*6-27,5.53,17,3,.14,.61);
     }
   });
+  integrateWorks(deck,loadingApron());
   root.add(deck);
   const dock=hangar(variant===1), radar=tower(variant===2?'reactor':'radar');
   dock.scale.setScalar(2.24);dock.position.set(-14,5.28,-6);

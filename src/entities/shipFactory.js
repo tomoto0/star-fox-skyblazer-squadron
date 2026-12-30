@@ -2,7 +2,7 @@ import { scanBar } from '../world/relay.mjs';
 import { platform } from '../refit/battalion.mjs';
 import { clone as cloneRig } from 'three/addons/utils/SkeletonUtils.js';
 import { proximityMine } from '../refit/ordnance.mjs';
-import { flightKit, controlSurface, upperDeck, fuseSkin } from '../refit/flightkit.mjs';
+import { flightKit, leadingEdge, controlSurface, upperDeck, fuseSkin } from '../refit/flightkit.mjs';
 import { flightEnemy, isFighter } from '../refit/squadron.mjs';
 import { combatPlates } from '../refit/frontierFleet.mjs';
 import { buildThrusterPlume } from '../refit/plume.js';
@@ -882,46 +882,33 @@ export function buildArwing(opts = {}) {
   canopy.scale.set(0.94, 0.96, 2.08);
   canopy.position.set(0, 0.68, -1.22);
   hull.add(canopy);
-  // Twin structural canopy roll-bar ribs
-  for (const rz of [-1.62, -0.78]) {
-    const section = .66 * Math.sqrt(1 - ((rz + 1.22) / (.66 * 2.08)) ** 2);
-    const arch = Array.from({length: 25}, (_, i) => {
-      const a = Math.PI * i / 24;
-      return new THREE.Vector3(.94 * section * Math.cos(a), .68 + .96 * section * Math.sin(a), rz);
-    });
-    const rib = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(arch), 24, .035, 8), toonMat(DARKNAVY));
-    hull.add(rib);
+  mount(hull,'Canopy',0,.68,-1.22);
+  // Keep the new exhaust shrouds outside the original live engine cores.
+  for (const s of [-1,1]) {
+    mount(hull,'Feather',s*1.26,-.02,3.991,s).scale.set(1.088*s,1.088,1.47);
   }
   // Rear dorsal fairing cowl + recessed radiator louvers + glowing telemetry diodes
   const dorsalCowling = taperBox(1.18, 0.64, 1.52, 0.74, 2.3, WING, { map: hullTex, topPinch: 0.68 });
   dorsalCowling.position.set(0, 0.52, 1.58);
   hull.add(dorsalCowling);
-  for (let i = 0; i < 3; i++) {
-    const louvre = box(0.88, 0.10, 0.22, DARKNAVY, { flat: true });
-    louvre.position.set(0, 0.89, 0.86 + i * 0.52);
-    hull.add(louvre);
-  }
+  if (variant !== 'escort') mount(hull,'Dorsal',0,.878,1.642);
   // Hero radiator dorsal twin-vanes / Escort NOVA radar dome / Ace KIT twin upper dorsal booster pods
   if (variant === 'hero') {
     for (const s of [-1, 1]) {
-      const heatFin = taperBox(0.09, 0.58, 0.12, 0.42, 1.55, BODY, { flat: true });
-      heatFin.position.set(s * 0.44, 0.96, 2.15);
-      heatFin.rotation.z = s * -0.18;
-      hull.add(heatFin);
+      mount(hull,'Strake',s*.471,.927,1.991,s).rotation.z=-s*.18;
     }
   } else if (variant === 'escort') {
     const radDome = cyl(0.72, 0.86, 0.28, 12, BODY, { map: hullTex, flat: true });
     radDome.position.set(0, 1.06, 1.65);
     hull.add(radDome);
+    mount(hull,'Radome',0,1.17,1.65).rotation.x=-Math.PI/2;
     const radRing = new THREE.Mesh(new THREE.TorusGeometry(0.78, 0.07, 5, 14), toonMat(0x143022, { emissive: ENG, emissiveIntensity: 1.6, flat: true }));
     radRing.rotation.x = Math.PI / 2;
     radRing.position.set(0, 1.08, 1.65);
     hull.add(radRing);
   } else if (variant === 'ace') {
     for (const s of [-1, 1]) {
-      const topPod = taperBox(0.38, 0.36, 0.46, 0.44, 2.1, DARKNAVY, { map: shipArmorTex });
-      topPod.position.set(s * 0.68, 0.95, 2.35);
-      hull.add(topPod);
+      mount(hull,'Ramjet',s*.68,.926,2.35,s);
       const topNoz = cyl(0.18, 0.22, 0.26, 8, 0xfff4c2, { emissive: ENG, emissiveIntensity: 2.1 });
       topNoz.rotation.x = Math.PI / 2;
       topNoz.position.set(s * 0.68, 0.95, 3.45);
@@ -960,15 +947,13 @@ export function buildArwing(opts = {}) {
   // 6 articulated mechanical thrust-vectoring petals around the main nozzle
   const mainPetalRig = new THREE.Group();
   mainPetalRig.position.set(0, 0.04, 4.44);
-  const vaneMat = toonMat(DARKWING, { flat: true });
   for (let p = 0; p < 6; p++) {
     const a = (p / 6) * TAU;
     const hinge = new THREE.Group();
     hinge.position.set(Math.cos(a) * .78, Math.sin(a) * .78, -.2);
     hinge.rotation.z = a;
-    const petal = vane(vaneMat, .18, .44, .68);
-    petal.position.z = .34;
-    hinge.add(petal);
+    // The Blender shoe's origin is the bearing, positive Z is aft.
+    mount(hinge,'Vector',0,0,0);
     mainPetalRig.add(hinge);
   }
   hull.add(mainPetalRig);
@@ -1052,6 +1037,7 @@ export function buildArwing(opts = {}) {
       }
     }
     wg.add(blade);
+    leadingEdge(wg,mount,span,sweep,chord);
 
     // Live articulated trailing-edge aileron control surface!
     const flapPivot = controlSurface(span,sweep,chord,WING);
@@ -1085,9 +1071,7 @@ export function buildArwing(opts = {}) {
 
     // Escort (NOVA) heavy armored twin-boom engine nacelles WITH live emerald plasma plumes!
     if (variant === 'escort') {
-      const boom = taperBox(0.70, 0.56, 0.92, 0.68, 3.75, WING, { map: hullTex, topPinch: 0.8 });
-      boom.position.set(2.55, 0.04, 0.55);
-      wg.add(boom);
+      mount(wg,'Nacelle',2.55,.04,.86);
       mount(wg,'Nozzle',2.55,.04,2.69).scale.setScalar(.91);
       const boomNoz = cyl(.32, .38, .45, 24, DARKNAVY, { flat: true });
       boomNoz.rotation.x = Math.PI / 2;
@@ -1155,6 +1139,11 @@ export function buildArwing(opts = {}) {
       canard.rotation.y = s * -0.45;
       canard.rotation.z = s * 0.15;
       hull.add(canard);
+      if (variant === 'hunter') {
+        const sensor=mount(hull,'Pitot',s*1.126,.034,-3.029,s);
+        sensor.scale.set(s*.75,.66,.649);
+        sensor.rotation.y=-s*.212;
+      }
     }
   }
   if (isRival) {

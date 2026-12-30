@@ -166,12 +166,14 @@ export function shieldBattery() {
   integrateWorks(block,assembly('Bunker shields',red,alloy,({fit,box,pipe})=>{
     for(const s of sides){
       fit('Muzzle',s*1.17,.23,6.31,1.2);
+      fit('Jacket',s*1.17,.23,4.469,1.211,1.211,1.228);
+      fit('Skirt',s*3.307,.467,-1.381,.906,1.729,.94,0,s*Math.PI/2);
       fit('Louvre',s*1.92,1.989,-.31,1.42,.7,1.35);
       fit('Hub',s*3.32,0,0,1.21,1.21,.91,0,s*Math.PI/2);
       pipe(steel,[s*2.61,.87,2.16],[s*1.31,.38,4.72],.135);
       box(red,s*2.75,.26,-2.21,.226,2.36,.72);
     }
-    fit('Optic',0,1.231,2.326,.665);
+    fit('Stereo',0,1.231,2.326,.855,.923,.884);
   }));
   return block;
 }

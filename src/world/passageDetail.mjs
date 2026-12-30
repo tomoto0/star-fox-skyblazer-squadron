@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { reliefMap } from './bedrock.mjs';
+import { shoulderX, ventBay } from './portalWorks.mjs';
 import { skyNoise } from './skyMeshes.mjs';
 
 // All trim is baked into the existing section buffers. These are ribs,
@@ -55,7 +56,9 @@ export function machineGallery(course,p,solid,lights) {
           tube(lights,at(.74,height,.58),at(.79,height,.58),.78,glow);
         }
       }
-      if (i%6===2 || i%6===3 || i%6===4) {
+      if(i%12===3){
+        ventBay(solid,a,b,course.wave,side);
+      }else if (i%6===2 || i%6===3 || i%6===4) {
         plaque(solid,at,.03,-.29,.97,.29,.24,iron,joint);
         for (let k=0;k<7;k++) {
           const v=-.245+k*.075;
@@ -307,7 +310,7 @@ export function geology(course,p,solid,lights,flow,rock) {
           if ((i+sign)%5<4) lights.quad(q(a,.25,.6),q(b,.25,.6),q(b,.67,.6),q(a,.67,.6),glow,.94);
         }
         if ((i+sign)%4===0) {
-          const x=a.x+side*(a.w*.51);
+          const x=shoulderX(p,a,a.s,side,3.5,a.w*.51);
           stack(p,solid,x,a.rim-3,-a.s,3.5,6+3*Math.sin(i),highlight,crown,i);
         }
         if (river || wave===6) {

@@ -4,6 +4,7 @@ import { machineGallery, geology, flowMaterial, finalGallery } from './passageDe
 import { bulkheads, outcrops } from './inlays.mjs';
 import { polarGallery } from './polar.mjs';
 import { revetment, sill, thresholds } from './portals.mjs';
+import { portalRelief } from './portalWorks.mjs';
 import { bevel, bluffWidth } from './course.mjs';
 
 // Build each surface in a single buffer. Only the moving lock assemblies and
@@ -436,7 +437,10 @@ export function buildCourse(course,rock,stoneMaterial,armorTexture=null) {
     }
     fullGame: if (course.wave>=17 && course.wave<=21) polarGallery(course,p,body,lights,contour);
     else if (course.wave>=14 && course.wave<=16) finalGallery(course,p,body,lights,contour);
-    if(!p.open)thresholds(p,body,lights,contour,rock,course.wave);
+    if(!p.open){
+      thresholds(p,body,lights,contour,rock,course.wave);
+      portalRelief(course,p,body,lights,contour,rock);
+    }
     if (course.wave>=25) orbitalFrame(p,body,lights,course.wave===26);
     else if (!p.open) plinth(p,body,lights,rock);
     body.attach(p.group,mat,'Passage');
