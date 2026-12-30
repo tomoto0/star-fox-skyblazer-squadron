@@ -63,6 +63,7 @@ export class DamageEffects {
     if(material==='orbit')return;
     const g=this.game, fx=g.particles, {x,z}=p, size=large?1.24:.76;
     this.sound.surface(material,x-g.player.x,z-this.playerZ,true);
+    fx.wash?.burst(x,z,material,large);
     if(material==='water'){
       fx.splash(x,z);
       for(const side of [-1,1]){

@@ -1,4 +1,5 @@
 import { Fragments, strata, alloy } from '../refit/fragments.mjs';
+import { GroundWash } from '../refit/groundWash.mjs';
 import { Ejecta } from '../refit/ejecta.mjs';
 import { BlastVolume } from '../refit/energy.mjs';
 import { ripple, shell, waveMaterial } from '../refit/shockwave.js';
@@ -17,7 +18,8 @@ export class Particles {
     this.combustion = new BlastVolume();
     this.fragments=new Fragments();
     this.ejecta=new Ejecta();
-    scene.add(this.combustion,this.fragments,this.ejecta);
+    this.wash=new GroundWash();
+    scene.add(this.combustion,this.fragments,this.ejecta,this.wash);
     this.budgetScale = 1.0;
     this.geo = new THREE.BufferGeometry();
     this.pos = new Float32Array(MAX * 3);
@@ -121,6 +123,7 @@ export class Particles {
     this.combustion.resetBursts();
     this.fragments.resetBursts();
     this.ejecta.clearBursts();
+    this.wash.clearWash();
     for (const pool of [this.ringPool, this.addSprites, this.normSprites])
       for (const item of pool) item.visible = false;
     this.activeCount = this.head = this._addHead = this._normHead = 0;
@@ -537,7 +540,8 @@ export class Particles {
     this.ring(x, 0.7, z, { color: 0xbfe0ff, radius: 10, dur: 0.7, horizontal: true, opacity: 0.5 });
   }
 
-  update(dt,scroll=0) {
+  update(dt,scroll=0,ship=null,floor=null) {
+    this.wash.advance(dt,scroll,ship,floor,this.budgetScale);
     this.combustion.advance(dt);
     this.fragments.advance(dt,scroll);
     this.ejecta.advance(dt,scroll);

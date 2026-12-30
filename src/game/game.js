@@ -1192,7 +1192,10 @@ export class Game {
       vzBias: opts.vzBias ?? (pos.z > -140 ? 34 : 18),
       profile: this.zone?.id,
     });
-    if(low)this.terrain.impactMark(pos, big, opts);
+    if(low){
+      this.terrain.impactMark(pos, big, opts);
+      this.particles.wash.burst(pos.x,pos.z,floor,big);
+    }
     if(low && floor==='water')this.particles.splash(pos.x, pos.z);
     audio.explosion(big,pos.x-this.player.x,Math.abs(pos.z-PLAYER_Z));
     const closeFactor = pos.z > -120 ? 1.35 : 1.0;
@@ -2445,7 +2448,8 @@ export class Game {
       this.hazards.update(this,audio,scroll);
     this.props.update(dt, scroll);
     this.atmosphere.update(dt, scroll, this.player);
-    this.particles.update(dt,scroll);
+    const skimming=playing && this.state==='playing' && !this._pendingClear && this.player.y<12;
+    this.particles.update(dt,scroll,skimming?this.player:null,skimming?surface(this.zone?.id):null);
     this.debris.update(dt,this.damageFX);
 
     if (this.state === 'title') {
@@ -2510,11 +2514,6 @@ export class Game {
           this.comboTimer -= dt;
           if (this.comboTimer <= 0) this._breakCombo();
         }
-      }
-
-      // Dramatic low-altitude water wake & spray rings (STAR_FOX_1.jpeg)
-      if (this.zone?.water && this.player.y < 9.0 && Math.random() < dt * 18) {
-        this.particles.splash(this.player.x + rand(-3, 3), PLAYER_Z + rand(2, 7));
       }
     }
 

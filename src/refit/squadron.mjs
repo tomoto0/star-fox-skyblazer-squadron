@@ -15,6 +15,54 @@ export function isFighter(type){return Object.hasOwn(observers,type)||!!wingDesi
 
 // Positions are expressed at a twenty-unit wingspan. The same outer
 // transform scales the wing stations, thrust sockets, wingtips and lights.
+// Both hinge lines ride in the same geometry. Keep the rest position and
+// the full extension in immutable buffers. Only the weight belongs to a ship.
+function shutters(type,spec,eye,gunZ){
+  const heavy=type==='bomber'||type==='strafer';
+  const rail=type==='sniper'||type==='lancer';
+  const span=type==='bomber'?5.868:4.549;
+  const length=rail?1.45:heavy?.768:1.08;
+  const hinge=gunZ+length*2.72;
+  const x=eye?2.184:span+.606;
+  const g=assembly(type+' articulated covers',spec.paint,spec.metal,({fit})=>{
+    for(const s of sides){
+      if(eye){
+        fit('Finder',x*s,1.883,-3.776,s*1.161,1.114,1.344,0,Math.PI);
+      }else{
+        const a=spec.stations[1],b=spec.stations[2];
+        const w=T.MathUtils.clamp((span/20-a[0])/(b[0]-a[0]),0,1);
+        const y=20*(a[3]+w*(b[3]-a[3]))-1.28;
+        fit('Shroud',s*x,y,hinge,s*(heavy?1.36:1),heavy?1.36:1.18,length);
+      }
+    }
+  });
+  const geo=g.geometry;
+  if(!geo.morphAttributes.position){
+    const open=geo.attributes.position.clone();
+    const a=eye?.48:rail?.44:heavy?.52:.657;
+    const c=Math.cos(a),d=Math.sin(a);
+    for(let i=0;i<open.count;i++){
+      const s=Math.sign(open.getX(i));
+      const u=s*open.getX(i)-x;
+      if(eye){
+        const v=open.getY(i)-1.883;
+        open.setXYZ(i,s*(x+u*c-v*d+.38),1.883+v*c+u*d+.45,open.getZ(i)-.22);
+      }else{
+        const z=open.getZ(i)-hinge;
+        open.setXYZ(i,s*(x+c*u-d*z),open.getY(i),hinge+d*u+c*z);
+      }
+    }
+    const pose=new T.BufferGeometry();
+    pose.setAttribute('position',open);
+    pose.computeVertexNormals();
+    geo.morphAttributes.position=[open];
+    geo.morphAttributes.normal=[pose.attributes.normal];
+  }
+  g.updateMorphTargets();
+  g.name='Deployable covers';
+  return g;
+}
+
 function glassFrames({pipe,cable},paint){
   const hoops=[[-3.92,1.24,.76,1.34],[-1.84,1.64,1.22,1.68],[-.4,1.78,1.3,1.66],[.96,1.48,1.06,1.6]];
   for(const i of [0,2,3]){
@@ -57,7 +105,7 @@ function fuselage(type,shape,gunZ){
       pipe(steel,[u,y,-3.394],[u,y,z],.463,12,.322);
       pipe(dark,[u,y,z+.387],[u,y,z-1.04],.301,12,.279);
       fit('Muzzle',u,y,gunZ+.287,.688,.688,.75,0,Math.PI);
-      for(let j=0;j<4;j++)hoop(j===0?gold:steel,u,y,-3.982-.29*j,.439,.12,.122,12);
+      for(let j=0;j<4;j++)hoop(j===0?gold:steel,u,y,-3.982-.29*j,.439,.12,.122,9);
       // Two hydraulics running along the fairing and recessed afterbody.
       cable(steel,[[s*2.05,1.099,-2.435],[s*2.164,1.341,.097],[s*2.18,.78,3.244],[x,.57,5.48]],.115,7);
       cable(gold,[[s*.95,1.388,2.261],[s*1.052,1.361,3.887],[s*1.533,.617,4.521],[s*2.48,.124,5.216]],.077);
@@ -163,7 +211,15 @@ export function flightEnemy(type,def,sprite){
     }
     const [span,front,back,height]=spec.stations.at(-1);
     for(const s of sides){
-      const tip=assembly(type+' movable tips',spec.paint,spec.metal,({fit})=>fit('Rake',0,0,0));
+      const tip=assembly(type+' movable tips',spec.paint,spec.metal,({fit})=>{
+        fit('Rake',0,0,0);
+        const swept=type==='lancer'||type==='sniper'||type==='harrier';
+        const low=type==='ray'||type==='phantom'||type==='seeker';
+        // Mount the rudder in the thick, inboard part of the winglet.
+        // The whole assembly still banks about its original hinge.
+        fit('Rudder',.752,low?-.043:.083,.359,1.1,low?-.94:swept?1.54:1.173,
+          swept?-.87:.811,0,0,low?.47:-.36);
+      });
       tip.name=s===1?'combatWingL':'combatWingR';
       const prev=spec.stations.at(-2);
       const seam=.043;
@@ -177,6 +233,7 @@ export function flightEnemy(type,def,sprite){
       flare('combatWeaponGlow',s*x,20*(inner[3]+f*(outer[3]-inner[3]))-1.28,gunZ-.126,2.238);
     }
   }
+  frame.add(shutters(type,spec,eye,gunZ));
   const detail=skinDetail(type,spec,eye);
   detail.name='Near-field fittings';
   frame.add(detail);
@@ -228,9 +285,9 @@ function skinDetail(type,spec,eye){
       const x=s*3.3;
       for(let j=0;j<12;j++){
         const a=j*tau/12;
-        hoop(j%3===0?gold:steel,x,-.32,6.571,1.163,.195,.513,3,a+.034,.416);
+        hoop(j%3===0?gold:steel,x,-.32,6.571,1.163,.195,.513,2,a+.034,.416);
         const u=x+1.021*Math.cos(a),v=-.32+1.021*Math.sin(a);
-        pipe(dark,[u,v,6.276],[u,v,6.478],.078,6);
+        pipe(dark,[u,v,6.276],[u,v,6.478],.078,5);
       }
       if(eye){
         // Restricted to the near detail pass, above the edge of the

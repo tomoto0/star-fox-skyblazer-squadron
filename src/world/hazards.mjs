@@ -368,6 +368,7 @@ export class HazardField {
             particles.ring(p.x,1,p.z,{horizontal:true,radius:39,dur:.86,color:a.shape.tint});
             particles.emit(p.x,1,p.z,{count:52,life:1.16,speed:27,vy:31,gravity:-78,size:3.7,
               color:hot?0xff913a:0xe2fcff,color2:hot?0xff5b19:0x6acdfe});
+            particles.wash?.burst(p.x,p.z,hot?'lava':'water',true);
             if(hot)particles.fireball(p.x,4,p.z,1.12,0xff913a);
             else particles.splash(p.x,p.z);
           }

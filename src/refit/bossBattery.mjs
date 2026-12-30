@@ -204,5 +204,5 @@ export function buildBattery(wave,tint) {
       if(wave===16)g.rotation.z=t*.18+wind*.28+recoil*.04;
     }
   }
-  return {pair,port,animate};
+  return {pair,port,animate,tint};
 }

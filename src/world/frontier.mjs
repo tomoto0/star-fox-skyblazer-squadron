@@ -1,3 +1,4 @@
+import { beacon, aqueduct, chimneys, sunGate, gantry, iceSpurs } from './monuments.mjs';
 import { skyline, specimen } from './outcrops.mjs';
 import { waterBindings, mirrorGLSL } from './waterMirror.mjs';
 import { sprigAtlas } from './sprigs.mjs';
@@ -27,7 +28,8 @@ function template(type) {
 
 // Static cliff faces, individual leaves and far scenery share one
 // indexed mesh per section. Kind 1 = foliage, 2 = falling water, 3 = lava,
-// 4 = self-lit detail, 5 = pitted orbital iron, 6 = whitewater, 7 = volcanic ash, 8 = scoria, 9 = surf. Positions are local to avoid swimming textures.
+// 4 = self-lit detail, 5 = pitted orbital iron, 6 = whitewater, 7 = volcanic ash, 8 = scoria, 9 = surf.
+// 10 = machined metal, 11 = beacon or illuminated inlay, 12 = ice. Positions are local to avoid swimming textures.
 export class Landscape {
   constructor(seed) {
     this.rand=scatter(seed);this.detail=scatter(seed^0x7849ab);this.xyz=[];this.rgb=[];this.kind=[];this.index=[];this.local=[];this.detailRuns=[];
@@ -210,11 +212,12 @@ export function vistaMaterial(clock) {
       attribute float kind;
       attribute vec2 nature, bend;
       uniform float clock;
-      varying vec3 pos,n,c;
+      varying vec3 pos,n,c,toEye;
       varying float type;
       varying vec2 coord;
       void main(){
         pos=position;c=color;n=normal;type=kind;coord=nature;
+        toEye=cameraPosition-(modelMatrix*vec4(position,1.)).xyz;
         if(kind==1. && bend.y>0.){
           float t=clock*1.49+bend.y*5.1;
           float surge=.46+.41*sin(.52*t)+.18*sin(1.51*t-.68*bend.x);
@@ -275,7 +278,7 @@ export function vistaMaterial(clock) {
       ${mineralGLSL}
       uniform sampler2D sprigs;
       uniform float fogEnd;uniform vec3 fogTint;
-      varying vec3 pos,n,c;
+      varying vec3 pos,n,c,toEye;
       varying float type;
       varying vec2 coord;
       void main() {
@@ -431,7 +434,23 @@ export function vistaMaterial(clock) {
             col=mix(vec3(.036,.26,.32),vec3(.89,1.12,1.2),smoothstep(.33,.89,mist.b*.73+fine*.56));
           }
         }
-        if(type>8.5){
+        if(type>11.5){
+          vec3 viewDir=normalize(toEye);
+          float fresnel=pow(max(0.,1.-abs(dot(viewDir,N))),3.);
+          float frost=smoothstep(.51,.8,d*.41+fine*.29+warp.x*.42);
+          float rift=1.-smoothstep(.01,.06,abs(.58-d-.151*warp.y));
+          col=c*(.61+.31*diff+.44*frost)+vec3(.18,.35,.47)*fresnel;
+          col+=vec3(.22,.33,.41)*rift*(.34+.46*fine);
+        }else if(type>10.5){
+          float sweep=pow(max(0.,cos(2.3*clock-coord.x)),12.);
+          float pulse=.85+2.1*sweep;
+          if(coord.y>1.)pulse=1.35+.72*sin(pos.y*.1-clock*4.)+.62*fine;
+          col=c*pulse;
+        }else if(type>9.5){
+          float patina=.81+.13*warp.x+.12*fine;
+          float glint=pow(abs(dot(N,normalize(vec3(.35,.63,.65)))),8.);
+          col=c*patina*(.53+.59*diff)+.36*vec3(.54,.69,.81)*glint;
+        }else if(type>8.5){
           vec2 coast=pos.xz*.103+vec2(.03,-.08)*clock;
           vec4 lip=texture2D(mineral,coast*.52+.064*warp);
           vec4 bubbles=texture2D(mineral,coast*vec2(1.91,1.18)+.16*lip.rb);
@@ -588,7 +607,8 @@ export function buildFrontier(chunk,zone,ordinal,wave,collide,material,floor) {
           collide(x,y+r*.312*j,z,r*Math.sqrt(1-(j*.39)**2)*.97,r*.158,15);
       }
       if(ordinal%3===0){
-        for(let i=0;i<4;i++) {
+        if(s===(wave===26?-1:1))gantry(g,s*402,86,-155,122,s,ordinal*.74+wave,true);
+        else for(let i=0;i<4;i++) {
           g.put('hoop',s*364,78,-184-9*i,162,162,107,C(i===3?zone.rock.rim:0x5e526f),i===3?4:0,.67,s*.86,.22);
         }
       }
@@ -608,6 +628,11 @@ export function buildFrontier(chunk,zone,ordinal,wave,collide,material,floor) {
         // Layout and collision RNG stay independent of the sculpt.
         if(i===5||i===7)skyline(g,i===5?'Horn':'Jointed',s*(x+47),z,r*.91,height*1.24,ordinal*.94+i,zone);
         g.pillar(s*x,z,height,r,zone,close?collide:null);
+        if(i===3 && ordinal%3===2 && s===(ordinal%2?1:-1)){
+          if(jade)aqueduct(g,s*x,height-2,z,s);
+          if(mesa)sunGate(g,s*x,height-1,z,s,ordinal);
+          if(lava)chimneys(g,s*x,height-3,z,s,ordinal);
+        }
         if(jade) {
           if(close){
             riverShelf(g,s*x,z,r,s,ordinal*1919+137*i+287*s);
@@ -643,7 +668,7 @@ export function distantLandmarks(chunk,zone,ordinal,wave,material) {
   const variant=wave%3,night=wave>=13;
   const s=(ordinal+wave)%2?-1:1;
   const x=s*(270+g.rand()*98), z=-145;
-  const rock=C(zone.rock.base),rim=C(zone.rock.rim),lamp=C(night?0x70fffe:0xffdb81);
+  const lamp=C(night?0x70fffe:0xffdb81);
   for(const trap of hazardPlan(wave,ordinal))if(trap.kind==='rock'){
     g.bridge(-trap.s,zone.rock);
     for(const side of [-1,1])g.pillar(side*225,-trap.s,161,57,zone,null);
@@ -660,20 +685,24 @@ export function distantLandmarks(chunk,zone,ordinal,wave,material) {
       (high?266:191)+65*Math.cos(yaw*2),yaw+2.9,zone);
   }
   if(zone.id==='sea'){
-    const station=coastalStation((ordinal+variant)%3);
     const rise=ordinal%2?94:52;
     // Footings sink into a stepped headland outside the playable bounds.
     g.pillar(x,z,rise,76,zone,null);
     g.pillar(x-33,z-22,rise-7,41,zone,null);
     g.pillar(x+32,z+23,rise-5,44,zone,null);
-    station.position.set(x,rise-1,z);
-    station.rotation.y=-s*.62;
-    station.scale.setScalar(1.32);
-    chunk.add(station);
+    if(ordinal%3===2)beacon(g,x,rise-1,z,wave+ordinal*.3);
+    else{
+      const station=coastalStation((ordinal+variant)%3);
+      station.position.set(x,rise-1,z);
+      station.rotation.y=-s*.62;
+      station.scale.setScalar(1.32);
+      chunk.add(station);
+    }
   } else if(zone.id==='gorge'){
     const r=65+8*variant, h=92+27*variant+g.detail()*46;
     g.pillar(x,z,h,r,zone,null);
     meadow(g,g.detail,x,h-.6,z,r*.63,wave,7);
+    if(ordinal%3===2)aqueduct(g,x-s*13,h-2,z,s);
     cataract(g,g.detail,x-s*r*.45,h+2,z,s,r*.53,r*.61);
   } else if(zone.id==='ember'){
     clinkerField(g,scatter(822+ordinal*41),-1);
@@ -682,19 +711,21 @@ export function distantLandmarks(chunk,zone,ordinal,wave,material) {
       stratovolcano(g,g.detail,s*324,-181,191,h,wave);
     }else {
       g.colonnade(x,z,74+g.detail()*81,zone);
-      g.pillar(x+s*87,z-91,142+g.detail()*65,67,zone,null);
+      const rise=142+g.detail()*65;
+      g.pillar(x+s*87,z-91,rise,67,zone,null);
+      if(ordinal%2===0)chimneys(g,x+s*87,rise-3,z-91,s,wave+ordinal);
     }
   } else if(zone.id==='dune'){
     g.pillar(x+s*62,z-63,99+variant*34,104,zone,null);
-    for(let j=0;j<5;j++){
-      const h=70+variant*13+38*Math.sin(j*.82);
-      g.put('box',x+j*22*s,h*.45,z+j*29,19,h,21,rock,0,.21,.67,s*.22);
-      g.put('box',x+j*22*s,h*.92,z+j*29,25,6,27,rim,0,.21,.67,s*.22);
-      g.put('box',x+j*22*s,h*.87,z+j*29,21,1.66,23,lamp,4,.21,.67,s*.22);
-    }
+    const site=s*Math.max(318,Math.abs(x));
+    if(ordinal%3===2)sunGate(g,site,0,z+59,s,ordinal+wave);
+    else g.colonnade(site,z+72,68+14*variant,zone);
   } else {
-    // The polar banks already occupy three depth layers on these routes.
-    if(wave%2===0)g.put('hoop',x,183,z,96,96,114,lamp,4,.87,s*.3,.35);
+    fullGame: if(ordinal%3===2){
+      const center=s*378;
+      iceSpurs(g,center,0,z,wave+ordinal);
+      gantry(g,center,193,z,97,s,ordinal*.7+wave,false);
+    }else if(wave%2===0)g.put('hoop',x,183,z,96,96,114,lamp,4,.87,s*.3,.35);
   }
   g.finish(chunk,material);
 }

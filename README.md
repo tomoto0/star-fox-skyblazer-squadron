@@ -38,6 +38,15 @@ PORT=4173 node server.mjs
 
 `file://`から`index.html`を直接開く方式は、ES Modulesおよびアセット読み込みのためサポートしていません。動画の部分配信には付属の`server.mjs`を使用してください。`npm test`で戦闘バランス、衝突、3Dモデル、動画配信を検証できます。
 
+## Flight 37 · Moving weapons, landmarks and low passes
+
+- The thirteen aircraft types deploy individual gun covers or sensor housings before firing. Each clone has its own animation weight and shares the geometry for both poses.
+- Nine bosses open cooling vanes on their moving weapon mounts. Electric arcs follow the same muzzle as the shot, including the core fallback. The warning lines, shot timing, damage and collision volumes use the existing combat rules.
+- Look for a coastal light, a mossy aqueduct, volcanic vents, sandstone sun gates, glacial spires and an orbital array. Each is part of its section's scenery mesh and stays outside the flight path.
+- Low passes leave separate trails on each side. The wake changes with the surface, speed and altitude. Surfacing animals and wrecks can throw up a crown of spray. The trails and splashes share one reusable mesh.
+- Open `tools/skyworks.blend` to inspect the sixteen Blender parts. Save manual edits separately. Running `blender -b -t 2 --python-exit-code 1 -P tools/skyworks.py` rebuilds that file and `src/refit/skyworksData.mjs`. Restart the server to reload the bundle.
+- Run `node --test tools/tests/flight37.mjs` to check the meshes, firing points, scenery placement and wake continuity.
+
 ## Flight 36 · Squadron, ground defences and tunnel entrances
 
 - Six hinged exhaust petals and the armoured leading edges follow each aircraft's original controls and wing profile. The four silhouettes use split dorsal fins, swept sensor blades, a segmented radome with outboard engines, or twin ramjets. The optional interceptor pods have their own hulls and rotating scanner rings.

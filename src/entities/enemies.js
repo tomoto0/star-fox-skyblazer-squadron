@@ -346,7 +346,8 @@ export class Enemies {
           n.material = n.material.clone();
           n.material.userData.shared = false;
         }
-        if (n.name === 'Near-field fittings') visual.detail=n;
+        if (n.name === 'Deployable covers') visual.covers=n;
+        else if (n.name === 'Near-field fittings') visual.detail=n;
         else if (n.name === 'combatEngineGlow') visual.engineGlows.push(n);
         else if (n.name === 'combatEngineCollar') visual.engineCollars.push(n);
         else if (n.name === 'combatEnginePlume') visual.enginePlumes.push(n);
@@ -3084,8 +3085,19 @@ export class Enemies {
     const attackBand = e.mesh.position.z > -270 && e.mesh.position.z < -30;
     const imminent = attackBand && e.fireCd > 0 && e.fireCd < 0.45;
 
+    if(v.covers){
+      const cover=v.covers;
+      const weight=cover.morphTargetInfluences;
+      // Lead the light by a fraction of a second. When the gun reloads,
+      // let the fairing settle instead of snapping it back over the barrel.
+      const opening=attackBand && e.fireCd>=0 ? clamp((.65-e.fireCd)/.43,0,1):0;
+      weight[0]=damp(weight[0],opening,opening>weight[0]?13:7.6,dt);
+      cover.visible=imminent || !!v.detail?.visible || weight[0]>.05;
+    }
+
     // Articulated agile wingtip stabilizers flex smoothly with bank angle & barrel-rolls
-    const wingFlex = clamp(e.mesh.rotation.z * 0.25, -0.35, 0.35) + (e.rollBurst > 0 ? 0.22 : 0);
+    const deploy=v.covers?.morphTargetInfluences[0]??0;
+    const wingFlex = clamp(e.mesh.rotation.z * 0.25, -0.35, 0.35) + (e.rollBurst > 0 ? 0.22 : 0) + .21*deploy;
     if (v.wingL) v.wingL.rotation.z = wingFlex;
     if (v.wingR) v.wingR.rotation.z = -wingFlex;
 

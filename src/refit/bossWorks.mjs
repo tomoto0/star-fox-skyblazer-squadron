@@ -1,3 +1,4 @@
+import { radiators } from './induction.mjs';
 import { Group } from 'three';
 import { casting } from './workshop.mjs';
 import { machine } from './machining.mjs';
@@ -236,6 +237,7 @@ export function fitMechanisms(boss,rig,w){
   const right=body(w,paintwork),left=right.clone();
   left.scale.x=-1;
   root.add(right,left);
+  const openShutters=radiators(rig,w,paintwork);
   const flywheels=[];
   const [radius,z]=mounts[w];
   for(const part of rig.pair){
@@ -271,6 +273,7 @@ export function fitMechanisms(boss,rig,w){
     boss.segs[i].add(band);
   }
   return function articulate(t,wind,recoil){
+    openShutters(t,wind,recoil);
     for(let i=0;i<flywheels.length;i++){
       const wheel=flywheels[i];
       wheel.rotation.z=(i%2?1:-1)*(t*(w===16?.09:w===6?.61:.31)+wind*.61);

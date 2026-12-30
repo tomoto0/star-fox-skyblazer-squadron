@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ArcField } from '../refit/arcField.mjs';
 import { PressureWave } from './pressureWave.mjs';
 import { fitMechanisms } from '../refit/bossWorks.mjs';
 import { buildBattery } from '../refit/bossBattery.mjs';
@@ -128,13 +129,14 @@ export class BossArsenal {
     const parent=boss.segs?.[0] ?? boss.group;
     parent.add(...this.rig.pair);
     this.articulate=fitMechanisms(boss,this.rig,wave);
+    this.arcs=new ArcField(this.spec.color);
     this.paths=guides(this.spec.color);
     this.pulse=shock(this.spec.color);
     this.fx=new THREE.Group();
     this.vents=ventMarkers(boss.weakpoints.length);
     this.pose=new THREE.Object3D();
     this.front=new PressureWave(wave,this.spec.color);
-    this.fx.add(this.paths.lines,this.pulse,this.vents,this.front.mesh,this.front.guide);
+    this.fx.add(this.arcs.mesh,this.paths.lines,this.pulse,this.vents,this.front.mesh,this.front.guide);
     this.fx.visible=false;
     boss.scene.add(this.fx);
     this.center=new THREE.Vector3();
@@ -146,6 +148,7 @@ export class BossArsenal {
     this.index=0;
     this.vent=0;
     this.recoil=0;
+    this.opening=0;
   }
 
   // Attach the warning and the shot to the same joint, even when the
@@ -174,9 +177,11 @@ export class BossArsenal {
       if (this.plan===this.front && !this.front.launched) this.index--;
       this.plan=null;
       this.front.reset();
+      this.arcs.reset();
       this.paths.flush(0,boss.time);
       boss.specialCd=Math.max(boss.specialCd,cfg.warm+.38);
       this.fx.visible=false;
+      this.opening=0;
       this.rig.animate(boss.time,0,this.recoil);
       this.articulate(boss.time,0,this.recoil);
       game.hud.setVolley();
@@ -195,8 +200,12 @@ export class BossArsenal {
       game.particles.weaponTelegraph(this.center.x,this.center.y,this.center.z,cfg.color,1.45);
     }
     const power=this.plan ? Math.min(1,1-Math.max(0,boss.specialCd)/cfg.warm) : 0;
-    this.rig.animate(boss.time,power,this.recoil);
-    this.articulate(boss.time,power,this.recoil);
+    // Let the vanes recover after the last round. The next lock still
+    // begins with the full warning interval and its authored trajectory.
+    this.opening=this.plan ? power : Math.max(0,this.opening-2.45*dt);
+    this.rig.animate(boss.time,this.opening,this.recoil);
+    this.articulate(boss.time,this.opening,this.recoil);
+    this.arcs.begin(dt);
     this.fx.visible=!!this.plan || this.recoil>0;
     if (this.plan) {
       // Keep a clear beat around a special. Normal weapons resume after
@@ -209,6 +218,7 @@ export class BossArsenal {
       const isFront=this.plan===this.front;
       let finished;
       if (isFront) {
+        if (!this.front.launched) this.arcs.arm(this.center,0,power,elapsed>=0);
         if (boss.droneCd!=null) boss.droneCd=Math.max(1.9,boss.droneCd);
         if (elapsed>=0 && !this.front.launched) {
           this.pulse.position.copy(this.center);
@@ -221,6 +231,10 @@ export class BossArsenal {
         for(let i=this.next;i<this.plan.length;i++) {
           const s=this.plan[i], delay=s.at-elapsed;
           const src=this.origin(s.port);
+          // Use the same physical outlet as the actual shot. A submerged
+          // turret or either of the axial weapons falls back to the core.
+          if(delay<cfg.warm) this.arcs.arm(src,src.equals(this.center)?0:s.port,
+            1-Math.max(0,delay)/cfg.warm,delay<=0);
           const dst=this.to.set(this.lock.x+s.x,this.lock.y+s.y,this.lock.z);
           if (delay>0) {
             if (delay<=cfg.warm && (s.type==='rail'||s.type==='bolt'||s.type==='plasma'||s.type==='wave'||s.type==='superwave'||s.type==='heavy'||s.type==='venom'))
@@ -250,6 +264,7 @@ export class BossArsenal {
         boss.specialCd=cfg.rest-.25*(game._bossPhaseNum-1);
       }
     }
+    this.arcs.flush(boss.time);
     this.paths.flush(.53+.47*power,boss.time);
     this.pulse.visible=power>0 || this.recoil>0;
     if (this.pulse.visible) {

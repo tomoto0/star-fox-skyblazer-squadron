@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { GroundWash } from '../../src/refit/groundWash.mjs';
 import { Ejecta } from '../../src/refit/ejecta.mjs';
 import assert from 'node:assert/strict';
 import * as T from 'three';
@@ -146,8 +147,9 @@ test('Weather fronts reuse distinct cloud meshes, relay scans do not rotate the 
 
 test('A wave change cancels pending fireballs, smoke, projectiles and fragments before pool reuse',()=>{
   const combustion=new BlastVolume(),fragments=new Fragments(),ejecta=new Ejecta();
+  const wash=new GroundWash();
   const fx={
-    ejecta,
+    wash,ejecta,
     _pending:[{t:.05,fn(){assert.fail('stale blast')}}], combustion,fragments,
     ringPool:[{visible:true}],addSprites:[{visible:true}],normSprites:[{visible:true}],
     points:{visible:true},geo:{attributes:{size:{}}},activeCount:2,
@@ -158,7 +160,13 @@ test('A wave change cancels pending fireballs, smoke, projectiles and fragments 
   ejecta.launch(3,24,-101,1,10,61,2,.7,0xfff0b1,1,-33);
   ejecta.advance(.1,46);
   assert(combustion.visible && fragments.visible && ejecta.visible);
+  wash.burst(3,-101,'water',true);
+  wash.advance(.1,46);
+  assert(wash.visible);
   Particles.prototype.clear.call(fx);
+  wash.advance(.1,46);
+  assert(!wash.visible);
+  assert.equal(wash.geometry.drawRange.count,0);
   assert.deepEqual(Array.from(fx.activeIndex),[-1,-1]);
   assert.equal(fx.activeCount+fx._pending.length,0);
   assert(!fx.points.visible && !fx.ringPool[0].visible && !fx.addSprites[0].visible && !fx.normSprites[0].visible);
