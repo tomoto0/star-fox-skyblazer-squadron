@@ -1,3 +1,5 @@
+import { proximityMine } from '../refit/ordnance.mjs';
+import { flightKit, controlSurface, upperDeck, fuseSkin } from '../refit/flightkit.mjs';
 import { interceptor } from '../refit/interceptor.mjs';
 import { radarDish, perimeter } from '../world/relay.mjs';
 import { combatPlates } from '../refit/frontierFleet.mjs';
@@ -809,6 +811,7 @@ export function buildArwing(opts = {}) {
   const GLASS = isRival ? 0xff3b58 : CANOPY;
   const GLASS_EM = isRival ? 0xb51832 : 0x1e88c8;
   const hullTex = isRival ? shipArmorTex : arwingPanelTex;
+  const mount = flightKit(WING, BODY, DARKWING);
 
   const g = new THREE.Group();
   const hull = new THREE.Group();
@@ -837,9 +840,8 @@ export function buildArwing(opts = {}) {
     const intake = taperBox(0.48, 0.48, 0.72, 0.70, 2.65, DARKNAVY, { map: shipArmorTex, topPinch: 0.82 });
     intake.position.set(s * 1.15, 0.06, 1.45);
     hull.add(intake);
-    const intakeTrim = box(0.18, 0.52, 0.24, variant === 'hero' ? 0xe5b842 : WING, { flat: true });
-    intakeTrim.position.set(s * 1.20, 0.06, 0.14);
-    hull.add(intakeTrim);
+    mount(hull, 'Intake', s * 1.15, .06, .14, s);
+    mount(hull, 'Service hatch', s * 1.22, .431, 2.27, s);
     const intakeGlow = box(0.14, 0.24, 1.05, 0x0f2538, { emissive: ENG, emissiveIntensity: 2.0, flat: true });
     intakeGlow.position.set(s * 1.46, 0.08, 1.72);
     hull.add(intakeGlow);
@@ -847,11 +849,9 @@ export function buildArwing(opts = {}) {
     // Articulated dorsal air-brake flap (hinges upward with glowing deceleration light on Brake!)
     const brakePivot = new THREE.Group();
     brakePivot.position.set(s * 0.78, 0.72, 1.05);
-    const brakeBlade = taperBox(0.56, 0.12, 0.64, 0.10, 1.38, BODY, { map: hullTex });
-    brakeBlade.position.set(0, 0.04, 0.62);
-    brakePivot.add(brakeBlade);
-    const brakeGlow = box(0.44, 0.08, 0.95, 0x2a1410, { emissive: 0xff5a28, emissiveIntensity: 0.15, flat: true });
-    brakeGlow.position.set(0, -0.02, 0.66);
+    mount(brakePivot, 'Speed brake', 0, 0, 0);
+    const brakeGlow = box(.374, .033, 1.03, 0x341916, { emissive: 0xff5a28, emissiveIntensity: .15 });
+    brakeGlow.position.set(0, -.061, .684);
     brakePivot.add(brakeGlow);
     brakePivot.userData.glowMat = brakeGlow.material;
     hull.add(brakePivot);
@@ -1029,7 +1029,8 @@ export function buildArwing(opts = {}) {
     fin.material.color.lerp(new THREE.Color(WING), .53);
     hull.add(fin);
     tailplanes.push(fin);
-    const port = cyl(0.28, 0.32, 0.18, 20, 0x0c1a2c, { emissive: ENG, emissiveIntensity: 2.15 });
+    mount(hull, 'Nozzle', s * 1.26, -.02, 4.06, s);
+    const port = cyl(.24, .26, .18, 32, 0x0c1a2c, { emissive: ENG, emissiveIntensity: 1.94 });
     port.rotation.x = Math.PI / 2;
     port.position.set(s * 1.26, -0.02, 4.06);
     hull.add(port);
@@ -1082,27 +1083,12 @@ export function buildArwing(opts = {}) {
     wg.add(blade);
 
     // Live articulated trailing-edge aileron control surface!
-    const flapPivot = new THREE.Group();
-    const flapK = 0.56;
-    flapPivot.position.set(span * flapK, 0, chord * .5 * (1 - .54 * flapK) + flapK * sweep);
-    const flapMesh = box(span * 0.36, 0.11, 0.44, DARKNAVY, { flat: true });
-    flapMesh.position.set(0, 0, 0.22);
-    flapPivot.add(flapMesh);
-    const flapEdge = box(span * 0.34, 0.13, 0.12, WING, { flat: true });
-    flapEdge.position.set(0, 0, 0.40);
-    flapPivot.add(flapEdge);
-    // Follow the tapered trailing edge, including forward swept variants.
-    for (const panel of flapPivot.children) {
-      panel.geometry.applyMatrix4(new THREE.Matrix4().makeShear(0, (sweep - .27 * chord) / span, 0, 0, 0, 0));
-    }
+    const flapPivot = controlSurface(span,sweep,chord,WING);
     wg.add(flapPivot);
     if (sign > 0) flapL = flapPivot; else flapR = flapPivot;
 
     // Sculpted wing-root G-Diffuser hinge housing + upgradeable underwing twin-coil laser pod
-    const hinge = cyl(0.34, 0.40, 1.55, 8, STEEL, { map: shipArmorTex, flat: true });
-    hinge.rotation.z = Math.PI / 2;
-    hinge.position.set(0.65, -0.02, 0.15);
-    wg.add(hinge);
+    mount(wg, 'Hinge', .65, -.02, .15);
     const podHousing = taperBox(0.36, 0.32, 0.46, 0.38, 1.85, DARKNAVY, { map: shipArmorTex });
     podHousing.position.set(1.42, -0.26, -0.45);
     wg.add(podHousing);
@@ -1131,7 +1117,8 @@ export function buildArwing(opts = {}) {
       const boom = taperBox(0.70, 0.56, 0.92, 0.68, 3.75, WING, { map: hullTex, topPinch: 0.8 });
       boom.position.set(2.55, 0.04, 0.55);
       wg.add(boom);
-      const boomNoz = cyl(0.32, 0.38, 0.45, 8, DARKNAVY, { flat: true });
+      mount(wg,'Nozzle',2.55,.04,2.69).scale.setScalar(.91);
+      const boomNoz = cyl(.32, .38, .45, 24, DARKNAVY, { flat: true });
       boomNoz.rotation.x = Math.PI / 2;
       boomNoz.position.set(2.55, 0.04, 2.52);
       wg.add(boomNoz);
@@ -1168,6 +1155,7 @@ export function buildArwing(opts = {}) {
 
     wg.position.set(sign * 0.98, -0.10, 0.85);
     wg.rotation.z = sign * (variant === 'ace' ? 0.18 : 0.08);
+    fuseSkin(wg);
     wg.userData.baseRotZ = wg.rotation.z;
     wg.scale.x = sign;
     return wg;
@@ -1176,28 +1164,16 @@ export function buildArwing(opts = {}) {
   const wingR = buildMainWing(-1);
   hull.add(wingL, wingR);
 
-  /* ---- 6. Iconic 4-Fin X-Configuration Rear Stabilizers (upper + lower angled blades!) ---- */
+  // Tapered fins attach at the pod roots, not at their geometric centres.
+  hull.add(upperDeck(variant,WING));
   for (const s of [1, -1]) {
-    const upperAngle = variant === 'hunter' ? -0.20 : -0.62;
-    const upperFin = taperBox(0.18, variant === 'hunter' ? 2.65 : 2.38, 0.16, 2.12, 1.48, WING, { map: hullTex, topPinch: 0.72 });
-    upperFin.position.set(s * 1.48, 1.26, 2.36);
-    upperFin.rotation.z = s * upperAngle;
-    upperFin.rotation.x = -0.18;
-    hull.add(upperFin);
-    const upperWhite = box(0.22, 1.08, 0.44, BODY, { flat: true });
-    upperWhite.position.set(s * 1.72, 1.62, 1.86);
-    upperWhite.rotation.z = s * upperAngle;
-    hull.add(upperWhite);
-
-    const lowerFin = taperBox(0.16, 1.88, 0.14, 1.68, 1.38, isRival ? WING : DARKWING, { topPinch: 0.76 });
-    lowerFin.position.set(s * 1.42, -1.04, 2.44);
-    lowerFin.rotation.z = s * 0.64;
-    lowerFin.rotation.x = 0.14;
-    hull.add(lowerFin);
-    const lowerAccent = box(0.18, 0.74, 0.36, WING, { flat: true });
-    lowerAccent.position.set(s * 1.76, -1.44, 2.44);
-    lowerAccent.rotation.z = s * 0.64;
-    hull.add(lowerAccent);
+    const upper=mount(hull,'Stabilizer',s*1.04,.29,2.18,s);
+    upper.rotation.z = -s * (variant === 'hunter' ? .258 : isRival ? .79 : .604);
+    upper.scale.y = variant === 'hunter' ? 1.14 : variant === 'escort' ? .87 : 1;
+    const lower=mount(hull,'Ventral',s*1.02,-.25,2.31,s);
+    lower.rotation.z=s*.624;
+    lower.scale.y=-.79;
+    lower.scale.z=.91;
   }
 
   // Hunter (VEGA) extra forward nose canards + Rival Thorne Wolfen-grade interceptor blades & crimson intakes
@@ -1226,6 +1202,8 @@ export function buildArwing(opts = {}) {
       hull.add(dorsalCrest);
     }
   }
+
+  fuseSkin(hull);
 
   /* ---- Trail & weapon anchors ---- */
   // Contrails follow the physical tip, including wing flex and fin cant.
@@ -1445,47 +1423,10 @@ export function buildTurret(tint = 0x4a5568) {
 }
 
 export function buildMine() {
-  const g = new THREE.Group();
-  const core = new THREE.Mesh(
-    new THREE.IcosahedronGeometry(3.2, 2),
-    toonMat(0x4b2438, { map: shipArmorTex, normalMap: shipArmorNormal, normalScale: new THREE.Vector2(0.55, 0.55), flat: true, emissive: 0xff2244, emissiveIntensity: 0.78 })
-  );
-  g.add(core);
-  const band = new THREE.Mesh(
-    new THREE.TorusGeometry(3.4, 0.36, 10, 36),
-    toonMat(0x3a242c, { map: shipHazardTex, flat: true, emissive: 0xff3b58, emissiveIntensity: 0.95 })
-  );
-  g.add(band);
-  const bandB = new THREE.Mesh(
-    new THREE.TorusGeometry(3.35, 0.28, 10, 36),
-    toonMat(0x261522, { flat: true, emissive: 0xff7a38, emissiveIntensity: 0.85 })
-  );
-  bandB.rotation.x = Math.PI / 2;
-  g.add(bandB);
-  const spikeMat = toonMat(0x2d1828, { flat: true, emissive: 0x5c1424, emissiveIntensity: 0.48 });
-  const tipMat = toonMat(0x4a1622, { flat: true, emissive: 0xff3b58, emissiveIntensity: 1.6 });
-  for (let i = 0; i < 12; i++) {
-    const sp = cone(0.68, 2.7, 4, 0x2e1c30);
-    sp.material = spikeMat;
-    const dir = new THREE.Vector3().setFromSphericalCoords(3.1, Math.acos(1 - 2 * ((i + 0.5) / 12)), i * 2.39996);
-    sp.position.copy(dir);
-    sp.lookAt(dir.clone().multiplyScalar(2));
-    sp.rotateX(Math.PI / 2);
-    g.add(sp);
-    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.32, 6, 5), tipMat);
-    tip.position.copy(dir).multiplyScalar(1.42);
-    g.add(tip);
-  }
-  const glow = glowSprite(0xff2848, 5.8, 0.95);
+  const g = proximityMine();
+  const glow = glowSprite(0xff2848, 8.6, 0.34);
   g.add(glow);
   g.userData.glow = glow;
-  g.userData.bandA = band;
-  g.userData.bandB = bandB;
-  g.userData.meshScale = 1.32;
-  const shieldBand = shield(8, 2.93);
-  shieldBand.rotation.x = -Math.PI / 2;
-  shieldBand.position.y = 0;
-  g.add(shieldBand);
   return g;
 }
 

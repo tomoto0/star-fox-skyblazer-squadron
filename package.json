@@ -7,7 +7,7 @@
     "start": "node server.mjs",
     "db:migrate": "node server/migrate.mjs",
     "test:payments": "node --test tools/tests/payments.mjs",
-    "test": "node --test tools/tests/flight28.mjs tools/tests/drive.mjs tools/tests/balance.mjs tools/tests/course.mjs tools/tests/contact.mjs tools/tests/flight-contact.mjs tools/tests/ending-media.mjs tools/tests/flight-visuals.mjs tools/tests/squad.mjs tools/tests/bosses.mjs tools/tests/flight-radio.mjs tools/tests/checkpoints.mjs tools/tests/polar.mjs tools/tests/frontier.mjs tools/tests/sortie.mjs tools/tests/flight25.mjs tools/tests/flight26.mjs tools/tests/flight27.mjs tools/tests/flight29.mjs tools/tests/flight30.mjs tools/tests/flight31.mjs"
+    "test": "node --test tools/tests/flight28.mjs tools/tests/drive.mjs tools/tests/balance.mjs tools/tests/course.mjs tools/tests/contact.mjs tools/tests/flight-contact.mjs tools/tests/ending-media.mjs tools/tests/flight-visuals.mjs tools/tests/squad.mjs tools/tests/bosses.mjs tools/tests/flight-radio.mjs tools/tests/checkpoints.mjs tools/tests/polar.mjs tools/tests/frontier.mjs tools/tests/sortie.mjs tools/tests/flight25.mjs tools/tests/flight26.mjs tools/tests/flight27.mjs tools/tests/flight29.mjs tools/tests/flight30.mjs tools/tests/flight31.mjs tools/tests/flight32.mjs"
   },
   "keywords": [],
   "author": "",

@@ -1,10 +1,11 @@
+import { deflector } from '../refit/flightkit.mjs';
 import { pursuitDepth } from '../game/drive.mjs';
 import { sweptContact } from '../core/util.js';
 import * as THREE from 'three';
 import { rivalHulls } from '../game/breakup.mjs';
 import { buildArwing } from './shipFactory.js';
 import { audio } from '../core/audio.js';
-import { rand, pick, clamp, _v1, _v2 } from '../core/util.js';
+import { rand, pick, clamp, damp, _v1, _v2 } from '../core/util.js';
 import { PLAYER_Z } from './player.js';
 
 /**
@@ -26,7 +27,7 @@ export class RivalDuel {
     // 3D Crimson-Cyan Barrel-Roll Deflect Vortex Arcs (visible when Thorne rolls!)
     this.rollArcs = [];
     for (let i = 0; i < 3; i++) {
-      const geo = new THREE.TorusGeometry(6.8 + i * 1.45, 0.56 - i * 0.1, 6, 26, Math.PI * 1.32);
+      const geo = new THREE.TorusGeometry(6.8 + i * 1.45, 0.56 - i * 0.1, 8, 56, Math.PI * 1.32);
       const mat = new THREE.MeshBasicMaterial({
         color: i % 2 === 0 ? 0xff4c74 : 0x8ef8ff,
         transparent: true, opacity: 0, depthWrite: false, fog: false,
@@ -40,9 +41,9 @@ export class RivalDuel {
 
     // Tier-2 Crimson Overdrive energy ring around Thorne MK-II
     this.overdriveRing = new THREE.Mesh(
-      new THREE.TorusGeometry(4.4, 0.22, 6, 24),
+      deflector(),
       new THREE.MeshBasicMaterial({
-        color: 0xff3c68, transparent: true, opacity: 0.72,
+        vertexColors: true, side: THREE.DoubleSide, forceSinglePass: true, transparent: true, opacity: 0.72,
         blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
       })
     );
@@ -283,8 +284,8 @@ export class RivalDuel {
     this.pos.y = clamp(this.pos.y, 7, 98);
     this.pos.z = clamp(this.pos.z, -210, PLAYER_Z + 48);
     this.mesh.position.copy(this.pos);
-    _v2.copy(this.pos).add(this.vel);
-    this.mesh.lookAt(_v2);
+    // This airframe's nose is local -Z, opposite Object3D.lookAt's axis.
+    this.mesh.lookAt(_v2.copy(this.pos).sub(this.vel));
 
     // Roll animation & 3D vortex arcs
     let rollSpin = 0;
@@ -313,6 +314,20 @@ export class RivalDuel {
     this.recoil = Math.max(0, this.recoil - dt * 6);
     this.mesh.rotation.z += Math.sin(performance.now() * 0.004) * 0.2 + this.recoil * 0.28 + rollSpin;
     this.mesh.scale.setScalar(1.36 * (1 + this.recoil * 0.07));
+
+    // Open the dorsal panels during the railgun cue. The differential
+    // flaps and rotor respond only to the current manoeuvre.
+    const rig = this.mesh.userData;
+    const roll = this.rolling ? this.rollDir * Math.sin(Math.PI * this.rollT / this.rollDur) : 0;
+    const turn = clamp(this.vel.x / 120, -1, 1) * .23 + roll * .45;
+    const pitch = clamp(this.vel.y / 90, -1, 1) * .24;
+    rig.flapL.rotation.x = damp(rig.flapL.rotation.x, -pitch - turn, 13, dt);
+    rig.flapR.rotation.x = damp(rig.flapR.rotation.x, -pitch + turn, 13, dt);
+    rig.turbineRing.rotation.z += dt * (6 + 6 * Math.abs(roll) + this.phase * 2);
+    for (const brake of rig.airBrakes) {
+      brake.rotation.x = damp(brake.rotation.x, this.railWindup > 0 ? -.71 : 0, 14, dt);
+      brake.userData.glowMat.emissiveIntensity = .12 - 3 * brake.rotation.x;
+    }
 
     // Tier-2 Crimson Overdrive energy ring animation
     if (this.overdriveRing.visible) {

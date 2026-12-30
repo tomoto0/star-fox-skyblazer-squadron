@@ -38,6 +38,13 @@ PORT=4173 node server.mjs
 
 `file://`から`index.html`を直接開く方式は、ES Modulesおよびアセット読み込みのためサポートしていません。動画の部分配信には付属の`server.mjs`を使用してください。`npm test`で戦闘バランス、衝突、3Dモデル、動画配信を検証できます。
 
+## Flight 32 · Airframes, field supplies and guided rounds
+
+- The player, VEGA, NOVA, KIT and Thorne have articulated flight controls, new intakes, adjustable brake panels and machined engine hardware. Fixed plates are batched per assembly. The ailerons hinge along each wing's sweep. Thorne now points the nose along the flight path and opens the dorsal brakes while charging the railgun.
+- The induction gate has a separate rotating power bus. The prismatic finale still changes just the live tracks and light. The three supply symbols keep facing the approaching pilot as the containment rings rotate. Pickup radii and rewards are unchanged.
+- The proximity mine has six axial lenses, eight diagonal feelers and two independent tracks. Four types of guided round use different hulls and fins. Pooled rounds share geometry, clear the sensor offsets on reuse and emit exhaust from the aft nozzle. Damage, speed and collision volumes are unchanged.
+- Open `tools/flightkit.blend` to inspect the seven aircraft parts. The runtime reads packed triangles from `src/refit/flightkitData.mjs`. Run `blender -b -t 2 -P tools/flightkit.py` to rebuild both from the generator. The script reopens the saved file before exporting. Run `node --test tools/tests/flight32.mjs` for the mesh and hinge checks.
+
 ## Flight 31 · Boss machinery, living coastlines and wreckage
 
 - All nine bosses have machined frames, articulated gun collars and moving rings around the existing weak points. The emitter pivots, damage radii and attack timings are unchanged. Repeated parts share geometry and each rigid assembly uses one draw call.

@@ -459,7 +459,8 @@ export class Player {
       m.userData.flapR.rotation.x = damp(m.userData.flapR.rotation.x, -pitchInput * 0.48 + rollInput * 0.52, 14, dt);
     }
     if (m.userData.airBrakes) {
-      const brakeAngle = brakeK * 0.82;
+      // In model space the trailing edge is +Z. Negative pitch lifts it.
+      const brakeAngle = -brakeK * 0.82;
       for (const ab of m.userData.airBrakes) {
         ab.rotation.x = damp(ab.rotation.x, brakeAngle, 12, dt);
         if (ab.userData.glowMat) ab.userData.glowMat.emissiveIntensity = 0.12 + brakeK * 2.4;

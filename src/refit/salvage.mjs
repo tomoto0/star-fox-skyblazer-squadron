@@ -1,3 +1,4 @@
+import { paintedMesh } from './packedMesh.mjs';
 import * as T from 'three';
 import { colors, parts } from './salvageData.mjs';
 import { reliefMap } from '../world/bedrock.mjs';
@@ -5,28 +6,10 @@ import { reliefMap } from '../world/bedrock.mjs';
 const palette=colors.map(c=>new T.Color('#'+c));
 const cache={};
 function decode(data){
-  const bytes=Uint8Array.from(atob(data),s=>s.charCodeAt(0));
-  const buffer=new DataView(bytes.buffer);
-  const base=2+buffer.getUint16(0,true)*6;
-  const count=(bytes.length-base)*3/7;
-  const xyz=new Float32Array(3*count),rgb=new Float32Array(3*count),finish=new Float32Array(2*count);
-  for(let p=base,i=0;p<bytes.length;p+=7){
-    const m=bytes[p+6],c=palette[m];
-    for(let k=0;k<3;k++,i++){
-      const v=2+6*buffer.getUint16(p+k*2,true);
-      for(let a=0;a<3;a++)xyz[3*i+a]=buffer.getInt16(v+2*a,true)*.0001;
-      c.toArray(rgb,i*3);
-      finish[i*2]=m===7?1:0;
-      finish[i*2+1]=m===5?1:m===0?.42:m===4?.24:m===9?.19:.015;
-    }
-  }
-  const g=new T.BufferGeometry();
-  for(const [name,a,d] of [['position',xyz,3],['color',rgb,3],['finish',finish,2]])
-    g.setAttribute(name,new T.BufferAttribute(a,d));
-  g.computeVertexNormals();
-  g.center();
-  g.userData.shared=true;
-  return g;
+  return paintedMesh(data,palette,(zones,offset,m)=>{
+    zones[offset]=m===7?1:0;
+    zones[offset+1]=m===5?1:m===0?.42:m===4?.24:m===9?.19:.015;
+  }).center();
 }
 
 export function airframeParts(){

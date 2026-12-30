@@ -1,3 +1,4 @@
+import { guidedRound, nozzleZ } from '../refit/ordnance.mjs';
 import { Kestrel } from '../refit/kestrel.mjs';
 import { DRIFT, SUPPORT_SPEED, FRAGMENT_SPEED, MIN_BURST_RANGE, advanceArc, clusterBurst } from '../game/ordnance.mjs';
 import { PLAYER_Z } from './player.js';
@@ -5,7 +6,7 @@ import { lanceShell, plasmaMaterial } from '../refit/energy.mjs';
 import { fitting } from '../refit/fittings.js';
 import { ChargeWake } from '../refit/chargeWake.mjs';
 import * as THREE from 'three';
-import { dotTexture, toonMat, _v1 } from '../core/util.js';
+import { dotTexture, toonMat, _v1, _v2 } from '../core/util.js';
 import { audio } from '../core/audio.js';
 
 const LASER_SPEED = 520;
@@ -144,8 +145,9 @@ export class Projectiles {
     const eCollarGeo = new THREE.TorusGeometry(0.58, 0.13, 5, 12);
     const eSpikeGeo = new THREE.ConeGeometry(0.46, 2.7, 4); eSpikeGeo.rotateX(-Math.PI / 2);
     const eRingGeo = new THREE.TorusGeometry(0.84, 0.16, 6, 18);
-    const eFinGeo = new THREE.BoxGeometry(0.10, 0.85, 0.62);
-    const eExhaustGeo = new THREE.ConeGeometry(0.28, 1.45, 6); eExhaustGeo.rotateX(Math.PI / 2);
+    const hull = guidedRound('missile');
+    const eExhaustGeo = new THREE.ConeGeometry(0.261, 1.45, 12);
+    eExhaustGeo.rotateX(-Math.PI / 2);
     for (let i = 0; i < MAXE; i++) {
       const g = new THREE.Group();
       const core = new THREE.Mesh(eCoreGeo, new THREE.MeshBasicMaterial({ color: 0xfff0d0, fog: false }));
@@ -155,19 +157,13 @@ export class Projectiles {
       const ring = new THREE.Mesh(eRingGeo, new THREE.MeshBasicMaterial({ color: 0xff3d8f, fog: false, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false })); ring.visible = false;
       const ring2 = new THREE.Mesh(eRingGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false, transparent: true, opacity: 0.65, blending: THREE.AdditiveBlending, depthWrite: false })); ring2.visible = false;
       ring2.rotation.y = Math.PI / 2;
-      const fins = new THREE.Group();
-      for (let f = 0; f < 4; f++) {
-        const fin = new THREE.Mesh(eFinGeo, new THREE.MeshBasicMaterial({ color: 0x4b586a, fog: false }));
-        fin.rotation.z = (f / 4) * Math.PI * 2;
-        fin.position.z = 0.85;
-        fins.add(fin);
-      }
+      const fins = new THREE.Mesh(hull.geometry, hull.material);
       const exhaust = new THREE.Mesh(eExhaustGeo, new THREE.MeshBasicMaterial({ color: 0xffa64a, fog: false, transparent: true, opacity: 0.88, blending: THREE.AdditiveBlending, depthWrite: false }));
-      exhaust.position.z = 1.65;
+      exhaust.position.z = nozzleZ - .725;
       fins.add(exhaust);
       fins.visible = false;
       const halo = glowSprite(0xff9040, 3.4);
-      const trail = glowSprite(0xff7a3a, 2.8); trail.visible = false; trail.position.z = 1.7;
+      const trail = glowSprite(0xff7a3a, 2.8); trail.visible = false; trail.position.z = -1.6;
       g.add(core, shell, collar, spike, ring, ring2, fins, halo, trail);
       g.visible = false;
       scene.add(g);
@@ -306,6 +302,9 @@ export class Projectiles {
     // reset all shape sub-meshes, then light up the sculpted ordnance for this round
     b.shell.visible = b.collar.visible = b.spike.visible = b.ring.visible = b.ring2.visible = b.fins.visible = b.trail.visible = false;
     b.mesh.rotation.set(0, 0, 0);
+    b.core.position.z = b.halo.position.z = b.collar.position.z = 0;
+    b.halo.material.opacity = 1;
+    b.trail.position.z = -1.6;
     b.trailCd = 0;
     const elong = ELONGATED.has(shape);
     if (elong) b.mesh.lookAt(_v1.copy(from).add(b.vel));
@@ -329,12 +328,22 @@ export class Projectiles {
       b.ring.visible = true; b.ring.scale.setScalar(T.size * 0.42); b.ring.material.color.set(haloCol);
       b.ring2.visible = true; b.ring2.scale.setScalar(T.size * 0.34); b.ring2.material.color.set(coreCol);
     } else if (shape === 'missile') {
-      b.core.scale.setScalar(0.65);
-      b.shell.visible = true; b.shell.scale.set(0.72, 0.72, 2.5); b.shell.material.color.set(coreCol);
-      b.collar.visible = true; b.collar.scale.setScalar(0.85); b.collar.material.color.set(haloCol);
+      const hull = guidedRound(key);
+      b.core.scale.setScalar(hull.nose / .58);
+      b.core.position.z = 2.295;
+      b.halo.position.z = 2.32;
+      b.halo.material.opacity = .74;
+      b.collar.visible = true;
+      b.collar.scale.setScalar(hull.collar);
+      b.collar.position.z = 1.13;
+      b.collar.material.color.set(haloCol);
+      b.fins.geometry = hull.geometry;
       b.fins.visible = true;
       b.exhaust.material.color.set(T.trail ?? haloCol);
-      b.trail.visible = true; b.trail.material.color.set(T.trail ?? haloCol); b.trail.scale.setScalar(T.size * 0.82);
+      b.trail.visible = true;
+      b.trail.position.z = nozzleZ - .395;
+      b.trail.material.color.set(T.trail ?? haloCol);
+      b.trail.scale.setScalar(T.size * .764);
     } else if (shape === 'spike') {
       b.core.scale.setScalar(0.52);
       b.spike.visible = true; b.spike.scale.set(0.88, 0.88, 1.22); b.spike.material.color.set(coreCol);
@@ -345,7 +354,6 @@ export class Projectiles {
       b.trail.visible = true;
       b.trail.material.color.set(shape === 'shell' ? haloCol : coreCol);
       b.trail.scale.setScalar(T.size * (shape === 'shell' ? 0.78 : 0.52));
-      b.trail.position.z = 1.6;
     }
 
     b.radius = legacyColor !== null ? 0.9 : T.r;
@@ -529,7 +537,9 @@ export class Projectiles {
         b.trailCd -= dt;
         if (b.trailCd <= 0) {
           b.trailCd = b.btype === 'rail' ? 0.025 : b.btype === 'pursuit' || b.btype === 'spiral' ? 0.052 : 0.044;
-          const p = b.mesh.position;
+          const p = b.shape === 'missile'
+            ? _v2.set(0, 0, nozzleZ).applyQuaternion(b.mesh.quaternion).add(b.mesh.position)
+            : b.mesh.position;
           particles.missileTrail(p.x, p.y, p.z, b.deflected ? 0x66fff0 : (BULLET[b.btype]?.trail ?? 0xff7a3a), b.deflected || b.btype === 'rail' || b.btype === 'spiral' || b.btype === 'boomerang');
         }
       }

@@ -90,7 +90,7 @@ export function machine(name,design){
   function pin(c,x,y,z,r,h=.27,n=8){
     pipe(c,[x,y,z],[x,y,z+h],r,n,r*.89);
   }
-  design({slab,box,pipe,cable,hoop,pin});
+  design({slab,box,pipe,cable,hoop,pin,skin,cover});
   const geo=new T.BufferGeometry();
   geo.setAttribute('position',new T.Float32BufferAttribute(xyz,3));
   geo.setAttribute('color',new T.Float32BufferAttribute(rgb,3));
