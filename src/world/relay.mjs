@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { dishRig, relayDeck, integrateWorks } from './utilityWorks.mjs';
 import { shell } from '../refit/polarFleet.mjs';
 
 const recess=0x0b1727, steel=0x34485b, alloy=0x738695, ceramic=0xc6d3d4;
@@ -67,6 +68,7 @@ export function radarDish() {
     for(let j=0;j<4;j++)port(j%2?steel:alloy,0,0,1.93+.156*j,.38-j*.016,.067);
     port(white,0,0,2.54,.235,.09,true);
   });
+  integrateWorks(dish,dishRig());
   dish.add(bowl());
   dish.rotation.x=-.46;
   return dish;
@@ -75,7 +77,7 @@ export function radarDish() {
 // Fit around the existing 9.6 x 8.8 metre relay. The roof and turret
 // remain independent of this static two-draw facade when the tower turns.
 export function controlBlock() {
-  return shell('Breakwater control block',({panel,neon,port,trim})=>{
+  const block=shell('Breakwater control block',({panel,neon,port,trim})=>{
     for(const side of sides) {
       panel(steel,side*4.35,9,4.52,1.23,16.4,1.36);
       panel(alloy,side*4.35,10,5.21,.67,12.2,.18);
@@ -123,6 +125,8 @@ export function controlBlock() {
       neon(amber,x,20.82,-2.88,.32,.35,.32);
     }
   });
+  integrateWorks(block,relayDeck());
+  return block;
 }
 
 export function shieldBattery() {

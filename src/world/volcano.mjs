@@ -150,6 +150,11 @@ vec3 meltField(vec2 p,float time,vec3 basalt) {
   float lava=smoothstep(.34,.64,broad.r*.63+plates.r*.25+folds.r*.22);
   float molten=1.-smoothstep(.004,.047+.14*lava,plates.g*(1.4-folds.b));
   float border=1.-smoothstep(.005,.06,folds.g);
+  // The viscous skin bunches as adjacent rafts move past each other.
+  vec2 shear=back*vec2(.72,1.17)+current*3.04+.14*vec2(plates.r,folds.b);
+  vec4 plates2=texture2D(mineral,shear*.51);
+  float slip=smoothstep(.29,.72,.42*plates2.r+.44*broad.b+.27*beads.b);
+  float crease=1.-smoothstep(.024,.16,abs(plates2.r-.45+.059*plates.b));
   float heat=clamp(.13+.61*molten+.44*lava+.48*border*molten+.23*(beads.r-.5),0.,1.);
   float vents=smoothstep(.76,.93,heat);
   vec4 rope=texture2D(mineral,back*vec2(.31,1.22)+folds.r*.14+current*2.4);
@@ -163,6 +168,13 @@ vec3 meltField(vec2 p,float time,vec3 basalt) {
   glow+=vec3(.73,.67,.09)*vents*smoothstep(.25,.68,beads.b);
   float moving=smoothstep(.49,.72,broad.r+plates.r*.17)*(1.-.63*cinder);
   glow+=vec3(1.03,.33,.008)*wrinkle*moving;
-  return mix(cooling,glow,clamp(molten*.61*lava+.4*border*lava*lava+.2*vents+.5*moving,0.,1.));
+  float shelf=smoothstep(.27,.72,slip+.22*crease)*smoothstep(.025,.26,plates.g);
+  float fracture=1.-smoothstep(.003,.043,plates2.g+.023*(beads.r-.5));
+  cooling*=.53+.51*slip+.39*crease;
+  cooling+=vec3(.044,.041,.058)*shelf*(.68+rope.b);
+  glow=mix(glow,vec3(1.64,.53,.026),crease*vents*.49);
+  float liquid=clamp(.68*molten*lava+.36*border*lava*lava+.19*vents+.47*moving,0.,1.);
+  liquid*=1.-.77*shelf;
+  return mix(cooling,glow,liquid)+vec3(1.13,.162,.003)*fracture*slip*(.15+.82*molten);
 }
 `;

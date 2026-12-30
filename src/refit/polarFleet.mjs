@@ -145,9 +145,10 @@ export function buildWeaver() {
 
 export function nightjar() {
   const body=shell('Nightjar • fuselage',({stamp,port,trim,panel,neon})=>{
-    stamp('keel',ink,0,0,0);
-    stamp('keel',wine,0,.94,-1,.97,1,1);
-    stamp('keel',rose,0,1.95,-1,.88,.87,.93);
+    // The painted layers terminate at the intake, behind the live lens.
+    stamp('keel',ink,0,0,0,1,1,.60);
+    stamp('keel',wine,0,.94,-1,.97,1,.64);
+    stamp('keel',rose,0,1.95,-1,.88,.87,.61);
     stamp('hood',pearl,0,5.34,2,1.35,1.4,1.35,0,.19);
     stamp('hood',0x133457,0,5.83,2,1.29,1.38,1.29,0,.19);
     stamp('hood',0x257fa3,0,6.21,2.4,1.11,1.28,1.13,0,.19);
@@ -159,8 +160,8 @@ export function nightjar() {
       stamp('talon',amber,19*s,2.3,-6.3,s*1.43,.82,1,s*.29);
       stamp('talon',rose,7*s,2,-9,s*1.15,1,-1,s*1.04);
       stamp('talon',pearl,7*s,2,-10,s*1.06,1,-.91,s*1.1);
-      stamp('keel',ink,16*s,.8,-4,.69,.72,.8);
-      stamp('keel',rose,16*s,1.81,-4,.62,.68,.78);
+      stamp('keel',ink,16*s,.8,-4,.69,.72,.44);
+      stamp('keel',rose,16*s,1.81,-4,.62,.68,.42);
       port(gun,16*s,1.4,0,5.4,13);
       trim(amber,16*s,1.4,5.95,5.1,4);
       port(ink,16*s,1.4,-13.5,4.7,7);

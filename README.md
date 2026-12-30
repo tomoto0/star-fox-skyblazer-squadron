@@ -38,6 +38,13 @@ PORT=4173 node server.mjs
 
 `file://`から`index.html`を直接開く方式は、ES Modulesおよびアセット読み込みのためサポートしていません。動画の部分配信には付属の`server.mjs`を使用してください。`npm test`で戦闘バランス、衝突、3Dモデル、動画配信を検証できます。
 
+## Flight 31 · Boss machinery, living coastlines and wreckage
+
+- All nine bosses have machined frames, articulated gun collars and moving rings around the existing weak points. The emitter pivots, damage radii and attack timings are unchanged. Repeated parts share geometry and each rigid assembly uses one draw call.
+- Nearby shorelines carry breaking foam, folded grass blades, exposed roots and hanging vines. Cliff strata, waterfall strands, river currents, waves and cooling lava move with their terrain. Fine vegetation and shoreline details share the terrain's distance cutoff.
+- Radar feeds rotate with the dish. Hangars, control blocks, power towers and tunnels have service platforms, cooling hardware, trusses and cable trays. The course checks cast rays along the centre and four offset paths through each passage.
+- Eight separately modelled fragments replace the old debris shapes. Hull type chooses the parts. Paint, heat, spin and drag vary by fragment. The game reuses the existing 96 slots. Open `tools/salvage.blend` to inspect the meshes. Running `blender -b -t 2 -P tools/salvage.py` rebuilds the Blender scene and `src/refit/salvageData.mjs` from the procedural source.
+
 ## Flight 30 · Impacts and airframe breakup
 
 - The 45 regular enemy types use eight damage profiles. A glancing hit on a wing sheds sparks, a damaged turbine trails fire through its roll, a ruptured capacitor discharges and an ammunition load can detonate in stages. The visual contact point follows the shot within the existing assisted hit volume.

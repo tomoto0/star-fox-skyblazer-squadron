@@ -157,7 +157,7 @@ test('new terrain meshes are finite, deterministic and outside the central fligh
       assert.equal(root.children.length,wave<25?2:1);
       const g=root.children.at(-1).geometry;
       const pos=g.attributes.position;
-      const expected=wave===22?[0,1,2,6]:wave===23?[0]:wave===24?[0,3,4,8]:[5];
+      const expected=wave===22?[0,1,2,6,9]:wave===23?[0]:wave===24?[0,3,4,8]:[5];
       assert.deepEqual(new Set(g.attributes.kind.array),new Set(expected));
       // Cooled lava rides the flow. At the peak of its animated bob the
       // crust must still clear the lowest legal flight altitude.

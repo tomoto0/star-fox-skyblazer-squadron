@@ -1,40 +1,77 @@
 import * as T from 'three';
-import fan from './fanData.mjs';
+import { colors, parts } from './salvageData.mjs';
+import { reliefMap } from '../world/bedrock.mjs';
 
-// A sheared airfoil, bent armour cover and exposed compressor. Build these
-// once alongside the debris pool so they outlive the destroyed ship.
-function panel(armor){
-  const outline=armor?
-    [[-1,-.65],[.71,-.65],[1,-.39],[1,.66],[.23,.66],[.1,.43],[-.18,.65],[-1,.65]]:
-    [[-1.4,-.75],[1.29,.27],[1.36,.49],[-1.31,.59],[-1.13,.34],[-1.44,.14],[-1.08,-.2],[-1.35,-.34]];
-  const shape=new T.Shape(outline.map(([x,y])=>new T.Vector2(x,y)));
-  const g=new T.ExtrudeGeometry(shape,{depth:armor?.29:.11,bevelSegments:2,bevelThickness:.04,bevelSize:.035});
-  const p=g.attributes.position;
-  for(let i=0;i<p.count;i++){
-    const x=p.getX(i),y=p.getY(i);
-    p.setZ(i,p.getZ(i)+.11*x*y+(armor?.23:.4)*Math.max(0,x-.53));
+const palette=colors.map(c=>new T.Color('#'+c));
+const cache={};
+function decode(data){
+  const bytes=Uint8Array.from(atob(data),s=>s.charCodeAt(0));
+  const buffer=new DataView(bytes.buffer);
+  const base=2+buffer.getUint16(0,true)*6;
+  const count=(bytes.length-base)*3/7;
+  const xyz=new Float32Array(3*count),rgb=new Float32Array(3*count),finish=new Float32Array(2*count);
+  for(let p=base,i=0;p<bytes.length;p+=7){
+    const m=bytes[p+6],c=palette[m];
+    for(let k=0;k<3;k++,i++){
+      const v=2+6*buffer.getUint16(p+k*2,true);
+      for(let a=0;a<3;a++)xyz[3*i+a]=buffer.getInt16(v+2*a,true)*.0001;
+      c.toArray(rgb,i*3);
+      finish[i*2]=m===7?1:0;
+      finish[i*2+1]=m===5?1:m===0?.42:m===4?.24:m===9?.19:.015;
+    }
   }
-  g.center();g.computeVertexNormals();
+  const g=new T.BufferGeometry();
+  for(const [name,a,d] of [['position',xyz,3],['color',rgb,3],['finish',finish,2]])
+    g.setAttribute(name,new T.BufferAttribute(a,d));
+  g.computeVertexNormals();
+  g.center();
+  g.userData.shared=true;
   return g;
 }
 
-export function airframeParts() {
-  const rotor=new T.BufferGeometry();
-  const xyz=new Float32Array(fan.position.length);
-  for(let i=0;i<xyz.length;i++)xyz[i]=fan.position[i]*.000183;
-  const indices=[];
-  for(let i=0;i<fan.triangles.length;i+=4){
-    indices.push(fan.triangles[i],fan.triangles[i+1],fan.triangles[i+2]);
-  }
-  rotor.setAttribute('position',new T.BufferAttribute(xyz,3));
-  rotor.setIndex(indices);
-  rotor.computeVertexNormals();rotor.center();
-  return {wing:panel(false),armor:panel(true),rotor,pipe:new T.CylinderGeometry(.34,.37,1.96,12,1,true)};
+export function airframeParts(){
+  for(const name of Object.keys(parts))cache[name]??=decode(parts[name]);
+  return cache;
 }
 
-export function selectPart(family,ground,i) {
-  if(ground||family==='armor'||family==='ship')return i%3===1?'pipe':'armor';
-  if(family==='capacitor'||family==='mine')return i%3===1?'rotor':'armor';
-  if(family==='magazine')return i%3===1?'pipe':'wing';
-  return i%4===1?'rotor':i%4===3?'pipe':'wing';
+const kits={
+  armor:['armor','pipe','spar','board','cowling','armor'],
+  ship:['spar','armor','pipe','board','cowling','glass'],
+  turbine:['wing','rotor','pipe','glass','cowling','spar','armor','board'],
+  capacitor:['board','cowling','rotor','glass','pipe','spar'],
+  mine:['cowling','pipe','board','armor'],
+  magazine:['wing','pipe','armor','spar','board','cowling'],
+  carrier:['spar','rotor','wing','cowling','pipe','board','armor','glass'],
+  scout:['wing','glass','board','rotor','pipe'],
+};
+export function selectPart(family,ground,i){
+  const list=ground && family!=='ship' ? kits.armor : kits[family]??kits.armor;
+  return list[i%list.length];
+}
+
+// One draw per tumbling fragment. Material zones are baked into the vertices,
+// so the heat of a fracture never tints the entire wing or the insulation.
+export class TornAlloy extends T.MeshStandardMaterial {
+  constructor(){
+    super({vertexColors:true,metalness:.43,roughness:.44,side:T.DoubleSide});
+  }
+  onBeforeCompile(shader){
+    shader.uniforms.ashMap=reliefMap;
+    shader.vertexShader='attribute vec2 finish; varying vec2 wear; varying vec3 hullP;\n'+shader.vertexShader.replace(
+      '#include <begin_vertex>','#include <begin_vertex>\nwear=finish;hullP=position;');
+    shader.fragmentShader='uniform sampler2D ashMap; varying vec2 wear; varying vec3 hullP;\n'+shader.fragmentShader
+      .replace('#include <color_fragment>',`
+        vec2 uvMetal=hullP.xy+vec2(.68,.52)*hullP.z;
+        vec4 stain=texture2D(ashMap,uvMetal*.61);
+        vec4 scar=texture2D(ashMap,uvMetal*vec2(.83,5.6)+stain.r*.07);
+        float exposed=smoothstep(.59,.84,scar.b*.69+stain.r*.42);
+        float charred=smoothstep(.39,.76,stain.b+.12*scar.r);
+        vec3 skin=mix(vColor.rgb,diffuseColor.rgb,wear.x);
+        skin=mix(skin,vec3(.5,.49,.45),exposed*.78);
+        diffuseColor.rgb=skin*(.65+stain.r*.66)*(1.-.56*charred);
+        totalEmissiveRadiance*=wear.y*(.18+stain.r*2.2)+.06*charred;
+      `)
+      .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+        roughnessFactor=clamp(roughnessFactor+.31*charred-.23*exposed,.19,.86);`);
+  }
 }

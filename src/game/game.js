@@ -11,7 +11,7 @@ import { killReward } from './balance.mjs';
 import { EndingMovie } from '../ui/endingMovie.js';
 import { weakDamage } from '../entities/volley.mjs';
 import { BossArsenal } from '../entities/bossArsenal.mjs';
-import { sweptContact, toonGradient } from '../core/util.js';
+import { sweptContact } from '../core/util.js';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -2045,7 +2045,7 @@ export class Game {
     this.bossSpawned = true;
     const Cls = BOSS_BY_WAVE[this.wave];
     this.boss = new Cls(this.scene);
-    this.boss.arsenal=new BossArsenal(this.boss,this.wave,toonGradient());
+    this.boss.arsenal=new BossArsenal(this.boss,this.wave);
     this.boss.group.traverse((o) => o.layers.enable(1));   // enemy-only fill light
     this._bossPhaseNum = 1;
     this.flightRadio.signal('boss');

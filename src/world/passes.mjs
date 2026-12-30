@@ -157,6 +157,36 @@ export function carvePass(pass, rock, shouldersOnly = false) {
       const sign = Math.sign(cx-center);
       falls.push({ x:cx+bend*.68-sign*radius*.32, z:cz, sign, height:h*.68, width:radius*.54, reach:radius*.61 });
     }
+    // Pull overlapping slabs from the original rock faces. An independent
+    // seam seed keeps all flight volumes and route placement unchanged.
+    if(flank && !core && Math.abs(cx-center)-radius>76){
+      const count=zoneId==='gorge'?17:12;
+      for(let s=0;s<count;s++){
+        const phase=seed+s*2.399963, length=2+s%5;
+        const bed=Math.floor((.09+.68*(.5+.5*Math.sin(phase*3.04)))*levels);
+        const azimuth=Math.floor((cx>center?.5:1)*slices+Math.cos(phase)*slices*.29);
+        const projection=Math.min(4.6,.132*radius)*(.58+.49*Math.sin(phase*.61)**2);
+        let prev;
+        for(let j=0;j<=length;j++){
+          const a=(azimuth+j+slices)%slices,angle=a*tau/slices;
+          const ledge=projection*(.31+.71*Math.sin(j/length*Math.PI));
+          const index=first+bed*(slices+1)+a,k=index*3;
+          const offset=p.length/3;
+          for(const [t,d,shade] of [[-1,-.46,.52],[-.65,.43,.41],[-.18,.88,.71],
+              [0,1,.94],[.14,.82,1.23],[.55,-.57,.95]]){
+            const u=t*projection*(1+.19*Math.sin(j+phase));
+            p.push(p[k]+d*ledge*Math.cos(angle),p[k+1]+u,p[k+2]+d*ledge*Math.sin(angle));
+            uv.push(uv[2*index]+.041*d,uv[2*index+1]+u/58);
+            const moss=(zoneId==='gorge'||zoneId==='sea') && t>=.14 && s%3!==1;
+            for(let b=0;b<3;b++)colors.push(colors[k+b]*shade*(moss?[.45,.98,.44][b]:1));
+          }
+          if(j)for(let q=0;q<5;q++){
+            indices.push(prev+q,prev+q+1,offset+q,prev+q+1,offset+q+1,offset+q);
+          }
+          prev=offset;
+        }
+      }
+    }
     const end = first+levels*(slices+1);
     for (let i=1;i<slices-1;i++) indices.push(end,end+i+1,end+i,first,first+i,first+i+1);
     // Average at mid-height prevents an oversized footprint at the summit.

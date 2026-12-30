@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { gantries, opsWorks, serviceDrum, integrateWorks } from './utilityWorks.mjs';
 import { shell } from '../refit/polarFleet.mjs';
 import { radarDish, shieldBattery } from './relay.mjs';
 
@@ -46,7 +47,7 @@ function airlock(panel,neon,side,w) {
 }
 
 function hangar(round) {
-  return shell(round?'Arched repair hall':'Hardened flight shelter',({panel,neon})=>{
+  const hall=shell(round?'Arched repair hall':'Hardened flight shelter',({panel,neon})=>{
     panel(dark,0,.32,0,17,.72,15.83);
     panel(iron,0,3.34,0,14.5,5.8,13.3);
     for(const s of sides) {
@@ -93,6 +94,8 @@ function hangar(round) {
       }
     }
   });
+  integrateWorks(hall,gantries());
+  return hall;
 }
 
 // Radial ribs, an observation deck and working warm/cool light circuits.
@@ -135,6 +138,7 @@ function tower(name) {
       drum(16.12,1.79,.24,stripe);
     }
   });
+  integrateWorks(hub,serviceDrum(hot));
   if(name==='radar'){
     const dish=radarDish();
     const swivel=new T.Group();
@@ -151,7 +155,7 @@ function tower(name) {
 }
 
 function commandPost() {
-  return shell('Transfer concourse',({panel,neon})=>{
+  const building=shell('Transfer concourse',({panel,neon})=>{
     panel(iron,0,1.14,0,15.4,2.31,8.3);
     panel(dark,0,4.65,0,8,5.11,5.9);
     for(let i=-4;i<=4;i++)panel(silver,i*.82,4.66,0,.27,4.85,6.35);
@@ -175,6 +179,8 @@ function commandPost() {
       neon(stripe,6+s*.92,13.88+s*.5,-2,.32,.39,.32);
     }
   });
+  integrateWorks(building,opsWorks());
+  return building;
 }
 
 // Normalise these shared high-detail meshes in exactly the same way as

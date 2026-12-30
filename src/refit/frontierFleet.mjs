@@ -222,9 +222,11 @@ export function nautilus() {
 export function zenithArk() {
   const body=shell('Zenith Ark • sanctuary',kit=>{
     const {stamp,port,panel,neon,trim}=kit;
-    stamp('carapace',ink,0,.3,-2,5.3,6.35,4.8);
-    stamp('keel',oil,0,3,-3,2.21,2.9,1.56);
-    stamp('keel',white,0,6,-5,1.8,2.65,1.41);
+    // The keel mesh extends 24 units along +Z. End the overlapping
+    // armour behind the reactor socket even when the wings retract.
+    stamp('carapace',ink,0,.3,-2,5.3,6.35,3.74);
+    stamp('keel',oil,0,3,-3,2.21,2.9,.91);
+    stamp('keel',white,0,6,-5,1.8,2.65,.96);
     stamp('hood',violet,0,14,-4,2.2,2.14,2.6);
     socket(kit,0,0,17.34,9.43,rose);
     port(ink,0,0,10,10.3,12);

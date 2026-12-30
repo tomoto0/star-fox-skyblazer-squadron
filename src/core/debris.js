@@ -1,71 +1,27 @@
-import { airframeParts, selectPart } from '../refit/salvage.mjs';
+import { airframeParts, selectPart, TornAlloy } from '../refit/salvage.mjs';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { rand, TAU } from './util.js';
 
-/**
- * Flung wreckage fragments on kills — real low-poly chunks from the Kenney
- * Space Kit (CC0): meteor halves, rock shards, crystals and mechanical bits.
- * A GLB is loaded once, each mesh geometry is normalised to unit radius, then
- * a pool of reusable meshes borrows those geometries and tumbles away with a
- * hot emissive glow that cools as it flies.
- */
-const FILES = ['meteor_half', 'meteor', 'rocks_a', 'rocks_b', 'crystals', 'part_gun', 'part_barrel'];
+// Share the eight Blender geometries across the pool. Each fragment can
+// retain a separate hull colour and temperature as it tumbles away.
 const POOL = 96;
 
 export class Debris {
   constructor(scene) {
     this.scene = scene;
-    this.ready = false;
     this.budgetScale = 1.0;
     this._head = 0;
     this.parts=airframeParts();
-    this.frags = [
-      // Immediate crisp procedural spacecraft shrapnel (armor plates, twisted girders & wing shards)
-      new THREE.BoxGeometry(1.7, 0.22, 1.1),
-      new THREE.BoxGeometry(1.9, 0.34, 0.34),
-      new THREE.ConeGeometry(0.85, 1.75, 3),
-      new THREE.CylinderGeometry(0.32, 0.48, 1.5, 6),
-    ];
-    this.ready = true;
     this.active = [];
     this.pool = [];
 
-    const seed = new THREE.IcosahedronGeometry(1, 0);
-    for (let i = 0; i < POOL; i++) {
-      const mat = new THREE.MeshStandardMaterial({
-        color: 0x9298a4, roughness: 0.62, metalness: 0.35,
-        emissive: 0xff5a1e, emissiveIntensity: 0,
-      });
-      mat.flatShading = true;
-      const m = new THREE.Mesh(seed, mat);
+    for (let i=0;i<POOL;i++) {
+      const m=new THREE.Mesh(this.parts.armor,new TornAlloy());
       m.visible = false;
       m.frustumCulled = false;
       m.userData = { vel: new THREE.Vector3(), ang: new THREE.Vector3(), life: 0, maxLife: 1, drag: 0.7, grav: -46, base: 1 };
       scene.add(m);
       this.pool.push(m);
-    }
-    this._load();
-  }
-
-  _load() {
-    const loader = new GLTFLoader();
-    let pending = FILES.length;
-    const done = () => { if (--pending === 0) this.ready = this.frags.length > 0; };
-    for (const f of FILES) {
-      loader.load(`./assets/models/debris/${f}.glb`, (gltf) => {
-        gltf.scene.traverse((o) => {
-          if (o.isMesh && o.geometry) {
-            const g = o.geometry.clone();
-            g.computeBoundingSphere();
-            const c = g.boundingSphere.center, r = g.boundingSphere.radius || 1;
-            g.translate(-c.x, -c.y, -c.z);
-            g.scale(1 / r, 1 / r, 1 / r);   // unit radius
-            this.frags.push(g);
-          }
-        });
-        done();
-      }, undefined, done);
     }
   }
 
@@ -75,7 +31,6 @@ export class Debris {
 
   /** spray fragments from a destroyed target */
   burst(x, y, z, opts = {}) {
-    if (!this.ready) return;
     const count = Math.max(2, Math.round((opts.count ?? 6) * this.budgetScale));
     const maxActive = Math.max(16, Math.round(POOL * this.budgetScale));
     const scale = opts.scale ?? 1;
@@ -90,16 +45,17 @@ export class Debris {
       }
       if (!m) break;
       const hull=opts.hull;
-      const part=hull && selectPart(hull.family,opts.ground,i);
-      m.geometry = hull ? this.parts[part] : this.frags[(Math.random() * this.frags.length) | 0];
+      const part=selectPart(hull?.family,opts.ground,i);
+      m.geometry=this.parts[part];
       m.visible = true;
       m.position.set(x + rand(-2.2, 2.2), y + rand(-2.0, 2.0), z + rand(-2.0, 2.0));
-      const base = scale * rand(0.85, 1.75);
+      const fragile=part==='glass'||part==='board';
+      const base=scale*rand(.73,1.29)*(i===0?1.2:fragile?.66:i>=6?.61:.94);
       m.scale.setScalar(base);
       m.rotation.set(rand(TAU), rand(TAU), rand(TAU));
-      m.material.color.set(hull && part!=='rotor' && part!=='pipe' ? hull.paint : color);
+      m.material.color.set(hull?.paint??color);
       m.material.emissive.setHex(hull?.heat??0xff7224);
-      m.material.emissiveIntensity = hull ? .64 : 2.1;
+      m.material.emissiveIntensity=1.39;
       const a = rand(TAU), el = rand(-0.35, 1.05), s = rand(30, 74) * spd;
       const u = m.userData;
       // Forward +Z bias lets burning wreckage fly dramatically past the cockpit!
@@ -107,11 +63,14 @@ export class Debris {
       u.ang.set(rand(-10, 10), rand(-10, 10), rand(-10, 10));
       u.life = u.maxLife = rand(0.95, 1.85);
       u.base = base;
-      u.grav=-46; u.drag=.7; u.surface=null;u.wreck=!!hull;
+      u.grav=-46; u.drag=.7; u.surface=null;
+      // Spindles keep spinning while light glazing flutters and slows.
+      if(part==='rotor')u.ang.set(1.2,-1.6,17);
+      else if(part==='wing'||part==='spar')u.ang.multiplyScalar(.61);
       if (hull) {
         const orbit=opts.surface==='orbit';
         const side=(i%2?-1:1)*(opts.side??1);
-        const span=opts.radius*(opts.ground?.34:.57);
+        const span=(opts.radius??0)*(opts.ground?.34:.57);
         const v=opts.motion;
         m.position.x+=span*side;
         m.position.y=Math.max(1,m.position.y);
@@ -126,6 +85,7 @@ export class Debris {
         u.primary=!opts.ground && i===0;
         u.life=u.maxLife=1.26+.63*Math.sin(a)**2;
       }
+      if(fragile && u.surface)u.drag=1.37;
       this.active.push(m);
     }
   }
@@ -159,7 +119,7 @@ export class Debris {
       m.rotation.y += u.ang.y * dt;
       m.rotation.z += u.ang.z * dt;
       const k = u.life / u.maxLife;                  // 1 -> 0
-      m.material.emissiveIntensity = u.wreck ? .64*k**9 : 1.5*k*k;
+      m.material.emissiveIntensity = 1.39*k**5;
       if (k < 0.3) m.scale.setScalar(u.base * (k / 0.3));   // shrink out (keeps depth-correct, no alpha)
     }
   }

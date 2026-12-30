@@ -1527,9 +1527,13 @@ export class EmberSerpent extends BossBase {
         cranium.position.set(0, 1.4, 0.5);
         seg.add(cranium);
 
-        const snout = taperHull(6.4, 4.4, 3.4, 2.8, 7.2, darkScaleMat, { topPinch: 0.65 });
-        snout.position.set(0, 1.2, 8.8);
-        seg.add(snout);
+        // A split snout leaves the head reactor visible inside the jaws.
+        for (const side of [-1, 1]) {
+          const ridge = taperHull(2.5, 2.2, 1.1, 1.4, 6.2, darkScaleMat, { topPinch: .7 });
+          ridge.position.set(side * 5.78, 3.42, 7.62);
+          ridge.rotation.y = side * .16;
+          seg.add(ridge);
+        }
 
         const browRidge = taperHull(9.6, 2.2, 6.8, 1.4, 6.8, hornMat, { topPinch: 0.8 });
         browRidge.position.set(0, 4.6, 2.5);

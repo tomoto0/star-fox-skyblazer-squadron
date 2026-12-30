@@ -1,10 +1,11 @@
 import { lavaGLSL } from './volcano.mjs';
 import { formation, weathering, stoneFinish, reliefMap } from './bedrock.mjs';
 import { ringPierOffset, rimSegments } from '../game/contact.mjs';
+import { serviceDrum } from './utilityWorks.mjs';
 import { radarDish, controlBlock, shieldBattery } from './relay.mjs';
 import { makeCourse, sectionType, courseContact, advanceCourse, animateCourse, markScrape, flightLine } from './course.mjs';
 import { skyNoise } from './skyMeshes.mjs';
-import { meadow, cataract } from './ecology.mjs';
+import { meadow, cataract, skerries } from './ecology.mjs';
 import { Vapour } from './vapour.mjs';
 import { waterBindings, mirrorGLSL } from './waterMirror.mjs';
 import { Landscape, buildFrontier, frontierFloor, vistaMaterial, distantLandmarks } from './frontier.mjs';
@@ -451,7 +452,7 @@ function makeWaterMaterial(opts) {
         uTime: { value: 0 },
         uScroll: { value: 0 },
         uSunDir: { value: new THREE.Vector3(0.14, 0.28, -1).normalize() },
-        ...waterBindings(),
+        ...waterBindings(), mineral:reliefMap,
         uMode: { value: opts.mode ?? 0 },
         uHorizon:{value:new THREE.Color(0xe4f5ff)},
         uSky:{value:new THREE.Color(0x508bc7)},
@@ -486,8 +487,14 @@ function makeWaterMaterial(opts) {
           float b=dot(p,vec2(-.056,.028))+uTime*.97;
           float c=dot(p,vec2(.078,.103))-uTime*1.61;
           float fade=1.-smoothstep(160.,510.,-world.z);
-          world.y+=sea*fade*(.59*sin(a)+.32*sin(b)+.18*sin(c));
+          // A peaked forward face and a wider trough under the wind.
+          // The two shorter waves shear in the direction of river flow.
+          float gust=sin(.009*p.x-.015*p.y+uTime*.46);
+          float phase=dot(p,vec2(.104,-.126))+uTime*1.4+gust;
+          world.y+=sea*fade*(.59*sin(a)+.32*sin(b)+.18*sin(c)-.087*cos(2.*a)+.17*sin(phase));
+          world.xz+=vec2(.23,.49)*cos(a)*sea*fade;
           vec2 grad=sea*fade*(vec2(.0183,.0395)*cos(a)+vec2(-.0179,.009)*cos(b)+vec2(.014,.0185)*cos(c));
+          grad+=sea*fade*(vec2(.0054,.0117)*sin(2.*a)+vec2(.0177,-.0214)*cos(phase));
           vWorldNormal=normalize(vec3(-grad.x,1.,-grad.y));
         }
         vec4 mvPosition = viewMatrix * world;
@@ -502,6 +509,8 @@ function makeWaterMaterial(opts) {
       uniform vec3 uSunDir;
       uniform float uMode;
       ${mirrorGLSL}
+      uniform sampler2D mineral;
+      ${lavaGLSL}
       uniform vec3 uSky, uHorizon;
       uniform vec3 uDeep;
       uniform vec3 uShallow;
@@ -547,7 +556,7 @@ function makeWaterMaterial(opts) {
 
       void main() {
         // World-anchored scrolling coordinates: ocean & river rush smoothly toward the cockpit (+Z) at flight speed!
-        float riverExtra = (uMode > 0.5 && uMode < 1.5) ? uTime * 16.0 : 0.0;
+        float riverExtra = (uMode > 0.5 && uMode < 1.5) ? uTime * 12.0 : 0.0;
         vec2 wp = vec2(vWorldPos.x, vWorldPos.z - uScroll - riverExtra);
         float t = uTime * uFlow;
 
@@ -567,11 +576,21 @@ function makeWaterMaterial(opts) {
         float chop = flowNoise(warped * vec2(.28, .56));
         float flecks = flowNoise(warped.yx * vec2(.93, .42) - t * .42);
         vec2 ripples = vec2(chop + .34 * flecks - .67, flecks + .6 * swell - .8);
+        float caps=0.;
+        float seams=0.;
         if (uMode < 1.5) {
           vec2 wind=vec2(.26,-.93)*t;
           vec2 curl=vec2(flowNoise(warped*vec2(1.27,2.51)+wind+flecks),
                          flowNoise(warped.yx*vec2(1.58,2.97)-wind-chop))-.5;
-          vec2 small=ripples*.23+curl*.12*(.35+chop);
+          vec2 flowUV=warped*(uMode<.5?vec2(.012,.038):vec2(.048,.013));
+          vec4 wake=texture2D(mineral,flowUV+vec2(.004,-.018)*t);
+          vec4 frothMap=texture2D(mineral,flowUV*3.7+.067*wake.rb+vec2(.016,-.052)*t);
+          vec2 small=ripples*.17+curl*.11*(.35+chop);
+          small+=(frothMap.rb-.5)*.089+(wake.rb-.5)*.102;
+          float lift=smoothstep(.44,.86,.55*swell+.36*wake.b+.19*chop);
+          caps=lift*smoothstep(.34,.65,.42*wake.b+.57*frothMap.r+.14*flecks);
+          seams=(1.-smoothstep(.014,.085,frothMap.g))*smoothstep(.37,.74,wake.b);
+          if(uMode>.5)small*=vec2(1.24,.81);
           N=normalize(N+vec3(small.x,0.,small.y)*detail);
         }
         float hNorm = clamp(hC * 0.5 + 0.5, 0.0, 1.0);
@@ -590,7 +609,10 @@ function makeWaterMaterial(opts) {
           col = mix(col, uShallow * 1.18, subsurf);
           float windStreak = smoothstep(0.84, 0.98, sin(wp.x * 0.048 + sin(wp.y * 0.018) * 2.2) * 0.5 + 0.5)
                            * smoothstep(0.62, 0.92, sin(wp.y * 0.026 - t * 0.6) * 0.5 + 0.5);
-          foam = max(foam, windStreak * 0.26);
+          foam = max(foam, windStreak * 0.19);
+          float breaker=smoothstep(.49,.81,hNorm+.16*flecks);
+          foam+=detail*breaker*(caps*.49+seams*.39);
+          col=mix(col,uShallow*.73,detail*caps*breaker*.4);
         } else if (uMode < 1.5) {
           // CASCADE GORGE RIVER (STAR_FOX_1): deep cobalt center, turquoise canyon-wall shallows & downstream ribbons of foam
           float worldZ = vWorldPos.z - uScroll;
@@ -605,7 +627,11 @@ function makeWaterMaterial(opts) {
           col = mix(col, uShallow, eddy * .43);
           // Crisp bright river rapid streaks & shoreline foam near canyon walls
           float rapidLine = smoothstep(0.80, 0.96, sin(wp.x * 0.095 + sin(wp.y * 0.042) * 2.0) * 0.5 + 0.5) * crest;
-          float bankFoam = smoothstep(145.0, 245.0, bankDist) * (0.35 + crest * 0.65);
+          float shoal=smoothstep(66.,160.,bankDist+19.*(chop-.5));
+          float bankFoam=shoal*(.12+.21*crest+.57*caps+.41*seams);
+          float tongue=smoothstep(.51,.84,flowNoise(stream*.46+.34*swell)+.15*chop);
+          foam+=detail*tongue*(.29*caps+.22*seams);
+          col=mix(col,vec3(.002,.089,.101),.31*tongue*(1.-shoal));
           foam = clamp(foam + eddy * (.14 + .25 * detail) + rapidLine * 0.28 + bankFoam * 0.52, 0.0, 0.92);
         } else if (uMode < 2.5) {
           // EMBER CANYON LAVA (STAR_FOX_2): cooled obsidian crust plates & incandescent magma veins
@@ -617,7 +643,9 @@ function makeWaterMaterial(opts) {
           col=mix(vec3(.16,.025,.024),uDeep*.57,cooling)*(.48+.94*chop);
           col+=vec3(1.66,.21,.017)*fissure*(.28+.84*swell);
           col+=vec3(1.34,.76,.041)*pow(fissure,4.)*flecks;
-          foam=.12*fissure;
+          vec3 folds=meltField(wp*.085+vec2(0.,-.014*t),t,vec3(.048,.028,.036));
+          col=mix(col,folds,.71);
+          foam=.057*fissure;
         } else {
           // DUNE SEA OASIS (STAR_FOX_3): luminous turquoise spring with sparkling refracted caustics
           float caust = ripplePattern(wp * 0.16 + vec2(t * 0.35, -t * 0.45))
@@ -659,7 +687,7 @@ function makeWaterMaterial(opts) {
           float cap=sheet*smoothstep(.48,.83,hNorm)*detail;
           float glimmer=shimmer*mix(.13,1.9,broken)*(.4+.6*detail);
           vec3 scatter=uShallow*(.18+gust*.24)*smoothstep(.1,.86,hNorm);
-          col=mix(col*(.61+.19*gust)+scatter,sky,.09+uFresnel*fresnel*.91);
+          col=mix(col*(.71+.17*gust)+scatter,sky,.054+uFresnel*fresnel*.77);
           col*=vec3(.72,.84,.88);
           col=banksInWater(col,vWorldPos,N,fresnel,chop,foam);
           float lace=smoothstep(.38,.86,flecks*.65+.35*chop);
@@ -1551,6 +1579,7 @@ export class Terrain {
         // The outer shelves carry trees. Keep the central slalom bare.
         const trees=coastal ? (g.detail()<.38 ? 0:3) : 2+Math.floor(g.detail()*3);
         meadow(g,g.detail,x,y-1.1,z,radius*.94,this.stage,trees);
+        if(base>14 && Math.abs(x)>base+46)skerries(g,x,z,base,Math.sign(x),!coastal);
         // Low, lush terraces at selected rock toes, embedded in the outer
         // shoulder. The central reward lanes and the boss arena stay clear.
         if(base>31 && Math.abs(x)>144 && g.detail()<.66) {
@@ -3221,6 +3250,11 @@ export class Terrain {
       );
       seg.position.set(x, baseY + h / 2, cz);
       this._obstacle(chunk, seg, r * 0.96, 20, true);
+      const manifold=serviceDrum(i===0);
+      manifold.position.set(x,baseY,cz);
+      manifold.scale.set(r*.177,h*.137,r*.177);
+      manifold.userData.noCollide=true;
+      chunk.add(manifold);
       // 4 sweeping vertical armored buttress fin ribs + illuminated observation deck band on each tier
       for (let k = 0; k < 4; k++) {
         const a = (k / 4) * TAU + i * 0.4;

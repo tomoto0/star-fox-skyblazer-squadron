@@ -1,10 +1,11 @@
 import * as THREE from 'three';
+import { FlightAlloy } from './alloy.mjs';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 // Build one shaded shell and one emissive circuit per moving assembly.
 // Front is +Z. Paired installations share both buffers and pivot at the root.
-function assembly(gradientMap, tint) {
+function assembly(tint) {
   const shell=[], lamps=[];
   const group=new THREE.Group();
   function add(geometry,x,y,z,paint,angle=0) {
@@ -38,9 +39,26 @@ function assembly(gradientMap, tint) {
     const d=width*.15;
     add(new THREE.ExtrudeGeometry(s,{depth:d,bevelEnabled:true,bevelThickness:d*.26,
       bevelSize:d*.22,bevelSegments:2,curveSegments:10}),x,y,z,paint,angle);
+    if(paint==null || width<3 || length<8)return;
+    // The lip and the fasteners follow the Bezier leading edge even
+    // on the opposing scissor blades. Bake them into the moving shell.
+    const edge=s.curves[0], root=new THREE.Vector2(), tip=new THREE.Vector2();
+    const ca=Math.cos(angle),sa=Math.sin(angle);
+    for(let i=0;i<5;i++){
+      edge.getPoint(.08+.146*i,root);
+      edge.getPoint(.21+.146*i,tip);
+      const u=tip.x-root.x,v=tip.y-root.y,l=Math.hypot(u,v);
+      const a=angle+Math.atan2(v,u);
+      const px=x+root.x*ca-root.y*sa-.058*width*Math.sin(a);
+      const py=y+root.y*ca+root.x*sa+.058*width*Math.cos(a);
+      add(new THREE.BoxGeometry(l,.071*width,.058*width),
+        px+Math.cos(a)*l*.5,py+Math.sin(a)*l*.5,z+d*1.31,i===0?bronze:steel,a);
+      add(new THREE.CylinderGeometry(.043*width,.056*width,.072*width,6).rotateX(Math.PI/2),
+        px+.17*l*Math.cos(a),py+.17*l*Math.sin(a),z+d*1.5,i===0?navy:silver,a);
+    }
   }
   function finish() {
-    const armor=new THREE.MeshToonMaterial({gradientMap,vertexColors:true});
+    const armor=new FlightAlloy(.62);
     const light=new THREE.MeshBasicMaterial({color:tint});
     group.add(new THREE.Mesh(mergeGeometries(shell),armor),new THREE.Mesh(mergeGeometries(lamps),light));
     return {group,light};
@@ -54,8 +72,8 @@ const mounts={
   18:[25,2,-.5],21:[48,0,2],26:[49,0,1.6],
 };
 
-export function buildBattery(wave,gradientMap,tint) {
-  const {box,hub,rim,blade,finish}=assembly(gradientMap,tint);
+export function buildBattery(wave,tint) {
+  const {box,hub,rim,blade,finish}=assembly(tint);
   const port=new THREE.Vector3();
   if(wave===3) {
     // Split swept hydrofoils and articulated luminous flight feathers.

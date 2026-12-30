@@ -4,7 +4,7 @@ import { coastalStation } from './airfield.mjs';
 import { formation, weathering, mineralGLSL, reliefMap } from './bedrock.mjs';
 import * as T from 'three';
 import { hazardPlan } from './hazardPath.mjs';
-import { meadow, scatter, cataract, riverShelf } from './ecology.mjs';
+import { meadow, scatter, cataract, riverShelf, skerries } from './ecology.mjs';
 import { stratovolcano, clinkerField, lavaGLSL } from './volcano.mjs';
 
 const TAU=2*Math.PI;
@@ -25,7 +25,7 @@ function template(type) {
 
 // Static cliff faces, individual leaves and far scenery share one
 // indexed mesh per section. Kind 1 = foliage, 2 = falling water, 3 = lava,
-// 4 = self-lit detail, 5 = pitted orbital iron, 6 = whitewater, 7 = volcanic ash, 8 = scoria. Positions are local to avoid swimming textures.
+// 4 = self-lit detail, 5 = pitted orbital iron, 6 = whitewater, 7 = volcanic ash, 8 = scoria, 9 = surf. Positions are local to avoid swimming textures.
 export class Landscape {
   constructor(seed) {
     this.rand=scatter(seed);this.detail=scatter(seed^0x7849ab);this.xyz=[];this.rgb=[];this.kind=[];this.index=[];this.local=[];this.detailRuns=[];
@@ -227,6 +227,10 @@ export function vistaMaterial(clock) {
           pos.y+=t*(1.-t)*(76.+222.*nature.x)-4.;
           pos.z+=cos(nature.x*81.68)*t*36.;
         }
+        if(kind==9.) {
+          pos.y+=.35*sin(clock*1.72+pos.x*.21+pos.z*.12);
+          pos.x+=nature.y*.82*sin(clock*1.85+pos.z*.27);
+        }
         if(kind==8.) {
           pos.y+=.13*sin(clock*1.29+nature.x+pos.z*.18);
         }
@@ -268,6 +272,8 @@ export function vistaMaterial(clock) {
         }
         if(type<1.5 && (type>.5 || coord.x< -12.)){
           float sun=clamp(dot(N,vec3(-.45,.74,.5))*.57+.62,0.,1.);
+          float dappling=texture2D(mineral,pos.xz*.079+pos.y*.031).b;
+          sun*=.54+.75*dappling;
           vec4 leaf=texture2D(mineral,uv*.89+.073*b);
           float fleck=smoothstep(.38,.68,leaf.b+.26*(leaf.r-.5));
           col=c*(.61+.73*sun)*(.31+.69*d+.48*fine+.54*fleck);
@@ -291,7 +297,11 @@ export function vistaMaterial(clock) {
             float roots=grain(pos.xz*.26+vec2(leaf.r,turf.r));
             col=c*(.24+.71*turf.r+.43*clump)*(.58+sun*.46);
             col=mix(col,vec3(.095,.061,.032)*(.48+.67*turf.b),.78*smoothstep(.59,.86,roots));
-            col+=vec3(.047,.067,.014)*clump*sun;
+            float meadow=texture2D(mineral,pos.xz*.028+turf.rb*.094).b;
+            float stems=smoothstep(.4,.77,turf.a+.19*(leaf.r-.5));
+            col=mix(col,vec3(.14,.148,.039)*(.56+.7*sun),smoothstep(.58,.81,meadow)*.7);
+            col+=vec3(.053,.083,.011)*clump*sun*(.41+.88*stems);
+            col*=.68+.47*meadow+.17*stems;
           } else if(coord.x< -10.) {
             vec2 plane=vec2(pos.x*.77+pos.z*.59,pos.y+.28*pos.x-.17*pos.z);
             vec4 clusters=texture2D(mineral,plane*.19);
@@ -314,7 +324,7 @@ export function vistaMaterial(clock) {
         if(type>1.5 && type<3.5){
           bool hot=type>2.5;
           float streamY=pos.y+clock*(hot?11.:59.);
-          if(!hot)streamY=clock*48.-coord.y*105.;
+          if(!hot)streamY=clock*47.-coord.y*98.+2.5*sin(pos.z*1.73+coord.y*6.);
           vec2 stream=vec2(pos.z*.31+.073*pos.x,streamY*(hot?.081:.028));
           float braid=grain(stream*.83);
           float flow=grain(stream*vec2(4.7,2.8)+braid*1.7);
@@ -344,7 +354,15 @@ export function vistaMaterial(clock) {
             float white=smoothstep(.34,1.,coord.y+.21*lace.g+.19*(flow-.5));
             float highlight=smoothstep(.58,.83,lace.b+.18*lace.a);
             col=mix(col,vec3(.68,.94,1.04),.49*white);
-            col+=vec3(.31,.39,.44)*highlight*(.3+.7*white);
+            // A shaded inner sheet and bright outer filaments. Sample in
+            // fall time so the texture accelerates with the parabolic mesh.
+            vec4 spray=texture2D(mineral,vec2(pos.z*.137+plume.b*.051,streamY*.0049));
+            float filament=smoothstep(.36,.78,.51*spray.b+.31*lace.r+.28*plume.b);
+            float shadow=smoothstep(.19,.65,coord.y)*(.94-.49*white);
+            col*=mix(vec3(.26,.53,.72),vec3(.94,1.,1.),.48*filament+.48*white);
+            col+=vec3(.19,.24,.27)*highlight*(.31+.55*white);
+            col+=vec3(.28,.33,.34)*filament*filament*(.38+.57*shadow);
+            if(abs(coord.x)>.47 && spray.b+.18*streak<.38*coord.y)discard;
             if(coord.y>.32 && lace.g<.055 && braid+.36*streak<.31) discard;
           }
         }
@@ -377,7 +395,15 @@ export function vistaMaterial(clock) {
             col=mix(vec3(.036,.26,.32),vec3(.89,1.12,1.2),smoothstep(.33,.89,mist.b*.73+fine*.56));
           }
         }
-        if(type>7.5){
+        if(type>8.5){
+          vec2 coast=pos.xz*.103+vec2(.03,-.08)*clock;
+          vec4 lip=texture2D(mineral,coast*.52+.064*warp);
+          vec4 bubbles=texture2D(mineral,coast*vec2(1.91,1.18)+.16*lip.rb);
+          float ridge=.5+.5*cos(14.*coord.y-clock*2.19+lip.b*6.);
+          float froth=.26*ridge+.56*bubbles.r+.36*lip.b-.28*coord.y;
+          if(froth<.42+.29*coord.y || abs(coord.x-.5)>.38+.19*bubbles.r)discard;
+          col=mix(vec3(.047,.255,.267),vec3(.85,1.13,1.19),smoothstep(.39,.79,froth));
+        }else if(type>7.5){
           vec4 crust=texture2D(mineral,pos.xz*.126);
           float embers=smoothstep(.49,.73,crust.r+.29*crust.b);
           float fire=coord.y*(.41+.42*embers+.17*sin(clock*2.1+coord.x));
@@ -450,6 +476,10 @@ export function frontierFloor(zone,clock) {
           float occlusion=smoothstep(.32,.89,.61*b+.28*d+.31*l);
           col=mix(col,col*vec3(.18,.45,.33)+vec3(.014,.065,.06),bank*(.57+.39*occlusion));
           col+=vec3(.26,.61,.55)*bank*pow(l,6.)*r;
+          vec4 rapid=texture2D(mineral,q*vec2(.71,.22)+.166*rip.rb+clock*vec2(.021,.16));
+          float curling=1.-smoothstep(.013,.081,rapid.g+.029*(d-.45));
+          float ribbon=smoothstep(.51,.83,.47*rapid.r+.36*rip.b+.24*r);
+          col+=vec3(.41,.62,.53)*ribbon*(.22+.52*curling)*(.56+bank);
         #elif LAND==2
           float wind=q.y+.28*q.x+b*2.+.17*d;
           float line=sin(wind*7.);
@@ -540,7 +570,10 @@ export function buildFrontier(chunk,zone,ordinal,wave,collide,material,floor) {
         }
         g.pillar(s*x,z,height,r,zone,close?collide:null);
         if(jade) {
-          if(close)riverShelf(g,s*x,z,r,s,ordinal*1919+137*i+287*s);
+          if(close){
+            riverShelf(g,s*x,z,r,s,ordinal*1919+137*i+287*s);
+            skerries(g,s*x,z,r,s,true);
+          }
           meadow(g,g.detail,s*x,height-.41,z,r*.63,wave,close?4:1,close);
           if(close && (i+ordinal+(s>0?1:0))%2===0)
             cataract(g,g.detail,s*(x-r*.48),height+1,z,s,r*.51,r*.58);

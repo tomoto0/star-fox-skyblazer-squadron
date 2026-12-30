@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { PressureWave } from './pressureWave.mjs';
+import { fitMechanisms } from '../refit/bossWorks.mjs';
 import { buildBattery } from '../refit/bossBattery.mjs';
 import { specials, makeVolley, firingVector } from './volley.mjs';
 
@@ -118,14 +119,15 @@ function ventMarkers(capacity) {
 }
 
 export class BossArsenal {
-  constructor(boss,wave,gradientMap) {
+  constructor(boss,wave) {
     this.boss=boss;
     this.wave=wave;
     this.spec=specials[wave];
     this.ventDuration=this.spec.vent ?? 1.9;
-    this.rig=buildBattery(wave,gradientMap,this.spec.color);
+    this.rig=buildBattery(wave,this.spec.color);
     const parent=boss.segs?.[0] ?? boss.group;
     parent.add(...this.rig.pair);
+    this.articulate=fitMechanisms(boss,this.rig,wave);
     this.paths=guides(this.spec.color);
     this.pulse=shock(this.spec.color);
     this.fx=new THREE.Group();
@@ -176,6 +178,7 @@ export class BossArsenal {
       boss.specialCd=Math.max(boss.specialCd,cfg.warm+.38);
       this.fx.visible=false;
       this.rig.animate(boss.time,0,this.recoil);
+      this.articulate(boss.time,0,this.recoil);
       game.hud.setVolley();
       return;
     }
@@ -193,6 +196,7 @@ export class BossArsenal {
     }
     const power=this.plan ? Math.min(1,1-Math.max(0,boss.specialCd)/cfg.warm) : 0;
     this.rig.animate(boss.time,power,this.recoil);
+    this.articulate(boss.time,power,this.recoil);
     this.fx.visible=!!this.plan || this.recoil>0;
     if (this.plan) {
       // Keep a clear beat around a special. Normal weapons resume after

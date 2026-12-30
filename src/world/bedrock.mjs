@@ -155,7 +155,20 @@ vec3 bedColour(vec3 albedo,vec3 p,vec3 normal,float wet,float heat,float depth){
   float colony=smoothstep(.49,.59,crust.r+.23*(crust.b-.4)+.18*(crust.a-.5));
   float fringe=smoothstep(.07,.32,moss)*(1.-smoothstep(.38,.94,moss))*colony;
   turf*=.65+.47*crust.b+.46*colony;
+  // A hanging seep follows the fall line. Mineral wash accumulates beneath
+  // a horizontal shelf while the split underneath stays dark.
+  vec2 channel=vec2(slope.x*.069+erosion.r*.088,p.y*.009);
+  vec4 seep=texture2D(mineral,channel+.028*m.rb);
+  float trickle=smoothstep(.46,.74,seep.b+.19*seep.r-.08*grit.r);
+  float scarp=smoothstep(.12,.78,1.-abs(normal.y));
+  float drape=wet*scarp*trickle;
+  col*=1.-.31*drape;
+  col+=vec3(.055,.061,.058)*smoothstep(.47,.79,seep.r)*lip*scarp;
+  float edgeAsh=fract(strata*.134+erosion.r*.39);
+  float crustLip=smoothstep(.08,.27,edgeAsh)*(1.-smoothstep(.27,.44,edgeAsh));
+  col*=1.-.24*scarp*crustLip*(.45+grit.b);
   float moisture=wet*(1.-shore);
+  moss=clamp(moss+.41*drape*colony,0.,1.);
   col=mix(col,mix(vec3(.023,.055,.014),turf,.45+.51*colony),moisture*moss*.79);
   col=mix(col,vec3(.168,.21,.059)*(.57+.87*crust.a)*ao,fringe*moisture*.69);
   col=mix(col,col*vec3(.41,.53,.64)+.025*vec3(.4,.83,1.),shore*wet);
