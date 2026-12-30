@@ -111,11 +111,20 @@ export function coverLane(game,origin,aim,round,flight,scroll) {
   const target=round.targetWingmate;
   if (target && (target.hidden>0 || target.hp<=0 || !target.mesh.visible ||
       aim.z>=target.z+(target.vz??0)*flight-4)) return false;
-  if (game.terrain.traceCourse(origin,aim)) return false;
-  let clear=true;
+  return supportLane(game,origin,aim,flight,scroll);
+}
+
+// In terrain space the far end of the ray moves back by one flight's
+// scroll. The same relative displacement is used in the cylinder sweep.
+const sightEnd={x:0,y:0,z:0};
+export function supportLane(game,origin,aim,flight,scroll,pad=0) {
+  if (aim.z>=origin.z) return false;
   const shift=scroll*flight;
+  sightEnd.x=aim.x; sightEnd.y=aim.y; sightEnd.z=aim.z-shift;
+  if (game.terrain.traceCourse(origin,sightEnd,pad)) return false;
+  let clear=true;
   game.forEachWorldObstacle((x,y,z,r,h)=>{
-    if (clear && wallTime(origin,aim,x,y,z+shift,r,h,shift)<=1) clear=false;
+    if (clear && wallTime(origin,aim,x,y,z+shift,r+pad,h+pad,shift)<=1) clear=false;
   },aim.z-shift,origin.z);
   return clear;
 }

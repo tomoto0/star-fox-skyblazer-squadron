@@ -223,15 +223,29 @@ export function courseContact(course,s,x,y,pad,out) {
         out.x=f.x+sign*foot; out.y=Math.max(3.4,Math.min(y,f.floor-f.edge-pad)); out.section=p;
         return true;
       }
-      if (ay>=f.h+f.edge+pad ||
-          ax+ay>=f.w+f.h+2*f.edge-bevel(f.w+f.edge,f.h+f.edge)+pad*Math.SQRT2) continue;
+      const outerCut=f.w+f.h+2*f.edge-bevel(f.w+f.edge,f.h+f.edge)+pad*Math.SQRT2;
+      if (ay>=f.h+f.edge+pad || ax+ay>=outerCut) continue;
       const high=f.h-pad;
       const limit=f.w+f.h-bevel(f.w,f.h)-pad*Math.SQRT2;
       if (ax<=inner && ay<=high && ax+ay<=limit) continue;
       let px=Math.min(ax,inner), py=Math.min(ay,high);
-      const excess=Math.max(0,(px+py-limit)/2);
-      tx=px===ax && !excess ? x : f.x+sign*(px-excess);
-      ty=py===ay && !excess ? y : f.y+Math.sign(y-f.y)*(py-excess);
+      // Project the original point onto the finite 45° face. Clipping
+      // both axes first skews the normal at the ends of a chamfer.
+      if (px+py>limit) {
+        px=clamp((ax-ay+limit)*.5,limit-high,inner);
+        py=limit-px;
+      }
+      const vertical=y<f.y ? -1 : 1;
+      tx=px===ax ? x : f.x+sign*px;
+      ty=py===ay ? y : f.y+vertical*py;
+      // A wing grazing the outside corner should slide off that face,
+      // not snap sideways to the bounding box or through the roof.
+      const inset=(outerCut-ax-ay)*.5;
+      const exitY=y+vertical*inset;
+      if (inset*Math.SQRT2<Math.hypot(tx-x,ty-y) &&
+          exitY>4 && exitY<116 && (vertical>0 || ax+inset>=foot)) {
+        tx=x+sign*inset; ty=exitY;
+      }
       const edgeY=f.h+f.edge+pad;
       if (edgeY-ay<Math.hypot(tx-x,ty-y) && edgeY-ay<outer-ax) {
         const alt=f.y+Math.sign(y-f.y)*edgeY;

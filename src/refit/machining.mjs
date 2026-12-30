@@ -1,9 +1,12 @@
 import * as T from 'three';
-import { FlightAlloy } from './alloy.mjs';
+import { FlightAlloy, PoweredAlloy } from './alloy.mjs';
 
 const V=T.Vector3, tau=2*Math.PI,metal=new FlightAlloy(.62);
 metal.side=T.DoubleSide;
 metal.userData.shared=true;
+const powered=new PoweredAlloy(.62);
+powered.side=T.DoubleSide;
+powered.userData.shared=true;
 const prototype=new Map();
 const colors=new Map();
 function color(hex){
@@ -105,13 +108,30 @@ export function machine(name,design){
       rgb.push(c.getX(j),c.getY(j),c.getZ(j));
     }
   }
-  design({slab,box,pipe,cable,hoop,pin,skin,cover,stamp});
+  // Store a local pivot only for assemblies with moving parts. All
+  // repeated buildings retain their original shared hull and lamp draws.
+  const drives=[];
+  function drive(x,z,speed,build) {
+    const first=xyz.length/3;
+    build();
+    drives.push({first,end:xyz.length/3,x,z,speed});
+  }
+  // A zero rotation rate with positive travel marks a vertical lift.
+  function driveY(travel,build) { drive(travel,0,0,build); }
+  design({slab,box,pipe,cable,hoop,pin,skin,cover,stamp,drive,driveY});
   const geo=new T.BufferGeometry();
   geo.setAttribute('position',new T.Float32BufferAttribute(xyz,3));
   geo.setAttribute('color',new T.Float32BufferAttribute(rgb,3));
   geo.computeVertexNormals();
   geo.userData.shared=true;
-  const part=new T.Mesh(geo,metal);
+  if (drives.length) {
+    const pivots=new T.BufferAttribute(new Float32Array(xyz.length),3);
+    for (const {first,end,x,z,speed} of drives) {
+      for (let i=first;i<end;i++) pivots.setXYZ(i,x,z,speed);
+    }
+    geo.setAttribute('drive',pivots);
+  }
+  const part=new T.Mesh(geo,drives.length?powered:metal);
   part.name=name;
   prototype.set(name,part);
   return part.clone();

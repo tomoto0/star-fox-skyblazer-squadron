@@ -23,7 +23,10 @@ export class Vapour {
           float travel=fract(seed+clock*(kind>1.5?.128:.25));
           float radius=params.x*(.61+.62*travel);
           float h=params.y*(.57+.68*travel);
-          if (kind>1.5) {
+          if (kind>3.5) {
+            float spin=seed*6.28318+clock*1.13+centre.y*.045;
+            centre.xy+=vec2(.32*sin(spin),travel-.39)*vec2(radius,h);
+          } else if (kind>1.5) {
             float wind=kind-2.;
             centre.xy+=vec2(.31*sin(seed*8.)+.45*travel*wind,travel-.17)*vec2(radius,h);
           } else centre.xy+=vec2(.83*sin(8.*seed)+travel*travel,.72*travel)*vec2(radius,h);
@@ -52,11 +55,19 @@ export class Vapour {
           float alpha=smoothstep(.21,.75,w+.17*path)*path*path*density;
           float sunlight=.67+.27*front.r+.12*local.y;
           vec3 tint=mix(vec3(.38,.71,.86),vec3(.96,1.13,1.16),sunlight);
-          if(kind>.5){
+          if(kind>3.5){
+            float drift=sin(uv.y*53.+clock*1.2)*.089+local.x;
+            vec2 curl=vec2(uv.x+.095*front.g,uv.y-.055*clock-.058*drift);
+            vec4 cloud=texture2D(mineral,curl+.085*core.rb);
+            float light=.53*front.r+.32*cloud.b+.15*path-.11*local.x;
+            tint=kind>4.5?mix(vec3(.27,.48,.68),vec3(.99,1.1,1.19),light):
+              mix(vec3(.23,.102,.046),vec3(1.09,.79,.42),light);
+            alpha=density*pow(path,3.)*smoothstep(.18,.75,light)*(.38+.34*core.r);
+          } else if(kind>.5){
             tint=mix(vec3(.046,.033,.048),vec3(.51,.31,.22),sunlight*w);
             tint+=vec3(.76,.097,.009)*pow(1.-.5*(local.y+1.),3.);
           }
-          if(kind>1.5){
+          if(kind>1.5 && kind<3.5){
             float height=kind-2.;
             // Vary optical depth along soft lobes. Warp two advected octaves
             // and use their gradient for light on wind-facing curls.

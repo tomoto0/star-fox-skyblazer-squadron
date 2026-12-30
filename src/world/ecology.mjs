@@ -1,3 +1,4 @@
+import { breakers, trailingPlants } from './flow.mjs';
 import { Color } from 'three';
 import { deposit } from './landforms.mjs';
 
@@ -307,6 +308,8 @@ export function meadow(g,rng,x,y,z,r,wave,trees,detailed=true) {
       Math.min(r*1.72,28)*(.57+.59*rng()),wave);
   }
   const bladesAt=g.index.length;
+  if (detailed && trees && r>=9 && y>5)
+    trailingPlants(g,x,y,z,r,scatter((x*319+y*53+z*47)|0));
   if(detailed)meadowEdge(g,start,n,x,y,z,r,wave);
   // Grow fiddleheads from barycentric coordinates on the grass roof.
   // These add no collision volumes and do not alter placement of later trees.
@@ -457,6 +460,7 @@ export function cataract(g,rng,x,y,z,side,width,reach) {
   // Ballistic spray. A shared phase across each droplet keeps the thin
   // streak together, then resets below the foam at the foot of the fall.
   const sprayAt=g.index.length;
+  breakers(g,toe,z,side,width,Math.abs(Math.sin(x+z))*.99);
   if(tier){
     for(let j=0;j<53;j++){
       const first=g.kind.length,X=x-side*(contact+width*.076*Math.sin(j*4.7));
@@ -700,6 +704,7 @@ export function skerries(g,x,z,r,side,river){
   const start=g.index.length;
   const rand=scatter(Math.trunc(x*349+z*17)),stone=C(0x475054),foam=C(0x9be3ec);
   const tilt=rand()*5, width=Math.min(r*.21,river?3.3:5.2);
+  if(!river)breakers(g,x,z,side,r,.17*tilt,true);
   for(let i=0;i<=35;i++){
     const a=(i/35-.5)*3.65, dx=-side*Math.cos(a),dz=Math.sin(a);
     const rock=1+.075*Math.sin(7*a+tilt)+.045*Math.cos(12*a-tilt)+.058*Math.sin(3*a);

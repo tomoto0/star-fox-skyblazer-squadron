@@ -1,10 +1,11 @@
+import { ArcVolley } from './arcVolley.mjs';
 import { platform } from '../refit/battalion.mjs';
 import { hulls } from '../game/breakup.mjs';
 import { pursuitDepth } from '../game/drive.mjs';
 import { DRIFT, burstRoom } from '../game/ordnance.mjs';
 import { clearFork, releaseInterceptor, attackOffset } from '../world/intercepts.mjs';
 import { firingVector } from './volley.mjs';
-import { carrierAltitude, formationDue, crossfireRate, enemyReloadRate, leadTime } from '../game/balance.mjs';
+import { carrierAltitude, formationDue, nearbyRounds, reloadForPressure, crossfireRate, enemyReloadRate, leadTime } from '../game/balance.mjs';
 import { clearRailWindow } from '../world/hazardPath.mjs';
 import { BULLET } from './projectiles.js';
 import { kestrel, scarab, nautilus } from '../refit/frontierFleet.mjs';
@@ -181,6 +182,7 @@ export class Enemies {
     this.list = [];
     this.queue = [];
     this._pendingShots = [];
+    this.arcs=new ArcVolley(scene);
     this.killCount = 0;
     this.difficultyWave = 1;
     this.ambushTimer = rand(3.5, 5.2);
@@ -712,7 +714,12 @@ export class Enemies {
     const atSplit=fork && Math.abs(split.position.z+fork.z-PLAYER_Z)<94;
     // Space out the next salvo while the pilot commits to a fork.
     const constrained=atSplit || confined || game.hazards?.imminent;
-    const pace=patrol ? crossfireRate(proj.ebullets,player,this._drift,constrained) : 1;
+    const pressure=patrol ? nearbyRounds(proj.ebullets,player,this._drift) : 0;
+    const pace=reloadForPressure(pressure,constrained);
+    // Replace a normal salvo. Reserve the manoeuvring room on a fork,
+    // during a creature pass and while other salvos cross the pilot.
+    const arcRoom=patrol && !atSplit && pressure<3 && !this.terrain.courseAt(PLAYER_Z,75);
+    this.arcs.update(dt,arcRoom,this._drift,game,proj);
     const baseReload=dt*reloadRate*(atSplit ? .78 : constrained ? .86 : 1);
     for (const w of wingmates) w.targetedBy = 0;
 
@@ -909,7 +916,8 @@ export class Enemies {
           e.fireCd-=reloadDt;
           if (e.fireCd<=0 && p.z>-224 && p.z<-106) {
             e.fireCd=bird?1.93:beetle?2.68:2.43;
-            this._frontierBurst(e,player,proj,game);
+            if (!bird || e.rank || !this.arcs.begin(e,player,this.difficultyWave,arcRoom,game))
+              this._frontierBurst(e,player,proj,game);
           }
           break;
         }
@@ -927,6 +935,7 @@ export class Enemies {
           e.fireCd-=reloadDt;
           if (e.fireCd<=0 && p.z>-228 && p.z<-95) {
             e.fireCd=skate?1.94:2.78;
+            if (skate && !e.rank && this.arcs.begin(e,player,this.difficultyWave,arcRoom,game)) break;
             const sign=e.attackIdx++%2?1:-1;
             const shoot=side=>{
               if (!e.alive || e.dying || p.z>-88 || this.terrain?.traceCourse(p,player.mesh.position,1)) return;
@@ -1019,6 +1028,7 @@ export class Enemies {
           if (e.fireCd <= 0 && p.z > -250 && p.z < -28) {
             e.fireCd = earlyBarrage ? rand(0.95, 1.48) : rand(1.25, 2.05);
             const atk = e.attackIdx++ % 3;
+            if (atk!==2 && this.arcs.begin(e,player,this.difficultyWave,arcRoom,game)) break;
             if (atk === 0) {
               this._aimedShot(e, player, proj, 'orb');
               if (Math.random() < (earlyBarrage ? .53 : .66)) {
@@ -1085,6 +1095,7 @@ export class Enemies {
           if (e.fireCd <= 0 && p.z > -245 && p.z < -28) {
             e.fireCd = earlyBarrage ? rand(1.2, 1.85) : rand(1.5, 2.3);
             const atk = e.attackIdx++ % 3;
+            if (atk!==2 && this.arcs.begin(e,player,this.difficultyWave,arcRoom,game)) break;
             if (atk === 0) {
               const shots = this.difficultyWave >= 7 ? 4 : 3;
               for (let k = 0; k < shots; k++) {
@@ -1136,6 +1147,7 @@ export class Enemies {
           if (e.fireCd <= 0 && p.z > -270 && p.z < -34) {
             e.fireCd = earlyBarrage ? rand(1.35, 2.05) : rand(1.65, 2.45);
             const atk = e.attackIdx++ % 3;
+            if (atk!==2 && this.arcs.begin(e,player,this.difficultyWave,arcRoom,game)) break;
             if (atk === 0) {
               this._aimedShot(e, player, proj, 'heavy', earlyBarrage ? 1.12 : 1.38);
               if (earlyBarrage || this.difficultyWave >= 5) this._scheduleShot(earlyBarrage ? 0.22 : 0.175, () => e.alive && !e.dying && this._aimedShot(e, player, proj, 'heavy', earlyBarrage ? 1.05 : 1.45));
@@ -1389,6 +1401,7 @@ export class Enemies {
           if (e.fireCd <= 0 && p.z > -280 && p.z < -28) {
             e.fireCd = rand(1.9, 2.7);
             const atk = e.attackIdx++ % 3;
+            if (atk!==2 && this.arcs.begin(e,player,this.difficultyWave,arcRoom,game)) break;
             if (atk === 0) {
               const shots = this.difficultyWave >= 8 ? 3 : 2;
               for (let k = 0; k < shots; k++) {
@@ -1410,6 +1423,7 @@ export class Enemies {
           if (e.fireCd <= 0 && p.z > -290 && p.z < -30) {
             e.fireCd = rand(2.4, 3.3);
             const atk = e.attackIdx++ % 3;
+            if (atk!==2 && this.arcs.begin(e,player,this.difficultyWave,arcRoom,game)) break;
             if (atk === 0) {
               const shots = this.difficultyWave >= 8 ? 3 : 2;
               for (let k = 0; k < shots; k++) {
@@ -1437,6 +1451,7 @@ export class Enemies {
           if (e.fireCd <= 0 && p.z > -280 && p.z < -28) {
             e.fireCd = rand(1.75, 2.45);
             const atk = e.attackIdx++ % 3;
+            if (atk!==2 && this.arcs.begin(e,player,this.difficultyWave,arcRoom,game)) break;
             if (atk === 0) {
               this._fireTankPair(gun, player, proj);
             } else if (atk === 1) {
@@ -1575,6 +1590,7 @@ export class Enemies {
           if (e.fireCd <= 0 && p.z > -260 && p.z < -36) {
             e.fireCd = rand(1.5, 2.25);
             const atk = e.attackIdx++ % 3;
+            if (atk!==2 && this.arcs.begin(e,player,this.difficultyWave,arcRoom,game)) break;
             if (atk === 0) {
               this._aimedShot(e, player, proj, 'orb');
               this._scheduleShot(0.14, () => e.alive && !e.dying && this._aimedShot(e, player, proj, 'orb'));
@@ -1609,6 +1625,7 @@ export class Enemies {
           if (e.fireCd <= 0 && p.z > -255 && p.z < -28) {
             e.fireCd = e.type === 'skytalon' ? rand(1.55, 2.25) : rand(1.4, 2.05);
             const atk = e.attackIdx++ % 3;
+            if (atk!==2 && this.arcs.begin(e,player,this.difficultyWave,arcRoom,game)) break;
             if (atk === 0) {
               const shots = e.type === 'skytalon' ? 3 : 2;
               for (let k = 0; k < shots; k++) {
@@ -1648,6 +1665,7 @@ export class Enemies {
           if (e.fireCd <= 0 && p.z > -255 && p.z < -30) {
             e.fireCd = rand(1.4, 2.05);
             const atk = e.attackIdx++ % 3;
+            if (atk!==2 && this.arcs.begin(e,player,this.difficultyWave,arcRoom,game)) break;
             if (atk === 0) {
               for (let k = -1; k <= 1; k++) {
                 if (k === -1) this._aimedShot(e, player, proj, 'shard', 1.2);
@@ -1689,6 +1707,7 @@ export class Enemies {
           if (e.fireCd <= 0 && p.z > -255 && p.z < -30) {
             e.fireCd = rand(1.65, 2.35);
             const atk = e.attackIdx++ % 3;
+            if (atk!==2 && this.arcs.begin(e,player,this.difficultyWave,arcRoom,game)) break;
             if (atk === 0) {
               this._aimedShot(e, player, proj, 'homing', 1.1);
               this._scheduleShot(0.16, () => e.alive && !e.dying && this._aimedShot(e, player, proj, 'venom', 1.05));
@@ -1798,6 +1817,7 @@ export class Enemies {
           if (e.fireCd <= 0 && p.z > -280 && p.z < -28) {
             e.fireCd = rand(1.9, 2.75);
             const atk = e.attackIdx++ % 3;
+            if (atk!==2 && this.arcs.begin(e,player,this.difficultyWave,arcRoom,game)) break;
             if (atk === 0) {
               this._fireTankPair(gun, player, proj);
             } else if (atk === 1) {
@@ -1817,6 +1837,7 @@ export class Enemies {
             const heavy = e.type === 'trilobite';
             e.fireCd = heavy ? rand(1.9, 2.7) : rand(2.0, 2.85);
             const atk = e.attackIdx++ % 3;
+            if (atk!==2 && this.arcs.begin(e,player,this.difficultyWave,arcRoom,game)) break;
             if (atk === 0) {
               const shots = heavy ? (this.difficultyWave >= 9 ? 3 : 2) : 2;
               for (let k = 0; k < shots; k++) {
@@ -3281,6 +3302,7 @@ export class Enemies {
     for (const e of [...this.list]) this.remove(e);
     this.queue.length = 0;
     this._pendingShots.length = 0;
+    this.arcs.clear();
     this._squads.clear();
     this.eliteTimer = rand(5.5, 9.0);
     this.ambushTimer = rand(3.5, 5.2);

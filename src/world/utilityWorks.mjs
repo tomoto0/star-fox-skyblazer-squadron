@@ -1,3 +1,4 @@
+import { BufferAttribute } from 'three';
 import { assembly, casting } from '../refit/workshop.mjs';
 import { machine } from '../refit/machining.mjs';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -9,7 +10,13 @@ export function integrateWorks(shell,part){
   const skin=shell.children[0];
   const key=shell.name+' / '+part.name;
   if(!assemblies.has(key)){
-    const merged=mergeGeometries([skin.geometry,part.geometry]);
+    let body=skin.geometry;
+    if (part.geometry.attributes.drive) {
+      // The source shell is shared with unpowered versions of this site.
+      body=body.clone();
+      body.setAttribute('drive',new BufferAttribute(new Float32Array(body.attributes.position.count*3),3));
+    }
+    const merged=mergeGeometries([body,part.geometry]);
     merged.userData.shared=true;
     assemblies.set(key,merged);
   }
@@ -21,6 +28,13 @@ export function integrateWorks(shell,part){
 const iron=0x344653,steel=0x83969d,chrome=0xc3c9c3,shadow=0x101f2b,
   ochre=0xde863a,bronze=0x925e40;
 const tau=2*Math.PI;
+
+function cooler(m,x,y,z,r,h,speed) {
+  m.stamp(casting('Intake shroud',ochre,steel),x,y,z,r,r,h,-Math.PI/2);
+  m.drive(x,z,speed,()=>{
+    m.stamp(casting('Swept impeller',ochre,chrome),x,y,z,r,r,h,-Math.PI/2);
+  });
+}
 
 function rail(m,x,y,z,width,count){
   for(const h of [.17,.58])m.box(steel,x,y+h,z,width,.059,.071);
@@ -51,7 +65,7 @@ export function gantries(round=false){
       }
     }else for(const z of [-3.21,3.21]){
       m.box(shadow,0,8.44,z,4.76,.336,4.75);
-      m.stamp(casting('Extractor',ochre,steel),0,8.771,z,2.139,2.139,1.51,-Math.PI/2);
+      cooler(m,0,8.771,z,2.139,1.51,z<0?-4.8:5.3);
     }
     for(const s of [-1,1]){
       m.stamp(casting('Airlock',ochre,steel),s*8.12,2.174,0,1.23,1.246,.88,0,s*Math.PI/2);
@@ -94,7 +108,24 @@ export function opsWorks(){
     m.stamp(casting('Airlock',ochre,steel),-5.86,3.97,2.719,1.31,1.435,1);
     m.box(iron,-5.86,2.166,3.33,3.84,.31,2.94);
     m.box(iron,-5.86,4.28,2.3,3.1,4.16,1.12);
-    m.stamp(casting('Extractor',ochre,steel),4.44,9.894,.77,1.657,1.657,.86,-Math.PI/2);
+    cooler(m,4.44,9.894,.77,1.657,1.24,-4.27);
+    // A rotating array sits above a cross-braced tower. Fixed side
+    // extractors exhaust into the gap below the bridge wings.
+    for(const side of [-1,1]){
+      m.stamp(casting('Extractor',ochre,steel),side*6.53,4.615,-2.725,1.15,1.15,-.74);
+      for(const z of [-.68,.68]){
+        m.pipe(steel,[-3+side*.89,11.66,z],[-3+side*.39,13.27,z*.55],.091);
+        m.pipe(iron,[-3+side*.89,11.68,z],[-3-side*.39,13.14,z*.55],.052);
+      }
+    }
+    m.box(iron,-3,13.06,0,1.67,.29,1.33);
+    m.drive(-3,0,1.38,()=>m.stamp(casting('Sector array',ochre,steel),-3,13.792,0,1.51,1.17,1.3));
+    for (const s of [-1,1]) {
+      m.cable(ochre,[[s*8.7,6.17,3.13],[s*8.71,9.67,3.13],[s*8.17,9.9,3.13],[s*6.73,9.9,3.13]],.082);
+      for(let j=-3;j<=3;j++) m.box(steel,s*8.39,8.22,j,1.21,.18,.6,.08*s);
+    }
+    rail(m,7.87,9.85,3.51,2.92,5);
+    for (let i=0;i<3;i++) condenser(m,-6.06+2.38*i,4.11,-3.24);
     for(const s of [-1,1]){
       m.stamp(casting('Manifold',ochre,chrome),s*9.56,7.827,.06,2.259,1.24,.91,0,s*Math.PI/2);
       m.stamp(casting('Baffle',ochre,steel),s*5.79,1.181,4.084,1.84,.963,.911);
@@ -190,7 +221,7 @@ export function serviceDrum(reactor=false){
         m.stamp(casting('Capacitor bay',ochre,steel),3.16*Math.sin(angle),11.85,3.16*Math.cos(angle),
           1.117,2.32,1.263,0,angle);
       }
-      m.stamp(casting('Extractor',ochre,chrome),0,15.8,0,2.957,2.957,1.508,-Math.PI/2);
+      cooler(m,0,15.8,0,2.957,1.508,3.41);
       for(let j=0;j<4;j++){
         const a=Math.PI/4+j*Math.PI/2;
         m.stamp(casting('Greave',ochre,steel),3.531*Math.sin(a),11.763,3.531*Math.cos(a),
@@ -256,5 +287,72 @@ export function loadingApron(){
         pipe(ochre,[x-1.94,6.035,z],[x+1.94,6.035,z],.215,7);
       }
     }
+  });
+}
+
+// The harbour hoist used to pass through the control room. Run the jib
+// fore and aft instead. A moving cage stays inside the fixed tower legs.
+export function dockHoist() {
+  return machine('Harbour derrick',m=>{
+    m.box(iron,0,1.4,0,3.43,.81,3.45);
+    m.box(ochre,0,1.99,0,3.16,.39,3.12);
+    for(const side of [-1,1]){
+      for(const z of [-1.21,1.21]){
+        m.pipe(steel,[side*1.21,1.83,z],[side*1.21,15.42,z],.168,8);
+        for(let j=0;j<5;j++){
+          const y=2.21+j*2.58;
+          m.pipe(j%2?iron:ochre,[side*1.21,y,z],[-side*1.21,y+2.58,z],.082,5);
+          m.pipe(iron,[side*1.21,y,z],[side*1.21,y+2.58,-z],.085,5);
+          m.box(steel,side*1.21,y,z,.38,.34,.4);
+        }
+      }
+      for(const x of [-.88,.88]){
+        m.pipe(iron,[x,15.46,0],[x,18.88,0],.129);
+        m.pipe(steel,[x,18.83,0],[x,16.27,side*3.6],.068);
+        m.pipe(shadow,[x,18.85,0],[x,16.32,side>0?7:-3.69],.048);
+      }
+      const x=side*.89;
+      for(const y of [15.06,16.26]) m.box(iron,x,y,1.67,.22,.233,11.05);
+      for(let i=0;i<9;i++){
+        const z=-3.73+1.2*i;
+        m.pipe(i%3?steel:ochre,[x,15.09,z],[x,16.25,z+1.2],.123,6);
+        m.pipe(iron,[x,16.25,z],[x,15.09,z+1.2],.096,5);
+        m.pipe(iron,[x,16.27,z],[-x,16.27,z],.082,5);
+      }
+    }
+    m.driveY(8.91,()=>{
+      m.box(ochre,0,3.54,0,1.94,2.43,1.81);
+      m.box(shadow,0,3.75,0,2,1.02,1.88);
+      for(const side of [-1,1]){
+        m.box(0x89e2fc,0,3.86,.95*side,1.59,.69,.048);
+        m.box(0x81cddc,side*1.01,3.86,0,.048,.69,1.5);
+        m.box(iron,0,3.88,1.01*side,.099,.91,.09);
+      }
+      for(let j=0;j<4;j++) m.box(shadow,j*.419-.62,2.88,.928,.18,.4,.08,-.42);
+    });
+    m.box(ochre,0,15.71,-3.13,2.69,1.88,1.42);
+    m.stamp(casting('Switchboard',ochre,steel),0,15.79,-3.85,.91,.72,-.57);
+    m.stamp(casting('Hoist',ochre,steel),0,15.28,6.95,.82,.81,.85);
+    m.box(ochre,0,18.83,0,2.19,.29,.51);
+    m.box(0xffdf81,0,19.16,0,.38,.48,.36);
+  });
+}
+
+// Split band clamps, fluted insulation, expansion joints and hot lips
+// follow each stack. The radiator fins are fixed outside the hot throat.
+export function heatExchanger() {
+  return machine('Geothermal heat exchanger',m=>{
+    m.pipe(shadow,[0,1,0],[0,18.65,0],2.09,32,1.51);
+    for(let i=0;i<12;i++) {
+      const a=i*tau/12, s=Math.sin(a), c=Math.cos(a);
+      m.pipe(i%3?iron:bronze,[s*2.12,1.1,c*2.12],[s*1.56,18,c*1.56],.114,6);
+      if(i%3===0) m.stamp(casting('Greave',ochre,steel),s*1.93,6.77,c*1.93,1.11,3.17,.85,0,a);
+    }
+    for(const y of [2.28,10.47,14.72,17.79]){
+      const r=2.27-.031*y;
+      m.pipe(iron,[0,y-.38,0],[0,y+.26,0],r+.112,24,r);
+      m.pipe(steel,[0,y-.13,0],[0,y+.045,0],r+.165,24);
+    }
+    cooler(m,0,18.65,0,1.63,1.2,3.85);
   });
 }

@@ -33,6 +33,8 @@ npm start
 
 Wave 5、10、15、20、25 のクリア後に中断すると、次回は **Continue** で次の Wave から再開できます。撃墜されるか新規に開始すると中断データは失われ、Wave 1 からの再出撃になります。レーザー強化は Wave ごとにリセットされます。
 
+地上砲のオレンジ色の予告線が横に開いたら、上昇か下降で回避します。敵機のピンク色の予告線は縦に着弾するので、左右に抜けましょう。どちらも予告開始時の位置を狙います。建物や岩を翼端だけがかすめたときは、火花と音で接触を知らせます。機体中央の衝突とトンネル内の接触にはダメージがあります。
+
 ## Full game access
 
 Waves 1–12 are free. After the Wave 12 boss, the game saves your progress before the next upgrade. Sign in or create an account to unlock Waves 13–26 with a one-time purchase. Sign in with the same account on another device to restore access. A defeat resets your run, but you keep your purchase.
@@ -57,6 +59,7 @@ See [Full game access and deployment](PAYMENTS.md) for pricing, Stripe Checkout,
 ## 制作と検証
 
 - [tools](tools/) の Blender 用 Python と `.blend` が立体モデルの制作データです。[meshbench.py](tools/meshbench.py) を使うスクリプトは、シーンを保存し直してから `src/refit/*Data.mjs` を生成します。[機体・基地・トンネルの部品集](tools/precision.blend) を再生成する場合は、手作業の変更を退避してから `blender -b -t 2 --python-exit-code 1 -P tools/precision.py` を実行します。生成ファイルを直接編集せず、元のスクリプト、シーン、生成結果を一緒に管理します。
+- [吸気口・回転翼・アンテナ](tools/turbine.blend) の再生成には `blender -b -t 2 --python-exit-code 1 -P tools/turbine.py` を使います。設備の動きは [alloy.mjs](src/refit/alloy.mjs)、白波や噴流などの自然表現は [flow.mjs](src/world/flow.mjs) でゲーム内時間に同期します。
 - 収録音声を入れ替えたときは ffmpeg を用意し、`python3 tools/voice_levels.py` で音量データを再生成します。
 - `npm test` で通常の回帰テストを実行します。決済と保存の結合テストには **テスト専用** MySQL を使います。`SKY_TEST_DATABASE_URL` をその接続先に設定し、`npm run test:payments` を実行してください。Stripe への通信は模擬されます。
 - ブラウザで出撃してから開発者コンソールで次のコードを実行すると、1 秒ずつ進めて描画を確認できます。通常のループに戻るにはページを再読み込みします。

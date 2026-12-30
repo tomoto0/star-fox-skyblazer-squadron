@@ -157,7 +157,7 @@ test('new terrain meshes are finite, deterministic and outside the central fligh
       assert.equal(root.children.length,wave<25?2:1);
       const g=root.children.at(-1).geometry;
       const pos=g.attributes.position;
-      const expected=wave===22?[0,1,2,6,9]:wave===23?[0]:wave===24?[0,3,4,8]:[5];
+      const expected=wave===22?[0,1,2,6,9,13,14]:wave===23?[0,15]:wave===24?[0,3,4,8,16]:[5,17];
       assert.deepEqual(new Set(g.attributes.kind.array),new Set(expected));
       // Cooled lava rides the flow. At the peak of its animated bob the
       // crust must still clear the lowest legal flight altitude.
@@ -225,7 +225,7 @@ test('meadows, branches and cascades batch together with rooted plants and immer
   const [mesh]=root.children;
   assert(mesh.userData.noCollide);
   const {position,kind}=mesh.geometry.attributes;
-  assert.deepEqual(new Set(kind.array),new Set([0,1,2,6]));
+  assert.deepEqual(new Set(kind.array),new Set([0,1,2,6,13,14]));
   let waterLow=Infinity, waterHigh=-Infinity;
   for(let i=0;i<kind.count;i++) {
     assert(position.getX(i)>85);

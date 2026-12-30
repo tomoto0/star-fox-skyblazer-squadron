@@ -1,5 +1,5 @@
 import { CRUISE as BASE_SCROLL, advanceDrive, resetDrive } from './drive.mjs';
-import { ramDistance, resolveObstacle } from './contact.mjs';
+import { ramDistance, resolveObstacle, WingSweep } from './contact.mjs';
 import { incomingShot, closestSquared, intercepts, clipWorldShot, detonateCharge } from './ordnance.mjs';
 import { briefings, radio, lessons, lessonHint, lessonCue } from '../core/radio.mjs';
 import { FlightRadio } from '../core/flightRadio.mjs';
@@ -124,6 +124,7 @@ export class Game {
     this.debris = new Debris(this.scene);
     this.damageFX = new DamageEffects(this,audio.damage,PLAYER_Z);
     this.player = new Player(this.scene);
+    this.wingSweep=new WingSweep(this.player.mesh.userData);
     this.proj = new Projectiles(this.scene);
     this.enemies = new Enemies(this.scene,this.terrain);
     this.pickups = new Pickups(this.scene, this.terrain);
@@ -1920,10 +1921,21 @@ export class Game {
     /* solid world obstacles vs player: non-penetrable physical push-out ALWAYS (even while rolling or invulnerable!) */
     let struck = this.terrain.avoidCourse(P,PLAYER_Z,P.radius,true);
     this.forEachWorldObstacle((cx, cy, cz, rh, hy, dmg, _mesh, isStructure) => {
-      if (!resolveObstacle(P,start,playerPos,this.terrain._scrollStep,cx,cy,cz,rh,hy)) return;
+      const scroll=this.terrain._scrollStep;
+      if (!resolveObstacle(P,start,playerPos,scroll,cx,cy,cz,rh,hy)) {
+        if (!struck) this.wingSweep.test(cx,cy,cz,rh,hy,scroll,isStructure);
+        return;
+      }
       P.mesh.position.set(P.x, P.y, PLAYER_Z + P.zShift);
       if (!struck || dmg > struck.dmg) struck = { cx, cy, dmg, isStructure };
     });
+    // Resolve a full collision in preference to a wing-only brush.
+    if (!struck && this.wingSweep.react(P)) {
+      const point=this.wingSweep.point;
+      if (this.wingSweep.metal) this.particles.structureHit(point.x,point.y,point.z,.46);
+      else this.particles.terrainChip(point.x,point.y,point.z,this.zone?.id,.49);
+      audio.shieldScrape(clamp((point.x-P.x)/10,-.78,.78));
+    }
     if (struck) {
       if (struck.isStructure) this.particles.structureHit(P.x, P.y, PLAYER_Z, 1.35);
       else this.particles.terrainChip(P.x, P.y, PLAYER_Z, this.zone?.id, 1.25);
@@ -2471,7 +2483,9 @@ export class Game {
       this._startX = this.player.x;
       this._startY = this.player.y;
       if (this.state === 'playing' && !this._pendingClear) {
+        this.wingSweep.start(dt);
         this.player.update(dt, this.input, this);
+        this.wingSweep.end();
         this._updateWeapons(dt);
       }
       this.enemies.update(dt, scroll, this.player, this.proj, this);

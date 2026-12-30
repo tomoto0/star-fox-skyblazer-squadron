@@ -1,15 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import { parts } from '../../src/refit/precisionData.mjs';
+import { parts as precision } from '../../src/refit/precisionData.mjs';
+import { parts as turbine } from '../../src/refit/turbineData.mjs';
 import { casting } from '../../src/refit/workshop.mjs';
 import { flightKit, wingHardware, fuseSkin } from '../../src/refit/flightkit.mjs';
 import { makeCourse, courseSlice } from '../../src/world/course.mjs';
 import { relayBay } from '../../src/world/portalWorks.mjs';
 
 test('Each Blender master round-trips without a name collision or open edge',async()=>{
+  assert.equal(Object.keys(precision).length,24);
+  assert.equal(Object.keys(turbine).length,3);
+  const parts={...precision,...turbine};
   const names=Object.keys(parts);
-  assert.equal(names.length,24);
+  assert.equal(names.length,27);
   for(const key of ['armature','battalion','skyworks','flightworks','flightkit']){
     const other=await import(`../../src/refit/${key}Data.mjs`);
     assert.deepEqual(names.filter(name=>Object.hasOwn(other.parts,name)),[]);

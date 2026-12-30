@@ -2,7 +2,8 @@ import { bankLimit, clearWingProbe } from '../game/contact.mjs';
 import { COMMS } from '../core/radio.mjs';
 import * as THREE from 'three';
 import { buildArwing } from './shipFactory.js';
-import { coverLane, coverPoint, coverCandidate } from '../game/ordnance.mjs';
+import { chooseBreak, leadContact } from '../game/support.mjs';
+import { SUPPORT_SPEED, supportLane, coverLane, coverPoint, coverCandidate } from '../game/ordnance.mjs';
 import { squadLane } from '../world/passes.mjs';
 import { flightRoute } from '../world/terrain.js';
 import { audio } from '../core/audio.js';
@@ -134,7 +135,9 @@ class Wingmate {
     this.lastComms = {};
     this.vx = 0; this.vy = 0; this.vz = 0;
     this._avoidBank = 0;
-    this._burstQueue = [];
+    this._burst=null;
+    this._break={remaining:0,cooldown:0,x:0,y:0};
+    this._salvoTargets=new Set();
     this.coverCd=0;
   }
 
@@ -214,7 +217,7 @@ class Wingmate {
   shotDown(game) {
     if (this.hidden > 0) return;
     this.danger = 0;
-    this._burstQueue.length = 0;
+    this._burst=null;
     this.marker.material.opacity = 0;
     this.hidden = rand(8, 12);
     this.hp = 6;
@@ -246,15 +249,30 @@ class Wingmate {
     return squadLane(pass,this.def.role,this._forkLane);
   }
 
-  _target(enemies, game) {
-    let best = null, bd = this.def.role === 'cover' ? 280 : 230;
+  _clearShot(game,point) {
+    const from=this.mesh.position;
+    return supportLane(game,from,point,from.distanceTo(point)/SUPPORT_SPEED,this._scroll);
+  }
+
+  _track(e,game) {
+    return leadContact(this.mesh.position,e,this._dt,this._aim) && this._clearShot(game,this._aim);
+  }
+
+  _target(enemies,game,exclude=null) {
+    let best=null, cost=this.def.role==='cover'?280:230;
     for (const e of enemies.list) {
-      if (e.dying) continue;
-      const ez = e.mesh.position.z;
-      if (ez > this.z + 6 || ez < -360) continue;
-      if (this.def.role === 'cover' && e.mesh.position.y < 18) continue;
-      const d = Math.hypot(e.mesh.position.x - this.x, e.mesh.position.y - this.y) + Math.abs(ez - this.z) * 0.45;
-      if (d < bd && !game.terrain.traceCourse(this.mesh.position,e.mesh.position)) { bd = d; best = e; }
+      if (!e.alive || e.dying || exclude?.has(e)) continue;
+      const p=e.mesh.position;
+      if (p.z>this.z-10 || p.z< -360) continue;
+      const rescue=e.allyTarget && e.allyTarget!==this && e.allyTarget.hidden<=0;
+      if (this.def.role==='cover' && p.y<18 && !rescue) continue;
+      let score=Math.hypot(p.x-this.x,p.y-this.y)+(this.z-p.z)*.45;
+      if (rescue) score-=this.def.role==='escort'?64:32;
+      if (e===this.engaged) score-=14;
+      for (const w of game.wingmates.list) {
+        if (w!==this && w.hidden<=0 && (w.engaged===e || w._burst?.target===e)) score+=24;
+      }
+      if (score<cost && this._track(e,game)) { best=e; cost=score; }
     }
     return best;
   }
@@ -296,7 +314,7 @@ class Wingmate {
       const cost=origin.distanceTo(v)-side*(v.x-b.pos().x)*.65;
       if (cost<best) {best=cost;aim.copy(v);}
     }
-    if (!Number.isFinite(best) || game.terrain.traceCourse(origin,aim)) return false;
+    if (!Number.isFinite(best) || !this._clearShot(game,aim)) return false;
     if (!proj.fireAlly(origin,aim,this.color)) return false;
     this.fireCd=rand(.78,1.22);
     this.gunKick=1;
@@ -307,15 +325,8 @@ class Wingmate {
 
   update(dt, player, enemies, proj, game) {
     this.previous.set(this.x,this.y,this.z);
-    // Pause-safe queued wingmate laser bursts
-    for (let i = this._burstQueue.length - 1; i >= 0; i--) {
-      const q = this._burstQueue[i];
-      q.t -= dt;
-      if (q.t <= 0) {
-        this._burstQueue.splice(i, 1);
-        if (this.hidden <= 0) q.fn();
-      }
-    }
+    this._dt=dt;
+    this._scroll=game.terrain._scrollStep/Math.max(dt,.001);
     this.damageCooldown = Math.max(0, this.damageCooldown - dt);
     this.damageFlash = Math.max(0, this.damageFlash - dt);
     if (this.hidden > 0) this.hp = Math.min(this.maxHp, this.hp + 11 * dt);
@@ -347,7 +358,7 @@ class Wingmate {
       }
     } else {
       this.engageDur -= dt;
-      if (!this.engaged || !this.engaged.alive || this.engaged.dying || this.engageDur <= 0 || this.danger > 0) {
+      if (!this.engaged || !this.engaged.alive || this.engaged.dying || this.engaged.mesh.position.z>this.z-10 || this.engageDur <= 0 || this.danger > 0) {
         this.state = 'form'; this.engaged = null;
       }
     }
@@ -431,6 +442,19 @@ class Wingmate {
     const closing = clamp(game.terrain._scrollStep/Math.max(dt,.001)-this.vz,0,130);
     const line=game.terrain.wingLine(this.z,this._courseLine,closing*.12);
     const fork=this._fork(game);
+    const evade=this._break;
+    evade.cooldown-=dt;
+    evade.remaining-=dt;
+    if (fork || line || avoidWeight>.12) evade.remaining=0;
+    else {
+      // The shooter may have flown past while its missile is still live.
+      if (evade.cooldown<=0) {
+        evade.cooldown=chooseBreak(this,proj.ebullets,this._scroll,floorMin,evade)?1.6:.09;
+      }
+      if (evade.remaining>0) {
+        tx=evade.x; ty=evade.y; lag=8;
+      }
+    }
     if (fork) {
       tx=fork.x;
       ty=fork.y;
@@ -545,11 +569,7 @@ class Wingmate {
     // A fuselage correction can leave the high wing in a sloping roof.
     // Resolve one contact at a time, recomputing the actual anchors only
     // after movement. Bound the passes even if two surfaces oppose.
-    for (let pass=0;pass<4;pass++) {
-      game.terrain.avoidCourse(this,this.z,8);
-      if (this.mesh.position.x===this.x && this.mesh.position.y===this.y) break;
-      this.mesh.position.set(this.x,this.y,this.z);
-    }
+    game.terrain.avoidCourse(this,this.z,8);
     const ud = this.mesh.userData;
     const gg = ud.engineGlow;
     if (gg) for (const flare of gg.children) flare.scale.setScalar(flare.userData.glowSize * (0.88 + Math.sin(t * 8 + this.phase) * 0.1 + (this.state === 'engage' ? 0.14 : 0)));
@@ -588,33 +608,35 @@ class Wingmate {
 
     this.fireCd -= dt;
     this.coverCd -= dt;
-    if (this.fireCd <= 0 && !this._cover(game,proj,game.terrain._scrollStep/Math.max(dt,.001))) {
-      const tgt = this.engaged && this.engaged.alive && !this.engaged.dying ? this.engaged : this._target(enemies, game);
-      if (tgt && !game.terrain.traceCourse(this.mesh.position,tgt.mesh.position)) {
-        if (Math.random() < d.burstChance) {
-          this.fireCd = rand(1.6, 2.5);
-          this._burst(tgt.mesh.position, proj, 4 + (Math.random() * 3 | 0), game);
+    // Use the current muzzle after steering, even for follow-up rounds.
+    const burst=this._burst;
+    if (burst && (burst.delay-=dt)<=0) {
+      burst.delay+=burst.gap;
+      if (!this._pulse(burst.target,game,proj,.68) || --burst.left<=0) this._burst=null;
+    }
+    if (this.fireCd<=0 && !this._burst && !this._cover(game,proj,this._scroll)) {
+      const tgt=this._target(enemies,game);
+      if (tgt && this._pulse(tgt,game,proj)) {
+        if (Math.random()<d.burstChance) {
+          this.fireCd=rand(1.6,2.5);
+          this._burst={target:tgt,left:2+(Math.random()*2|0),delay:.08,gap:.08};
         } else {
-          this.fireCd = rand(d.fireGap[0], d.fireGap[1]) * (this.state === 'engage' ? 0.72 : 1);
-          _v1.copy(tgt.mesh.position); _v1.z -= 4;
-          if (proj.fireAlly(this.mesh.position, _v1, this.color)) this.gunKick = 1;
-          game?.particles?.muzzle?.(this.x, this.y, this.z - 4.2, 0.72, this.color);
-          audio.allyLaser();
+          this.fireCd=rand(...d.fireGap)*(this.state==='engage' ? .72 : 1);
         }
-      } else if (!this._bossSupport(game,proj)) this.fireCd = rand(0.6, 1.1);
+      } else if (!this._bossSupport(game,proj)) this.fireCd=rand(.6,1.1);
     }
 
     this.bombCd -= dt;
     if (this.bombCd <= 0) {
       const cluster = this._cluster(enemies);
-      if (cluster && !game.terrain.traceCourse(this.mesh.position,cluster,2)) {
+      if (cluster && supportLane(game,this.mesh.position,cluster,0,0,2)) {
         this.bombCd = rand(d.bombCd[0], d.bombCd[1]);
         this.comms(game, 'bombRun', 2.0);
         game.allyBomb(cluster);
       } else this.bombCd = rand(2, 4);
     }
 
-    this._trySpecial(dt, player, enemies, proj, game);
+    this._trySpecial(dt,enemies,proj,game);
 
     if (this.danger > 0) {
       this.danger -= dt;
@@ -667,7 +689,8 @@ class Wingmate {
     this._loopT=0;
     this.engaged=null;
     this.state='form';
-    this._burstQueue.length=0;
+    this._burst=null;
+    this._break.remaining=this._break.cooldown=0;
     this.previous.set(this.x,this.y,this.z);
     this.mesh.position.copy(this.previous);
     for (const tr of this.trails) tr.hist.length=0;
@@ -690,62 +713,56 @@ class Wingmate {
     this.wp.set(x, rand(minY, Math.max(minY + 8, d.yBand[1])), tz);
   }
 
-  _burst(targetPos, proj, n, game = null) {
-    const ax = targetPos.x, ay = targetPos.y, az = targetPos.z - 4;
-    for (let k = 0; k < n; k++) {
-      this._burstQueue.push({
-        t: k * 0.07,
-        fn: () => {
-          _v1.set(ax + rand(-3, 3), ay + rand(-3, 3), az);
-          if (proj.fireAlly(this.mesh.position, _v1, this.color)) this.gunKick = 1;
-          game?.particles?.muzzle?.(this.x, this.y, this.z - 4.2, 0.68, this.color);
-          audio.allyLaser();
-        },
-      });
+  _pulse(target,game,proj,size=.72) {
+    if (!this._track(target,game) || !proj.fireAlly(this.mesh.position,this._aim,this.color)) return false;
+    this.gunKick=1;
+    if (size>0) {
+      game.particles.muzzle(this.x,this.y,this.z-4.2,size,this.color);
+      audio.allyLaser();
     }
+    return true;
   }
 
-  _trySpecial(dt, player, enemies, proj, game) {
-    this.specialCd -= dt;
-    if (this.specialCd > 0 || this.danger > 0 || this.hidden > 0) return;
-    const d = this.def;
-    if (d.special === 'barrage') {
-      if (!this._target(enemies, game)) { this.specialCd = 2.5; return; }
-      this.specialCd = rand(d.specialCd[0], d.specialCd[1]);
-      this.comms(game, 'barrage', 2.2);
-      for (let k = 0; k < 10; k++) {
-        this._burstQueue.push({
-          t: k * 0.055,
-          fn: () => {
-            _v1.set(player.x + rand(-40, 40), player.y + rand(-10, 26), PLAYER_Z - 110);
-            if (proj.fireAlly(this.mesh.position, _v1, this.color)) this.gunKick = 1;
-            game?.particles?.muzzle?.(this.x, this.y, this.z - 4.2, 0.72, this.color);
-            audio.allyLaser();
-          },
-        });
+  _trySpecial(dt,enemies,proj,game) {
+    this.specialCd-=dt;
+    if (this.specialCd>0 || this.danger>0 || this.hidden>0 || this._burst) return;
+    const d=this.def;
+    // Brief retry if the pass is empty or occluded, without a radio call.
+    this.specialCd=1.2;
+    if (d.special==='loopbomb') {
+      if (this.bombCd>=d.bombCd[0] || game.terrain.courseAt(this.z,52)) return;
+      const target=this._cluster(enemies);
+      if (!target || !supportLane(game,this.mesh.position,target,0,0,2)) return;
+      this._loopT=.9;
+      this.bombCd=Math.max(this.bombCd,4);
+      game.allyBomb(target);
+    } else {
+      const target=this._target(enemies,game);
+      if (!target) return;
+      if (d.special==='barrage') {
+        if (!this._pulse(target,game,proj)) return;
+        this._burst={target,left:6,gap:.062,delay:.062};
+      } else {
+        // NOVA splits the volley between separate visible threats.
+        const seen=this._salvoTargets;
+        seen.clear();
+        let next=target;
+        while (next && seen.size<5) {
+          if (!this._pulse(next,game,proj,seen.size?0:.95)) break;
+          seen.add(next);
+          next=this._target(enemies,game,seen);
+        }
+        if (!seen.size) return;
+        seen.clear();
       }
-    } else if (d.special === 'volley') {
-      this.specialCd = rand(d.specialCd[0], d.specialCd[1]);
-      this.comms(game, 'volley', 2.2);
-      for (let k = -3; k <= 3; k++) {
-        _v1.set(this.mesh.position.x + k * 22, this.mesh.position.y + 6, this.mesh.position.z - 110);
-        if (proj.fireAlly(this.mesh.position, _v1, this.color)) this.gunKick = 1;
-      }
-      game?.particles?.muzzle?.(this.x, this.y, this.z - 4.2, 0.95, this.color);
-      audio.allyLaser();
-    } else if (d.special === 'loopbomb') {
-      const cluster = this._cluster(enemies);
-      const tgt = cluster || _v1.set(player.x, player.y + 6, PLAYER_Z - 85).clone();
-      if (game.terrain.traceCourse(this.mesh.position,tgt,2)) { this.specialCd=.7;return; }
-      this.specialCd = rand(d.specialCd[0], d.specialCd[1]);
-      this._loopT = 0.9;
-      this.comms(game, 'loopbomb', 2.2);
-      game.allyBomb(tgt);
+      this.fireCd=Math.max(this.fireCd,.82);
     }
+    this.specialCd=rand(...d.specialCd);
+    this.comms(game,d.special,2.2);
   }
 
   _cluster(enemies) {
-    const near = enemies.list.filter((e) => !e.dying && e.mesh.position.z > -250 && e.mesh.position.z < -50);
+    const near = enemies.list.filter((e) => e.alive && !e.dying && e.mesh.position.z > -250 && e.mesh.position.z < this.z-14);
     if (near.length < 3) return null;
     let cx = 0, cy = 0, cz = 0;
     for (const e of near) { cx += e.mesh.position.x; cy += e.mesh.position.y; cz += e.mesh.position.z; }
@@ -770,7 +787,8 @@ export class Wingmates {
     this.chatTimer = rand(5, 9);
     this.eventTimer = rand(9, 14);
     for (const w of this.list) {
-      w.danger = 0; w.hidden = 0; w.hp = w.maxHp; w._burstQueue.length = 0;
+      w.danger = 0; w.hidden = 0; w.hp = w.maxHp; w._burst=null;
+      w._break.remaining=w._break.cooldown=0;
       w.damageCooldown = 0; w.damageFlash = 0; w.targetedBy = 0; w.lastDamage = ''; w.lastComms = {};
       w.marker.material.opacity = 0; w.mesh.visible = true; w.state = 'form'; w.engaged = null;
       w._setTrailsVisible(true);

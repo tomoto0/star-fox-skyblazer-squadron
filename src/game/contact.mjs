@@ -1,3 +1,4 @@
+import { Vector3 } from 'three';
 import { wallTime } from './ordnance.mjs';
 
 // Relative motion of both fuselages over one tick. The outer wings on a
@@ -86,3 +87,62 @@ export const rimSegments=(radius, arc, proxy)=>Math.max(6,Math.ceil(radius*Math.
 // The visible armoured footing extends 4 tube radii towards the aperture,
 // with its centre 0.8 radii outboard. Keep even its edge outside the bore.
 export const ringPierOffset=(radius,tube)=>radius+2.2*tube;
+
+// The narrow wing tips are tactile feelers, separate from the damaging
+// fuselage. Sweep their actual banked paths in the moving scenery frame.
+// Only the earliest brush produces feedback, even on a stack of proxies.
+export class WingSweep {
+  constructor({tipL,tipR}) {
+    this.tips=[tipL,tipR].map(anchor=>({anchor,a:new Vector3(),b:new Vector3()}));
+    this.point=new Vector3();
+    this.cooldown=0;
+  }
+  start(dt) {
+    this.cooldown-=dt;
+    this.first=Infinity;
+    if (this.cooldown>0) return;
+    for (const tip of this.tips) tip.anchor.getWorldPosition(tip.a);
+  }
+  end() {
+    if (this.cooldown>0) return;
+    this.left=this.low=this.back=Infinity;
+    this.right=this.high=this.front=-Infinity;
+    for (const {anchor,a,b} of this.tips) {
+      anchor.getWorldPosition(b);
+      this.left=Math.min(this.left,a.x,b.x);
+      this.right=Math.max(this.right,a.x,b.x);
+      this.low=Math.min(this.low,a.y,b.y);
+      this.high=Math.max(this.high,a.y,b.y);
+      this.back=Math.min(this.back,a.z,b.z);
+      this.front=Math.max(this.front,a.z,b.z);
+    }
+  }
+  test(x,y,z,r,h,scroll,metal) {
+    r+=.44; h+=.44;
+    if (this.cooldown>0 || x+r<this.left || x-r>this.right || y+h<this.low ||
+        y-h>this.high || z+r<this.back || z-r-scroll>this.front) return;
+    for (const {a,b} of this.tips) {
+      const t=wallTime(a,b,x,y,z,r,h,scroll);
+      // Skip a departing tip or a single tangent point.
+      if (!(t>0 && t<=1 && t<this.first)) continue;
+      const u=Math.min(1,t+.0001),dx=a.x+(b.x-a.x)*u-x;
+      const dz=a.z+(b.z-a.z)*u-z+scroll*(1-u);
+      if (dx*dx+dz*dz>=r*r || Math.abs(a.y+(b.y-a.y)*u-y)>=h) continue;
+      this.first=t;
+      this.point.lerpVectors(a,b,t);
+      this.point.z+=scroll*(1-t);
+      this.metal=metal;
+      this.away=Math.sign(b.x-x);
+      this.inside=Math.abs(b.y-y)<h && (b.x-x)**2+(b.z-z)**2<r*r;
+    }
+  }
+  react(p) {
+    if (!Number.isFinite(this.first)) return false;
+    this.first=Infinity;
+    this.cooldown=.42;
+    // Ease an inward drift without snapping the ship across the lane
+    // or pushing it back into a wall it has already cleared.
+    if (this.inside && this.away*p.vx<0) p.vx*=.72;
+    return true;
+  }
+}

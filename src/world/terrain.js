@@ -3,7 +3,8 @@ import { geode } from './outcrops.mjs';
 import { lavaGLSL } from './volcano.mjs';
 import { formation, weathering, stoneFinish, reliefMap } from './bedrock.mjs';
 import { ringPierOffset, rimSegments } from '../game/contact.mjs';
-import { serviceDrum } from './utilityWorks.mjs';
+import { plantClock } from '../refit/alloy.mjs';
+import { serviceDrum, dockHoist, heatExchanger } from './utilityWorks.mjs';
 import { radarDish, controlBlock, shieldBattery, scanBar, turnArray } from './relay.mjs';
 import { crossing, crossingLane } from './migration.mjs';
 import { makeCourse, sectionType, courseContact, advanceCourse, animateCourse, markScrape, flightLine } from './course.mjs';
@@ -1585,8 +1586,25 @@ export class Terrain {
     const anchors=craft.mesh?.userData;
     const chunk=this.courseAt(z,anchors ? 18 : pad,anchors ? 12 : Math.max(6,pad));
     if (!chunk) return null;
-    const c=chunk.userData.course, hit=this._probe;
-    if (!courseContact(c,chunk.position.z-z,craft.x,craft.y,pad,hit)) {
+    const c=chunk.userData.course;
+    // A fuselage correction can leave the low wing in the sloped wall.
+    // Resolve all anchors in this frame, retaining the first impact only.
+    let impact=null;
+    for(let i=0;i<(anchors?.tipL ? 4:1);i++) {
+      const x=craft.x, y=craft.y;
+      const hit=this._clearSection(c,chunk.position.z,craft,z,pad,anchors,ground);
+      if (!hit || (x===craft.x && y===craft.y)) break;
+      if (anchors) craft.mesh.position.set(craft.x,craft.y,z+(player?craft.zShift:0));
+      if (player && !impact && markScrape(c,hit.section)) {
+        impact={cx:x,cy:y,dmg:c.wave<5?9:12,isStructure:c.metal};
+      }
+    }
+    return impact;
+  }
+
+  _clearSection(c,depth,craft,z,pad,anchors,ground) {
+    const hit=this._probe;
+    if (!courseContact(c,depth-z,craft.x,craft.y,pad,hit)) {
       if (!anchors?.tipL) return null;
       // The centre stays on the rail. Probe the real, animated wing and
       // nose anchors at their own depths for banked or boosted flybys.
@@ -1594,7 +1612,7 @@ export class Terrain {
       for (let i=0;i<3;i++) {
         const anchor=i===0 ? anchors.tipL : i===1 ? anchors.tipR : anchors.noseAnchor;
         const tip=anchor.getWorldPosition(this._tip);
-        if (!courseContact(c,chunk.position.z-tip.z,tip.x,tip.y,1.15,hit)) continue;
+        if (!courseContact(c,depth-tip.z,tip.x,tip.y,1.15,hit)) continue;
         hit.x=craft.x+(hit.x-tip.x);
         hit.y=craft.y+(hit.y-tip.y);
         contact=true;
@@ -1603,20 +1621,16 @@ export class Terrain {
       if (!contact) return null;
     }
     if (ground && hit.y!==craft.y) {
-      const frame=flightLine(c,chunk.position.z-z,this._probe);
+      const frame=flightLine(c,depth-z,this._probe);
       hit.x=frame.x+(craft.x<frame.x?-1:1)*(frame.w+frame.edge+pad+1);
       hit.y=craft.y;
     }
     const dx=hit.x-craft.x,dy=hit.y-craft.y;
-    const cx=craft.x,cy=craft.y;
     craft.x=hit.x+Math.sign(dx)*.5;
     if (!ground) craft.y=Math.max(3.4,hit.y+Math.sign(dy)*.5);
     if (dx*craft.vx<0) craft.vx=0;
     if (dy*craft.vy<0) craft.vy=0;
-    if (!player) return null;
-    craft.mesh.position.set(craft.x,craft.y,z+craft.zShift);
-    if (!markScrape(c,hit.section)) return null;
-    return {cx,cy,dmg:c.wave<5?9:12,isStructure:c.metal};
+    return hit;
   }
 
   supplyLine(z,out) {
@@ -3223,7 +3237,6 @@ export class Terrain {
     winMat.emissiveMap = terrainWindowTex;
     const darkMat = toonMat(0x232d3b, { map: terrainArmorTex, flat: true });
     const glowMat = toonMat(0x141d2a, { emissive: accent, emissiveIntensity: 1.55, flat: true });
-    const warnMat = toonMat(0x261a10, { emissive: 0xffc852, emissiveIntensity: 1.45, flat: true });
 
     const g = new THREE.Group();
     g.position.set(x, 0, cz);
@@ -3259,10 +3272,11 @@ export class Terrain {
     // Zone-specific sculptural accent (crane / cooling stack / shield coil / hydro conduit)
     if (z.id === 'ember') {
       for (const zOff of [-3.2, 3.2]) {
-        const stack = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 2.3, 18, 8), darkMat);
-        stack.position.set(side * 5.6, deckY + 9.5, zOff); g.add(stack);
+        const stack=heatExchanger();
+        stack.position.set(side*6.8,deckY,zOff); g.add(stack);
+        this._addCollider(chunk,x+side*6.8,deckY+10,cz+zOff,2.32,9.24,14,true);
         const ring = new THREE.Mesh(new THREE.TorusGeometry(2.05, 0.32, 5, 10), glowMat);
-        ring.rotation.x = Math.PI / 2; ring.position.set(side * 5.6, deckY + 15.8, zOff); g.add(ring);
+        ring.rotation.x = Math.PI / 2; ring.position.set(side * 6.8, deckY + 15.8, zOff); g.add(ring);
       }
     } else if (z.id === 'dune') {
       const coilMast = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.8, 16, 6), darkMat);
@@ -3272,13 +3286,15 @@ export class Terrain {
         coil.rotation.x = Math.PI / 2; coil.position.set(side * 5.5, deckY + cy, 0); g.add(coil);
       }
     } else {
-      // Compact harbor/gorge crane boom + warning beacon
-      const craneMast = new THREE.Mesh(new THREE.BoxGeometry(1.6, 15, 1.6), darkMat);
-      craneMast.position.set(side * 5.6, deckY + 8.0, 2.2); g.add(craneMast);
-      const boom = new THREE.Mesh(new THREE.BoxGeometry(12.5, 1.1, 1.1), armorMat);
-      boom.position.set(side * 1.2, deckY + 16.5, 2.2); boom.rotation.z = side * -0.22; g.add(boom);
-      const lamp = new THREE.Mesh(new THREE.OctahedronGeometry(1.1, 0), warnMat);
-      lamp.position.set(-side * 4.5, deckY + 17.8, 2.2); g.add(lamp);
+      const crane=dockHoist();
+      crane.position.set(side*6.88,deckY,0);
+      g.add(crane);
+      // Leave open air under the overhang. Give the jib its own narrow
+      // chain of proxy cylinders rather than a solid pier to the ground.
+      const cx=x+crane.position.x;
+      this._addCollider(chunk,cx,deckY+9.96,cz,1.86,9.44,14,true);
+      for(let i=-2;i<=4;i++)
+        this._addCollider(chunk,cx,deckY+15.65,cz+i*1.62,1.29,1.19,14,true);
     }
 
     // The receiver and dish pivot together, clear of the bridge windows.
@@ -3293,7 +3309,7 @@ export class Terrain {
     // Tight solid cylinder colliders matching lower deck + upper control tower
     this._addCollider(chunk, x, deckY * 0.55 + 1.0, cz, 12.2, deckY * 0.55 + 1.6, 16, true);
     this._addCollider(chunk, x-side*1.4, deckY + keepH * 0.52 + 1.2, cz, 7.2, keepH * 0.52 + 1.2, 16, true);
-    this._addCollider(chunk,x+side*5.6,deckY+8,cz,3.6,9.5,14,true);
+    if (z.id==='dune') this._addCollider(chunk,x+side*5.5,deckY+8.9,cz,3.44,8.57,14,true);
   }
 
   /**
@@ -3472,7 +3488,7 @@ export class Terrain {
   /* ---------- per-frame ---------- */
   update(dt, scrollSpeed) {
     this.time += dt;
-    this.vistaClock.value=this.time;
+    plantClock.value=this.vistaClock.value=this.time;
     this._scrollStep = scrollSpeed*dt;
     this._courseTime += dt;
     this._ambientAccumulator += dt;

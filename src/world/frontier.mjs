@@ -1,3 +1,4 @@
+import { squall, lavaFountain, meteorTrains, flowVertex, flowFragment } from './flow.mjs';
 import { deposit } from './landforms.mjs';
 import { columns, desertShelf, drift, lavaChute, rockBridge } from './geology.mjs';
 import { beacon, aqueduct, chimneys, sunGate, gantry, iceSpurs } from './monuments.mjs';
@@ -243,6 +244,7 @@ export function vistaMaterial(clock) {
           pos.x+=5.6*sin(.031*pos.y+clock*.46+pos.z*.012);
           pos.y+=3.4*cos(.064*pos.z+clock*.69+pos.x*.017);
         }
+        if(kind>12.5) { ${flowVertex} }
         gl_Position=projectionMatrix*modelViewMatrix*vec4(pos,1.);
       }`,
     fragmentShader:`
@@ -420,7 +422,7 @@ export function vistaMaterial(clock) {
             col=mix(vec3(.036,.26,.32),vec3(.89,1.12,1.2),smoothstep(.33,.89,mist.b*.73+fine*.56));
           }
         }
-        if(type>11.5){
+        ${flowFragment}if(type>11.5){
           vec3 viewDir=normalize(toEye);
           float fresnel=pow(max(0.,1.-abs(dot(viewDir,N))),3.);
           float frost=smoothstep(.51,.8,d*.41+fine*.29+warp.x*.42);
@@ -571,6 +573,10 @@ export function buildFrontier(chunk,zone,ordinal,wave,collide,material,floor) {
   const g=new Landscape(ordinal*1927+wave*473);
   const rand=g.rand;
   const layout=scatter(ordinal*1927+wave*473);
+  const side=ordinal%2?1:-1, weather=scatter(ordinal*1987+wave*169);
+  if (space) meteorTrains(g,side,weather);
+  if (mesa) squall(g,side*214,2,-87-102*weather(),false,weather()*TAU);
+  if (wave===24) lavaFountain(g,side*105,-64-139*weather(),weather()*TAU);
   if(wave===24)clinkerField(g,scatter(371+ordinal*97),0);
   if(wave===24 && ordinal%4===1) {
     stratovolcano(g,g.detail,ordinal%8===1 ? -356:356,-193,196,235,wave);
@@ -665,6 +671,12 @@ export function distantLandmarks(chunk,zone,ordinal,wave,material) {
   const s=(ordinal+wave)%2?-1:1;
   const x=s*(270+g.rand()*98), z=-145;
   const lamp=C(night?0x70fffe:0xffdb81);
+  const weather=scatter(ordinal*117+wave*549);
+  if(zone.id==='ember') lavaFountain(g,s*107,-56-164*weather(),weather()*TAU);
+  if(zone.id==='ice' || zone.id==='dune'){
+    const ice=zone.id==='ice';
+    squall(g,s*(ice?162:208),ice?90:3,-54-158*weather(),ice,weather()*TAU);
+  }
   for(const trap of hazardPlan(wave,ordinal))if(trap.kind==='rock'){
     g.bridge(-trap.s,zone.rock);
     for(const side of [-1,1])g.pillar(side*225,-trap.s,161,57,zone,null);

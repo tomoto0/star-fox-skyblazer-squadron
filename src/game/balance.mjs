@@ -49,7 +49,7 @@ export function carrierAltitude(z, station) {
 // Count only live crossfire on a short approach to the pilot. Spread the
 // next reload when several salvos converge, without slowing rounds already
 // fired or extending a cue that is visible at a muzzle.
-export function crossfireRate(pool, player, drift, constrained) {
+export function nearbyRounds(pool,player,drift) {
   let count=0;
   for (const b of pool) {
     if (!b.active || b.deflected || b.targetWingmate) continue;
@@ -61,9 +61,18 @@ export function crossfireRate(pool, player, drift, constrained) {
     const y=p.y+(v.y+.5*b.gravity*t)*t-player.y;
     const width=b.homing ? 48:32;
     if (x*x+y*y>width*width) continue;
-    if (++count>=(constrained?3:5)) return constrained ? .46 : .63;
+    if (++count>=5) break;
   }
-  return 1;
+  return count;
+}
+
+export function crossfireRate(pool,player,drift,constrained) {
+  return reloadForPressure(nearbyRounds(pool,player,drift),constrained);
+}
+
+export function reloadForPressure(count,constrained) {
+  if (count<(constrained?3:5)) return 1;
+  return constrained ? .46 : .63;
 }
 
 // Aim a little ahead of the target without tracking an evasive turn forever.

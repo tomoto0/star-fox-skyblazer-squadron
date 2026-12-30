@@ -32,3 +32,22 @@ export class FlightAlloy extends MeshStandardMaterial {
       `);
   }
 }
+
+// A single simulation clock freezes all roof equipment on pause.
+// Rotate local normals with the blade. Keep skinP in the unrotated
+// material frame so paint and weathering stay attached to the metal.
+export const plantClock={value:0};
+export class PoweredAlloy extends FlightAlloy {
+  onBeforeCompile(shader) {
+    super.onBeforeCompile(shader);
+    shader.uniforms.plantClock=plantClock;
+    shader.vertexShader='attribute vec3 drive; uniform float plantClock;\n'+shader.vertexShader
+      .replace('#include <beginnormal_vertex>',`#include <beginnormal_vertex>
+        float turn=drive.z*plantClock;
+        mat2 rotor=mat2(cos(turn),-sin(turn),sin(turn),cos(turn));
+        if(drive.z!=0.) objectNormal.xz=rotor*objectNormal.xz;`)
+      .replace('#include <begin_vertex>',`#include <begin_vertex>
+        if(drive.z!=0.) transformed.xz=drive.xy+rotor*(position.xz-drive.xy);
+        else if(drive.x>0.) transformed.y+=drive.x*(.5-.5*cos(plantClock*.94));`);
+  }
+}
