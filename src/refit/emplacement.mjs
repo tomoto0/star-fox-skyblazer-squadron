@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { assembly } from './workshop.mjs';
-import { gunTube } from './artillery.mjs';
 
 const steel=0x596e85, edge=0xb8cbd2, dark=0x243143, coal=0x131e30, brass=0xd58538;
 const cache=new Map();
@@ -55,6 +54,10 @@ export function emplacement(flak) {
       if(parent===unit){
         fit('Traverse',0,-2.362,0,4.297,4.297,1.872,-Math.PI/2);
         if(!flak)fit('Bogie',0,-4.968,6.744,2.376,2.499,1.121);
+        for(const s of [-1,1]){
+          const a=s*3*Math.PI/8;
+          fit('Capacitor bay',6.89*Math.sin(a),-5.29,6.89*Math.cos(a),1.207,1.046,1.58,0,a);
+        }
         for(let j=0;j<16;j++){
           const a=j*Math.PI/8,u=Math.cos(a),v=Math.sin(a);
           if(j%(flak?4:2)===0)fit('Abutment',6.01*u,-4.71,6.01*v,1.95,1.39,1.93,0,Math.PI/2-a);
@@ -76,7 +79,8 @@ export function emplacement(flak) {
           pipe(edge,[x,-1.23,-1.02],[x,-.74,1.41],.146);
         }
       }else if(parent===cradle){
-        fit('Stereo',0,.666,2.679,.933,.94,.697);
+        fit('Rangefinder',0,.696,2.769,1.136,.934,1.048);
+        fit('Glacis',0,-.475,2.519,.936,.587,1.115);
         for(const s of [-1,1]){
           const x=s*width;
           fit('Louvre',x,flak?2.08:1.608,-.392,1.418,1.07,1.438);
@@ -90,6 +94,7 @@ export function emplacement(flak) {
           const x=(i%2?1:-1)*width,y=flak?(i<2?-.68:.87):.1;
           fit('Muzzle',x,y,6.357,1.141,1.141,1.167);
           fit('Jacket',x,y,4.199,1.069,1.069,1.389);
+          fit('Recoil guide',x,y,4.199,1.069,1.069,1.389);
         }
       }
     });
@@ -144,7 +149,11 @@ export function emplacement(flak) {
   addMesh(slide,bake('bores'+count,(add)=>{
     for (let i=0;i<count;i++) {
       const x=(i%2?1:-1)*width,y=flak?(i<2?-.68:.87):.1;
-      add(gunTube(3.61,1.42),x,y,1.94,dark);
+      // The Blender jacket and muzzle supply the fluting and lip.
+      // Keep just the inner liner underneath, with a recessed bore.
+      const profile=[[.54,0],[.54,.86],[.473,1.067],[.463,3.49],[.334,3.72],[.306,3.411]];
+      const liner=new THREE.LatheGeometry(profile.map(([r,z])=>new THREE.Vector2(r,z)),16);
+      add(liner,x,y,1.94,dark,Math.PI/2);
     }
   }));
   const light=new THREE.MeshBasicMaterial({vertexColors:true,toneMapped:false});

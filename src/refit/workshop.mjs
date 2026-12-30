@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { paintedMesh } from './packedMesh.mjs';
 import { parts as skyworks } from './skyworksData.mjs';
+import { parts as precision } from './precisionData.mjs';
 import { parts as flightworks } from './flightworksData.mjs';
 import { machine } from './machining.mjs';
 import { parts as mechanisms } from './armatureData.mjs';
@@ -15,7 +16,7 @@ export function casting(name,paint=0xcd3a2d,hull=0x697988){
     palette[7].setHex(paint);
     palette[8].setHex(hull);
     palette[9].setHex(0x212e43);
-    tools.set(key,paintedMesh(parts[name]??mechanisms[name]??flightworks[name]??skyworks[name],palette));
+    tools.set(key,paintedMesh(parts[name]??mechanisms[name]??flightworks[name]??precision[name]??skyworks[name],palette));
   }
   return tools.get(key);
 }

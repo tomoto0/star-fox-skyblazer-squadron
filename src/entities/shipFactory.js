@@ -2,7 +2,7 @@ import { scanBar } from '../world/relay.mjs';
 import { platform } from '../refit/battalion.mjs';
 import { clone as cloneRig } from 'three/addons/utils/SkeletonUtils.js';
 import { proximityMine } from '../refit/ordnance.mjs';
-import { flightKit, leadingEdge, controlSurface, upperDeck, fuseSkin } from '../refit/flightkit.mjs';
+import { flightKit, leadingEdge, wingHardware, controlSurface, upperDeck, fuseSkin } from '../refit/flightkit.mjs';
 import { flightEnemy, isFighter } from '../refit/squadron.mjs';
 import { combatPlates } from '../refit/frontierFleet.mjs';
 import { buildThrusterPlume } from '../refit/plume.js';
@@ -816,6 +816,8 @@ export function buildArwing(opts = {}) {
     const brakePivot = new THREE.Group();
     brakePivot.position.set(s * 0.78, 0.72, 1.05);
     mount(brakePivot, 'Speed brake', 0, 0, 0);
+    mount(brakePivot, 'Brake cascade', 0, 0, 0);
+    fuseSkin(brakePivot);
     const brakeGlow = box(.374, .033, 1.03, 0x341916, { emissive: 0xff5a28, emissiveIntensity: .15 });
     brakeGlow.position.set(0, -.061, .684);
     brakePivot.add(brakeGlow);
@@ -828,6 +830,7 @@ export function buildArwing(opts = {}) {
   const noseMid = taperBox(0.78, 0.46, 1.50, 0.74, 2.25, BODY, { map: hullTex, topPinch: 0.70, botPinch: 0.78, yShiftFront: -0.05 });
   noseMid.position.set(0, -0.02, -3.72);
   hull.add(noseMid);
+  mount(hull, 'Sightline', 0, .246, -3.586);
   const noseTipLen = variant === 'hunter' ? 3.7 : 2.95;
   const noseCone = cone(0.48, noseTipLen, 8, BODY, { map: hullTex, flat: true });
   noseCone.rotation.x = -Math.PI / 2;
@@ -981,6 +984,7 @@ export function buildArwing(opts = {}) {
     hull.add(fin);
     tailplanes.push(fin);
     mount(hull, 'Nozzle', s * 1.26, -.02, 4.06, s);
+    mount(hull, 'Reheat sleeve', s * 1.26, -.02, 4.06, s);
     const port = cyl(.24, .26, .18, 32, 0x0c1a2c, { emissive: ENG, emissiveIntensity: 1.94 });
     port.rotation.x = Math.PI / 2;
     port.position.set(s * 1.26, -0.02, 4.06);
@@ -1015,7 +1019,6 @@ export function buildArwing(opts = {}) {
     const chord = variant === 'escort' ? 2.4 : 1.98;
 
     const blade = airfoil({ THREE, params: { span, sweep, chord } });
-    blade.name = 'airfoil';
     for (const part of blade.children) {
       const mat = part.material;
       if (mat.name === 'slot_livery') mat.color.setHex(WING);
@@ -1031,8 +1034,11 @@ export function buildArwing(opts = {}) {
         part.geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
       }
     }
-    wg.add(blade);
+    // Fuse fixed metalwork with the wing and keep the textured skin separate.
+    const panels = blade.children.slice();
+    wg.add(...panels);
     leadingEdge(wg,mount,span,sweep,chord);
+    wingHardware(wg,mount,span,sweep,chord,variant);
 
     // Live articulated trailing-edge aileron control surface!
     const flapPivot = controlSurface(span,sweep,chord,WING);
@@ -1068,6 +1074,7 @@ export function buildArwing(opts = {}) {
     if (variant === 'escort') {
       mount(wg,'Nacelle',2.55,.04,.86);
       mount(wg,'Nozzle',2.55,.04,2.69).scale.setScalar(.91);
+      mount(wg,'Reheat sleeve',2.55,.04,2.69).scale.setScalar(.91);
       const boomNoz = cyl(.32, .38, .45, 24, DARKNAVY, { flat: true });
       boomNoz.rotation.x = Math.PI / 2;
       boomNoz.position.set(2.55, 0.04, 2.52);
@@ -1105,7 +1112,7 @@ export function buildArwing(opts = {}) {
 
     wg.position.set(sign * 0.98, -0.10, 0.85);
     wg.rotation.z = sign * (variant === 'ace' ? 0.18 : 0.08);
-    fuseSkin(wg);
+    fuseSkin(wg,panels);
     wg.userData.baseRotZ = wg.rotation.z;
     wg.scale.x = sign;
     return wg;

@@ -40,6 +40,7 @@ export function gantries(round=false){
     // The cylindrical hangar has transverse hoops and a longitudinal
     // ridge. Its flat-roof counterpart vents through two sunken wells.
     if(round){
+      m.stamp(casting('Truss spine',ochre,steel),0,10.604,0,1.601,7.047,1.78,-Math.PI/2);
       for(const z of [-6.43,-3.21,0,3.21,6.43]){
         m.hoop(z===0?ochre:iron,0,5.16,z,5.693,.291,.26,22,.39,Math.PI-.78);
         m.hoop(steel,0,5.16,z+.082,5.84,.079,.172,22,.39,Math.PI-.78);
@@ -55,6 +56,9 @@ export function gantries(round=false){
     for(const s of [-1,1]){
       m.stamp(casting('Airlock',ochre,steel),s*8.12,2.174,0,1.23,1.246,.88,0,s*Math.PI/2);
       m.stamp(casting('Hoist',ochre,steel),0,6.313,s*8.106,1.12,.918,s*.888);
+      // The round shelter has a single feed from the apron. Preserve
+      // the opposite side for the access ladder and its service lane.
+      if(!round || s>0)m.stamp(casting('Switchboard',ochre,chrome),s*8.017,2.353,4.312,1.413,1.44,1.284,0,s*Math.PI/2);
       const z=s*7.43;
       rail(m,0,6.58,z,9,8);
       for(let i=0;i<3;i++){
@@ -82,6 +86,9 @@ export function gantries(round=false){
 
 export function opsWorks(){
   return machine('Concourse stair, platform and pressure risers',m=>{
+    m.stamp(casting('Watch deck',ochre,chrome),-3.083,10.478,2.728,4.482,1.519,2.466);
+    m.stamp(casting('Truss spine',ochre,steel),-3.073,11.477,0,3.117,2.525,1.253,-Math.PI/2);
+    m.stamp(casting('Switchboard',ochre,steel),5.828,3.974,2.784,1.289,1.769,1.27);
     // A sheltered crew entrance and rooftop air handlers.
     m.stamp(casting('Lantern',iron,chrome),-3.063,10.497,-2.697,4.464,1.083,-.978);
     m.stamp(casting('Airlock',ochre,steel),-5.86,3.97,2.719,1.31,1.435,1);
@@ -120,19 +127,23 @@ export function opsWorks(){
 export function dishRig(){
   return machine('Parabolic array feed and drive',m=>{
     m.stamp(casting('Receiver'),0,0,2.175);
+    m.stamp(casting('Feed coupling',ochre,chrome),0,0,-.944,1.296,1.296,-1.442);
     m.hoop(iron,0,0,-.46,1.09,.25,.29,32);
     m.hoop(steel,0,0,-.19,1.76,.11,.12,48);
     m.hoop(iron,0,0,.921,3.003,.079,.139,96);
     m.hoop(chrome,0,0,.996,3.024,.055,.054,96);
     const at=(a,r,z)=>[r*Math.cos(a),r*Math.sin(a),z];
+    // Spokes end inside the hub, the circumferential rails or the
+    // reflector. Leave their buried cross-sections open.
+    const spoke=(c,a,b,r,n)=>m.pipe(c,a,b,r,n,r,false);
     for(let j=0;j<24;j++){
       const a=j*tau/24,b=a+tau/24;
       const rim=at(a,2.988,.932),seat=at(a,1.72,-.185);
-      m.pipe(iron,at(a,.653,-.471),rim,.048,6);
-      m.pipe(steel,at(a,.917,-.515),seat,.066,6);
-      m.pipe(j%2?iron:steel,seat,rim,.048,6);
-      m.pipe(iron,seat,at(b,2.42,.403),.037,5);
-      m.pipe(steel,at(b,2.42,.403),at(b,2.42,.639),.039,5);
+      spoke(iron,at(a,.653,-.471),rim,.048,6);
+      spoke(steel,at(a,.917,-.515),seat,.066,6);
+      spoke(j%2?iron:steel,seat,rim,.048,6);
+      spoke(iron,seat,at(b,2.42,.403),.037,5);
+      spoke(steel,at(b,2.42,.403),at(b,2.42,.639),.039,5);
       if(j%6===0){
         m.pipe(iron,rim,at(a,.269,2.095),.041,7);
         m.pipe(steel,at(a,2.995,.928),at(a,2.537,1.119),.061,8);
@@ -175,6 +186,10 @@ export function serviceDrum(reactor=false){
     }
     m.stamp(casting('Traverse',ochre,steel),0,9.39,0,5.185,5.185,1.376,-Math.PI/2);
     if(reactor){
+      for(const angle of [Math.PI/8,Math.PI*9/8]){
+        m.stamp(casting('Capacitor bay',ochre,steel),3.16*Math.sin(angle),11.85,3.16*Math.cos(angle),
+          1.117,2.32,1.263,0,angle);
+      }
       m.stamp(casting('Extractor',ochre,chrome),0,15.8,0,2.957,2.957,1.508,-Math.PI/2);
       for(let j=0;j<4;j++){
         const a=Math.PI/4+j*Math.PI/2;
@@ -208,6 +223,9 @@ export function serviceDrum(reactor=false){
 export function relayDeck(){
   return machine('Relay generator and escape ladder',m=>{
     rail(m,0,6.54,5.57,8.7,8);
+    m.box(iron,0,14.674,-4.498,9.94,2.989,1.083);
+    m.stamp(casting('Watch deck',ochre,steel),0,14.813,-4.948,4.817,1.746,-1.188);
+    m.stamp(casting('Switchboard',ochre,chrome),0,3.638,4.895,2.338,1.541,1.674);
     for(const s of [-1,1]){
       m.box(iron,4.44*s,9.77,5.24,.28,6.73,.34);
       m.box(steel,3.46*s,8.1,5.61,.178,3.28,.2);
@@ -224,6 +242,7 @@ export function relayDeck(){
 export function loadingApron(){
   return assembly('Offshore ground equipment',ochre,steel,({fit,pipe,deck})=>{
     // The travelling hoist hangs from the existing recovery crane.
+    fit('Watch deck',28,21.364,20.062,4.75,1.877,2.29);
     fit('Hoist',28,16.884,35.978,2.283,3.443,2.139);
     for(const side of [-1,1]){
       for(const i of [-3,-1,1,3]){

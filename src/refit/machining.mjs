@@ -57,7 +57,7 @@ export function machine(name,design){
     slab(c,[[-1,-1],[1,-1],[1,1],[-1,1]].map(([u,v])=>
       [x+(w*u*cs-h*v*sn)*.5,y+(h*v*cs+w*u*sn)*.5]),z,d,b);
   }
-  function pipe(c,p,q,r,n=7,r2=r){
+  function pipe(c,p,q,r,n=7,r2=r,capped=true){
     const start=new V(...p), end=new V(...q);
     const axis=end.clone().sub(start).normalize();
     const x=new V(0,1,0);
@@ -71,7 +71,8 @@ export function machine(name,design){
       return pts;
     }
     const lo=ring(start,r),hi=ring(end,r2);
-    skin(lo,hi,c);cover(lo,c,.7);cover(hi,c,1.09);
+    skin(lo,hi,c);
+    if(capped){cover(lo,c,.7);cover(hi,c,1.09);}
   }
   function cable(c,path,r,n=6){
     for(let i=1;i<path.length;i++)pipe(c,path[i-1],path[i],r,n);

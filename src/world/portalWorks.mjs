@@ -23,17 +23,24 @@ function append(surface,name,paint,body,map,mul=1,stone=null){
   }
 }
 
-// The new louvres occupy the same .68-unit relief as the old slats.
-// Map each vertex independently into one interval, including steep climbs.
-export function ventBay(surface,a,b,wave,side){
-  const paint=wave===8||wave===11?0xd1a060:wave>=14?0x9092ba:0x86a3b7;
-  append(surface,'Baffle',paint,0x566e87,(u,v,d)=>{
+// Map each wall panel onto one interval. Both kinds stay in the same
+// .68-unit relief, even on a bend or a rapidly changing climb.
+function wallPanel(surface,a,b,side,part,paint,depth,relief){
+  append(surface,part,paint,0x566e87,(u,v,d)=>{
     const t=.5+.475*u,h=a.h+(b.h-a.h)*t;
-    const x=a.x+(b.x-a.x)*t;
-    const w=a.w+(b.w-a.w)*t;
-    surface.xyz.push(x+side*(w-.142-1.015*d),a.y+(b.y-a.y)*t+h*.32*v,
+    const x=a.x+(b.x-a.x)*t,w=a.w+(b.w-a.w)*t;
+    surface.xyz.push(x+side*(w-depth-relief*d),a.y+(b.y-a.y)*t+h*.32*v,
       -a.s-(b.s-a.s)*t);
   });
+}
+
+export function ventBay(surface,a,b,wave,side){
+  const paint=wave===8||wave===11?0xd1a060:wave>=14?0x9092ba:0x86a3b7;
+  wallPanel(surface,a,b,side,'Baffle',paint,.142,1.015);
+}
+
+export function relayBay(surface,a,b,wave,side){
+  wallPanel(surface,a,b,side,'Relay recess',wave%3===1?0xff974a:0x398eae,.101,1.34);
 }
 
 // Both metal pistons and eroded stone beds follow the octagonal shell.
@@ -46,6 +53,7 @@ export function portalRelief(course,p,solid,lights,contour,rock){
   const paint=wave%3===0?0xd4974f:wave%3===1?0xc05838:0x326f95;
   const lamp=wave%3===0?amber:ice;
   const short=p.n<=8;
+  const glaze=wave===19?{base:new Color(0x267fbc),top:new Color(0x9eeaff),rim:new Color(0xf1ffff)}:null;
   if(!p.metal)ridge(p,solid,stone,wave);
   if(wave<25)for(const face of [1,-1]){
     const q=p.frames[face===1?0:p.n];
@@ -76,6 +84,11 @@ export function portalRelief(course,p,solid,lights,contour,rock){
       // Hydraulic boxes sit on the upper shoulders. The lower shoulders
       // carry exhaust screens, with amber or blue position lights.
       if(j===0){
+        for(const t of [.148,.852]){
+          append(solid,'Crown key',paint,0xa3b6c6,(u,v,d)=>{
+            solid.xyz.push(...at(t+.096*u,.487+.239*v,1.933+3.379*d));
+          });
+        }
         // An armoured observation bay above the approach, flanked by
         // the original luminous pilot cues on the lower sill.
         append(solid,'Lantern',paint,0xc2d4dd,(u,v,d)=>{
@@ -83,7 +96,20 @@ export function portalRelief(course,p,solid,lights,contour,rock){
         });
         continue;
       }
-      if(j%2===0)continue;
+      if(j===2||j===6){
+        // The paired rams travel with each lock. Leave the stripes and
+        // the lit inner rim exposed for the full travel of the door.
+        const sign=j===2?1:-1;
+        append(solid,'Lock piston',paint,0xc4cdd2,(u,v,d)=>{
+          solid.xyz.push(...at(.5+.303*sign*u,.456+.233*v,1.834+4.38*d));
+        });
+        for(const t of [.102,.842]){
+          lights.quad(at(t,.27,2.48),at(t+.056,.27,2.48),
+            at(t+.056,.608,2.48),at(t,.608,2.48),lamp,1.46);
+        }
+        continue;
+      }
+      if(j===4)continue;
       const top=j===1||j===7;
       if(short&&!top)continue;
       append(solid,top?'Lock':'Baffle',paint,0x94a3af,(u,v,d)=>{
@@ -94,6 +120,28 @@ export function portalRelief(course,p,solid,lights,contour,rock){
           at(end+.05,.81,2.53),at(end,.81,2.53),lamp,1.45);
       }
     }else{
+      // Split lips left by floodwater. Rotate the bedding back to level
+      // on vertical jambs. Ice fingers taper downwards from the crown.
+      if(j===0||j===1||j===7||j===2||j===6){
+        const side=j<4?1:-1, jamb=j===2||j===6;
+        const phase=Math.sin(p.a*.37+j*5.8+wave);
+        if(glaze && !jamb){
+          const clusters=j===0?3:1;
+          for(let q=0;q<clusters;q++){
+            const drop=.305+.073*Math.cos(q*2.45+j);
+            append(solid,'Ice fracture',0,0,(u,v,d)=>{
+              const t=(q+.5+.438*u*(q===1?-1:1))/clusters;
+              solid.xyz.push(...at(t,.446+drop*v,4.577+3.275*d));
+            },1.43,glaze);
+          }
+        }else{
+          append(solid,'Flood strata',0,0,(u,v,d)=>{
+            const t=.5+.108*phase+(jamb ? -.234*side*v : u*(j===0?.215:.407));
+            const h=.512+.382*(jamb?side*u:v);
+            solid.xyz.push(...at(t,h,3.461+2.766*d));
+          },.94,stone);
+        }
+      }
       // Broken caprock across the crown and mineral ledges on the jambs.
       // Stagger strata and tilt the bedding planes from one portal to the next.
       const count=j===0?3:j===2||j===6?2:j===1||j===7?1:0;

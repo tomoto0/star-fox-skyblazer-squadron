@@ -1,5 +1,6 @@
-# Dependencies
+# Dependencies and local Blender script bytecode
 node_modules/
+__pycache__/
 
 # Local environment and secrets
 .env

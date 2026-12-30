@@ -56,7 +56,7 @@ See [Full game access and deployment](PAYMENTS.md) for pricing, Stripe Checkout,
 
 ## 制作と検証
 
-- [tools](tools/) の Blender 用 Python と `.blend` が立体モデルの制作データです。[meshbench.py](tools/meshbench.py) を使うスクリプトは、シーンを保存し直してから `src/refit/*Data.mjs` を生成します。手作業の変更を退避し、例として `blender -b -t 2 --python-exit-code 1 -P tools/flightworks.py` を実行します。生成ファイルを直接編集せず、元のスクリプト、シーン、生成結果を一緒に管理します。
+- [tools](tools/) の Blender 用 Python と `.blend` が立体モデルの制作データです。[meshbench.py](tools/meshbench.py) を使うスクリプトは、シーンを保存し直してから `src/refit/*Data.mjs` を生成します。[機体・基地・トンネルの部品集](tools/precision.blend) を再生成する場合は、手作業の変更を退避してから `blender -b -t 2 --python-exit-code 1 -P tools/precision.py` を実行します。生成ファイルを直接編集せず、元のスクリプト、シーン、生成結果を一緒に管理します。
 - 収録音声を入れ替えたときは ffmpeg を用意し、`python3 tools/voice_levels.py` で音量データを再生成します。
 - `npm test` で通常の回帰テストを実行します。決済と保存の結合テストには **テスト専用** MySQL を使います。`SKY_TEST_DATABASE_URL` をその接続先に設定し、`npm run test:payments` を実行してください。Stripe への通信は模擬されます。
 - ブラウザで出撃してから開発者コンソールで次のコードを実行すると、1 秒ずつ進めて描画を確認できます。通常のループに戻るにはページを再読み込みします。

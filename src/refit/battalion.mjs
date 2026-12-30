@@ -37,6 +37,12 @@ function crawler(m,paint,hull){
       }
     }
     deck(hull,x,2.84,0,3.25,.78,12.53,.18);
+    // Spare track shoes strapped onto the forward mudguards.
+    fit('Track return',x,3.194,3.742,1.278,1.969,1.21,-Math.PI/2);
+    for(const z of [2.736,4.742]){
+      deck(steel,x,3.467,z,2.617,.141,.203,.15);
+      for(const d of sides)pipe(iron,[x+d*1.249,3.464,z],[x+d*1.411,3.034,z],.083,6);
+    }
     for(let j=-2;j<=2;j++){
       const z=j*2.14;
       deck(iron,s*5.82,2.55,z,.56,1.49,2.05,.24);
@@ -56,6 +62,8 @@ function walkers(m,paint,hull,six){
     pipe(hull,knee,ankle,1.22,8,.688);
     deck(hull,x,4.27,z,3.7,1.49,3.32,.48);
     deck(paint,x,5.01,z,2.34,.247,2.48,.53);
+    const reach=k===0?1:k;
+    fit('Damping shoe',x,4.176,z+reach*1.556,1.094,.792,reach*1.24);
     drum(iron,x,5.166,z,.754,.172,12);
     drum(steel,x,5.255,z,.563,.18,10);
     for(const d of sides){
@@ -103,6 +111,7 @@ function skids(m,paint,hull){
     for(let i=-2;i<=2;i++)
       fit('Skirt',x+s*1.975,1.32,i*2.11,1.07,1.39,1.22,0,s*Math.PI/2);
     fit('Stereo',x,1.019,6.757,1.35,.86,.75);
+    fit('Damping shoe',x,1.431,-6.76,1.571,.906,-1.146);
     for(let i=-1;i<=1;i++)deck(i?steel:brass,x+s*2.07,.527,i*.82,.65,.83,.65,.18);
   }
 }
@@ -122,6 +131,8 @@ function foundation(m,paint,hull,aa){
   for(let i=0;i<16;i++){
     const a=i*tau/16,dx=Math.cos(a),dz=Math.sin(a);
     const y=aa?6.5:1.13,r=aa?7.08:6.7;
+    // The AA variant's outer wall already encloses these recesses.
+    if(!aa && i%4===1)fit('Capacitor bay',dx*7.43,1.16,dz*7.43,1.34,1.03,1.59,0,Math.PI/2-a);
     if(i%2===0)fit('Abutment',dx*(aa?8.81:6.91),aa?3.4:1.29,dz*(aa?8.81:6.91),
       aa?2.42:1.74,aa?2.99:1.26,aa?2.19:1.59,0,Math.PI/2-a);
     box(i%4?hull:paint,r*dx,y,r*dz,1.32,aa?1.28:2,1.73);
@@ -158,6 +169,7 @@ function hullMesh(type,spec){
       deck(iron,0,y+1.84,4.736,2.86,.295,1.538,.23);
       for(let j=-2;j<=2;j++)box(steel,j*.487,y+1.986,4.743,.236,.138,1.144);
       for(const s of sides){
+        fit('Glacis',s*3.178,y+1.61,4.343,s*1.186,1.458,1.243,-Math.PI/2);
         pipe(steel,[s*2.48,y+1.721,3.785],[s*2.31,y+1.823,5.249],.11,7);
         hoop(brass,s*1.276,y+.322,6.213,.374,.137,.206,12);
         box(steel,s*1.276,y+.547,6.012,.472,.262,.68);
@@ -199,6 +211,7 @@ function housing(type,{paint,hull,spacing}){
       fit('Skirt',s*(width+.933),.088,-1.884,1.228,1.86,.869,0,s*Math.PI/2);
     }
     drum(silver,0,1.647,-1.873,.856,.166,16);
+    if(type!=='aabattery')fit('Azimuth gear',0,1.713,-1.873,1.044,1.044,1.036,-Math.PI/2);
     for(const s of sides){
       const x=s*(width+.46);
       fit('Hub',x,0,.324,1.133,1.133,.95,0,s*Math.PI/2);
@@ -252,7 +265,7 @@ function armament(type,{paint,hull,reach,spacing},centres){
     }
     const sensorX=type==='trilobite'?1.345:0;
     deck(steel,sensorX,y,1.792,1.89,.708,1.563,.288);
-    fit('Stereo',sensorX,y+.421,2.478,.862,.899,.819);
+    fit('Rangefinder',sensorX,y+.362,2.478,1.028,.866,1.071);
   });
   const barrels=assembly(type+' slides',paint,hull,({pipe,fit})=>{
     for(const [x,v] of centres){
@@ -267,6 +280,7 @@ function armament(type,{paint,hull,reach,spacing},centres){
       tube(steel,2.649,3.731,.587*size,.616*size);
       const length=(end-4.13)*.5;
       fit('Jacket',x,v,3.704+length,size,size,length);
+      fit('Recoil guide',x,v,3.704+length,size,size,length);
       tube(hull,4.774,end-.65,.507*size,.437*size);
       fit('Muzzle',x,v,end,size);
     }

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { reliefMap } from './bedrock.mjs';
-import { shoulderX, ventBay } from './portalWorks.mjs';
+import { shoulderX, ventBay, relayBay } from './portalWorks.mjs';
 import { skyNoise } from './skyMeshes.mjs';
 
 // All trim is baked into the existing section buffers. These are ribs,
@@ -56,7 +56,9 @@ export function machineGallery(course,p,solid,lights) {
           tube(lights,at(.74,height,.58),at(.79,height,.58),.78,glow);
         }
       }
-      if(i%12===3){
+      if(i%12===9){
+        relayBay(solid,a,b,course.wave,side);
+      }else if(i%12===3){
         ventBay(solid,a,b,course.wave,side);
       }else if (i%6===2 || i%6===3 || i%6===4) {
         plaque(solid,at,.03,-.29,.97,.29,.24,iron,joint);

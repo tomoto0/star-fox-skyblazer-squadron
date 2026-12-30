@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FlightAlloy } from './alloy.mjs';
 import { machine } from './machining.mjs';
 import { paintedMesh } from './packedMesh.mjs';
+import { parts as precision } from './precisionData.mjs';
 import { parts as flightworks } from './flightworksData.mjs';
 import { colors, parts } from './flightkitData.mjs';
 
@@ -18,7 +19,7 @@ export function flightKit(wing,body,trim){
   palette[9].setHex(trim);
   const meshes=new Map();
   return function mount(parent,name,x,y,z,side=1){
-    if(!meshes.has(name))meshes.set(name,paintedMesh(parts[name]??flightworks[name],palette));
+    if(!meshes.has(name))meshes.set(name,paintedMesh(parts[name]??flightworks[name]??precision[name],palette));
     const m=new T.Mesh(meshes.get(name),finish);
     m.name=name;
     m.position.set(x,y,z);
@@ -30,18 +31,45 @@ export function flightKit(wing,body,trim){
 
 // Blender stores the armour strip as span fraction, relief and chord
 // fraction. Fit its bolts and slats to the same camber as the flying wing.
+function wingSkin(p,i,u,v,height,span,sweep,chord) {
+  const camber=.014*(1-4*v*v);
+  const depth=.112*(1-.45*u)*(.38+.62*Math.sqrt(Math.max(0,1-4*v*v)));
+  p.setXYZ(i,span*u,camber+depth+height,sweep*u+chord*(1-.54*u)*v);
+}
+
 export function leadingEdge(holder,mount,span,sweep,chord) {
   const strip=mount(holder,'Spar',0,0,0);
   const geo=strip.geometry.clone(),p=geo.attributes.position;
   for(let i=0;i<p.count;i++){
-    const u=p.getX(i),v=p.getZ(i);
-    const camber=.014*(1-4*v*v);
-    const depth=.112*(1-.45*u)*(.38+.62*Math.sqrt(Math.max(0,1-4*v*v)));
-    p.setXYZ(i,span*u,camber+depth+p.getY(i),sweep*u+chord*(1-.54*u)*v);
+    wingSkin(p,i,p.getX(i),p.getZ(i),p.getY(i),span,sweep,chord);
   }
   geo.computeVertexNormals();
   strip.geometry=geo;
   return strip;
+}
+
+const fittings={
+  hero:'Lead stabiliser', hunter:'Vega probe', escort:'Nova cooler', ace:'Kit split fin'
+};
+
+export function wingHardware(holder,mount,span,sweep,chord,variant){
+  const name=fittings[variant];
+  if(!name)return;
+  // The escort's inboard nacelle already fills the gill bay.
+  if(variant!=='escort'){
+    const panel=mount(holder,'Wing gill',0,0,0);
+    const geo=panel.geometry.clone(),p=geo.attributes.position;
+    for(let i=0;i<p.count;i++){
+      const u=.568+.093*p.getX(i),v=-.028-.232*p.getY(i);
+      wingSkin(p,i,u,v,p.getZ(i),span,sweep,chord);
+    }
+    geo.computeVertexNormals();
+    panel.geometry=geo;
+  }
+  const u=variant==='escort'?.775:.832;
+  // Align the socket with the wing. The probe axis remains parallel
+  // to the fuselage on both positive and negative sweep.
+  return mount(holder,name,span*u,.083,sweep*u-.014);
 }
 
 // Keep controls hinged along the actual swept trailing edge. Even with
@@ -119,12 +147,12 @@ export function upperDeck(variant,wing){
 
 // Colour the fixed structure once in its own local frame. Retain painted
 // panels and UVs, never merge a hinge, a light, a glass pane or a moving rig.
-export function fuseSkin(parent){
+export function fuseSkin(parent,panels=[]){
   const batches=new Map();
   for(const o of parent.children){
     if(!o.isMesh || o.children.length || !o.visible)continue;
     const m=o.material;
-    if(!(m instanceof FlightAlloy) && !(m.isMeshToonMaterial && !m.transparent && m.emissive.getHex()===0))continue;
+    if(!panels.includes(o) && !(m instanceof FlightAlloy) && !(m.isMeshToonMaterial && !m.transparent && m.emissive.getHex()===0))continue;
     const key=m.map;
     if(!batches.has(key))batches.set(key,[]);
     batches.get(key).push(o);
