@@ -3,6 +3,8 @@ import { ramDistance, resolveObstacle } from './contact.mjs';
 import { incomingShot, closestSquared, intercepts, clipWorldShot, detonateCharge } from './ordnance.mjs';
 import { briefings, radio, lessons, lessonHint, lessonCue } from '../core/radio.mjs';
 import { FlightRadio } from '../core/flightRadio.mjs';
+import { DamageEffects } from '../refit/damageEffects.mjs';
+import { bossHulls, locateStrike, surface } from './breakup.mjs';
 import { WaterMirror } from '../world/waterMirror.mjs';
 import { courseName } from '../world/course.mjs';
 import { killReward } from './balance.mjs';
@@ -119,6 +121,7 @@ export class Game {
     this.atmosphere = new Atmosphere(this.scene);
     this.particles = new Particles(this.scene);
     this.debris = new Debris(this.scene);
+    this.damageFX = new DamageEffects(this,audio.damage,PLAYER_Z);
     this.player = new Player(this.scene);
     this.proj = new Projectiles(this.scene);
     this.enemies = new Enemies(this.scene,this.terrain);
@@ -657,8 +660,6 @@ export class Game {
     this.hazards.clear();
     this._pendingClear = null;
     if (this.rival.active) this.rival.end();
-    clearInterval(this._encounterBurst);
-    this._encounterBurst = null;
   }
 
   loadWave(n) {
@@ -697,6 +698,7 @@ export class Game {
     this.enemies.clear();
     this.pickups.clear();
     this.particles.clear();
+    audio.damage.reset();
     this.debris.clear();
     this.proj.clearEnemyBullets();
     this._resetWeapons();
@@ -1172,7 +1174,9 @@ export class Game {
   explodeAt(pos, big = false, opts = {}) {
     const scaleMul = opts.scaleMul ?? 1;
     this.particles.explosion(pos.x, pos.y, pos.z, big, scaleMul);
-    this.particles.zoneResidue(pos.x, pos.y, pos.z, this.zone?.id, big);
+    const floor=surface(this.zone?.id);
+    const low=pos.y<=(big?9:4) && floor!=='orbit';
+    if(low)this.particles.zoneResidue(pos.x, pos.y, pos.z, this.zone?.id, big);
     this.debris.burst(pos.x, pos.y, pos.z, {
       count: opts.count ?? (big ? 11 : 6),
       scale: (opts.scale ?? (big ? 1.55 : 1.08)) * scaleMul,
@@ -1181,8 +1185,8 @@ export class Game {
       vzBias: opts.vzBias ?? (pos.z > -140 ? 34 : 18),
       profile: this.zone?.id,
     });
-    this.terrain.impactMark(pos, big, opts);
-    if (this.zone?.water && pos.y < 14) this.particles.splash(pos.x, pos.z);
+    if(low)this.terrain.impactMark(pos, big, opts);
+    if(low && floor==='water')this.particles.splash(pos.x, pos.z);
     audio.explosion(big,pos.x-this.player.x,Math.abs(pos.z-PLAYER_Z));
     const closeFactor = pos.z > -120 ? 1.35 : 1.0;
     this._flashLight(pos, opts.lightColor ?? 0xff943a, (big ? 92 : 48) * closeFactor, big ? 245 : 170, big ? 7.5 : 10.5);
@@ -1219,21 +1223,17 @@ export class Game {
       this.wingmates.reportKill();
     }
 
+    e.allyKill=!fromPlayer;
     const canSpinOut = !instant && !e.ground && (e.tier === 'medium' || e.tier === 'heavy') && e.type !== 'pod' && e.type !== 'mine';
     if (canSpinOut && this.enemies.beginDying(e, true)) {
-      // Initial engine-rupture pop before the flaming spin-out culminates in a huge blast!
-      this.particles.flash(pos.x, pos.y, pos.z, e.tier === 'heavy' ? 1.6 : 1.1, 0xffe4a0);
-      this.particles.fireball(pos.x, pos.y, pos.z, e.tier === 'heavy' ? 1.8 : 1.15);
-      this.particles.sparks(pos.x, pos.y, pos.z, 1.3);
-      audio.explosion(false,pos.x-this.player.x,Math.abs(pos.z-PLAYER_Z));
+      this.damageFX.rupture(e);
       this.shake = Math.min(this.shake + 0.42, 1.8);
       if (e.tier === 'heavy') this.timeScale = Math.min(this.timeScale, 0.72);
       return;
     }
 
     const big = e.tier === 'heavy' || e.type === 'pod';
-    const scaleMul = e.tier === 'heavy' ? 1.35 : e.tier === 'medium' ? 1.14 : 1.0;
-    this.explodeAt(pos, big, { scaleMul });
+    this.damageFX.destroy(e,e.allyKill);
     if (fromPlayer && (big || closeKill)) {
       this.timeScale = Math.min(this.timeScale, big ? 0.62 : 0.84);
       if (big) this.hud.flash(0.32, 70);
@@ -1243,10 +1243,7 @@ export class Game {
 
   /** Final catastrophic explosion when a spinning, burning enemy breaks apart! */
   finalizeEnemyDeath(e) {
-    const pos = e.mesh.position;
-    const big = e.tier === 'heavy' || pos.z > -95;
-    const scaleMul = e.tier === 'heavy' ? 1.42 : 1.18;
-    this.explodeAt(pos, big, { scaleMul, count: e.tier === 'heavy' ? 14 : 8, vzBias: 42 });
+    this.damageFX.destroy(e,e.allyKill);
     if (e.tier === 'heavy') {
       this.hud.flash(0.38, 85);
       this.timeScale = Math.min(this.timeScale, 0.60);
@@ -1619,9 +1616,16 @@ export class Game {
     if (shot.target?.alive && sweptContact(a,b,shot.target.pos(),7,b)) hit=true;
     if (this.boss?.alive && this.boss.hitLaser(a,b,bossReach)) hit=true;
     if (hit) return 'target';
+    if (wall) this._wallSound(wall,b);
     if (wall===2) this.particles.structureHit(b.x,b.y,b.z,1.3);
     if (wall===1) this.particles.terrainChip(b.x,b.y,b.z,this.zone.id,1.12);
     return wall ? 'wall' : null;
+  }
+
+  _wallSound(wall,p) {
+    // Rocks above rivers stay solid. Only a structure makes a steel ring.
+    const material=wall===2?'metal':this.zone.id==='ice'?'ice':'rock';
+    audio.damage.surface(material,p.x-this.player.x,p.z-PLAYER_Z);
   }
 
   _collisions(dt) {
@@ -1648,9 +1652,8 @@ export class Game {
           const heavyBonus = (e.tier === 'heavy' || e.maxHp >= 14) ? (this.build?.heavyDmgMul ?? 1) : 1;
           const dealt = b.dmg * heavyBonus;
           const critical = (e.hp - dealt) <= Math.max(1, e.maxHp * 0.35);
-          audio.enemyHit(Math.min(b.level, 3), critical);
+          this.damageFX.strike(e,bp,b.previous,Math.min(b.level,3),critical);
           this.hud.hitConfirm(critical);
-          this.particles.laserImpact(bp.x, bp.y, bp.z, Math.min(b.level, 3), critical);
           if (this.enemies.hit(e, dealt)) {
             this._handleEnemyKill(e, true, false);
           }
@@ -1663,7 +1666,7 @@ export class Game {
         if (hit) {
           this._recordHit();
           this.hud.hitConfirm(hit.kind === 'weak');
-          audio.bossHit(hit.kind === 'weak');
+          this.damageFX.bossHit(bp,hit.kind==='weak');
           this.flightRadio.bossHit(hit.kind==='weak');
           this.particles.laserImpact(bp.x, bp.y, bp.z, Math.min(b.level, 3), hit.kind === 'weak');
           this.particles.impact(bp.x, bp.y, bp.z, hit.kind === 'weak' ? 'heavy' : 'orb', hit.kind === 'weak' ? 1.15 : 0.78);
@@ -1723,9 +1726,7 @@ export class Game {
       for (const e of this.enemies.list) {
         if (e.dying) continue;
         if (sweptContact(b.previous,bp,e.mesh.position,e.radius+2.4,bp)) {
-          audio.enemyHit(1);
-          this.particles.laserImpact(bp.x, bp.y, bp.z, 1, false);
-          this.particles.emit(bp.x, bp.y, bp.z, { count: 4, speed: 12, color: 0xbfe8ff, life: 0.22, size: 1.6 });
+          this.damageFX.strike(e,bp,b.previous,1,e.hp<=b.dmg,true);
           if (this.enemies.hit(e, b.dmg)) {
             this._handleEnemyKill(e, false, false);
           }
@@ -1769,9 +1770,8 @@ export class Game {
         for (const e of this.enemies.list) {
           if (e.dying) continue;
           if (intercepts(b.previous,bp,e.previous,e.mesh.position,e.radius+3.4,b.until)) {
-            this.particles.laserImpact(bp.x, bp.y, bp.z, 3, true);
+            this.damageFX.strike(e,bp,b.previous,3,true);
             this.hud.hitConfirm(true);
-            audio.enemyHit(3);
             if (this.enemies.hit(e, 5.5 * refMul)) {
               this._handleEnemyKill(e, true, false, { scoreMul: 2.0, tag: 'COUNTER KILL!', style: 'counter-kill' });
               this._flashLight(e.mesh.position, 0x72fff0, 82, 220, 9);
@@ -1784,7 +1784,7 @@ export class Game {
           const hit = this.boss.hitLaser(b.previous,bp,2.8);
           if (hit) {
             this.hud.hitConfirm(true);
-            audio.bossHit(true);
+            this.damageFX.bossHit(bp,hit.kind==='weak');
             this.particles.laserImpact(bp.x, bp.y, bp.z, 3, true);
             if (hit.kind === 'weak') {
               const died = hit.wp.hit(6 * refMul);
@@ -1881,7 +1881,8 @@ export class Game {
       const separation=ramDistance(start,playerPos,e,airframe);
       if (separation < reach) {
         const pan = clamp((e.mesh.position.x - P.x) / 10, -0.82, 0.82);
-        this.explodeAt(e.mesh.position, e.tier === 'heavy');
+        locateStrike(e,playerPos);
+        this.damageFX.destroy(e);
         this.enemies.kill(e, false);
         // A wingtip brush shouldn't scale into a direct missile hit.
         const glancing=airframe && separation>.64*reach;
@@ -1898,6 +1899,8 @@ export class Game {
         b.active=b.mesh.visible=false;
         if (pool===this.proj.ebullets) b.targetWingmate=null;
         const {x,y,z}=b.mesh.position;
+        if(pool===this.proj.lasers || b.deflected || (pool===this.proj.ebullets && z> -100))
+          this._wallSound(b.wall,b.mesh.position);
         if (b.wall===2) this.particles.structureHit(x,y,z,.78);
         else this.particles.terrainChip(x,y,z,this.zone.id,.74);
       }
@@ -1963,6 +1966,7 @@ export class Game {
     for (const e of [...this.enemies.list]) {
       if (e.dying) continue;
       if (center.distanceTo(e.mesh.position) < radius + e.radius) {
+        locateStrike(e,center);
         if (this.enemies.hit(e, dmg)) {
           this._handleEnemyKill(e, fromPlayer, true);
         }
@@ -2056,13 +2060,8 @@ export class Game {
     this.addScore(1500);
     this.hud.hideBoss();
     audio.stopMusic();
-    // death fireworks
     const pos = b.pos().clone();
-    let i = 0;
-    const burst = this._encounterBurst = setInterval(() => {
-      this.explodeAt(_v1.set(pos.x + rand(-22, 22), pos.y + rand(-10, 14), pos.z + rand(-14, 14)), true);
-      if (++i > 7) clearInterval(burst);
-    }, 160);
+    this.damageFX.collapse(b);
     this.hud.flash(0.9, 200);
     b.destroy();
     this.proj.clearEnemyBullets();
@@ -2273,13 +2272,19 @@ export class Game {
       this.hud.say('VEGA', 'All clear!', .96);
       this.hud.say('NOVA', 'Rift closed.', .96);
       this.hud.say('KIT', 'We did it!', .85);
-      let n = 0;
-      const finaleBurst = setInterval(() => {
-        if (!current()) { clearInterval(finaleBurst); return; }
-        this.explodeAt(_v1.set(pos.x + rand(-38, 38), pos.y + rand(-22, 28), pos.z + rand(-24, 24)), true, { count: 10, scale: 1.7, color: n % 2 ? 0x62d8ff : 0xffcf70, speed: 1.55 });
-        this.hud.flash(0.75, 115);
-        if (++n >= 12) clearInterval(finaleBurst);
-      }, 190);
+      // Both outboard reactors vent first. Leave the radio clear for
+      // the squad's return calls and avoid a train of full-screen flashes.
+      for(const [t,side] of [[1.04,-1],[1.42,1],[2.01,0]]){
+        this.particles._after(t,()=>{
+          if(!current())return;
+          const x=pos.x+side*32, y=pos.y+(side?4:12), z=pos.z+12;
+          this.particles.combustion.ignite(x,y,z,side?16:23,.81,this.particles.budgetScale,
+            {charged:true,orbit:true,vx:side*23});
+          this.particles.ring(x,y,z,{radius:side?44:98,dur:.76,from:1,shell:true,color:0x70ecff,opacity:.4});
+          this.particles.ejecta.launch(x,y,z,2,16,142,.87,.45,0x72dbff,this.particles.budgetScale,0);
+          audio.damage.secondary(bossHulls[FINAL_WAVE],x-this.player.x,z-PLAYER_Z);
+        });
+      }
       setTimeout(() => { if (current()) this.hud.banner('ZENITH ARK DOWN', 'FORM UP FOR HOME'); }, 3460);
       setTimeout(() => { if (current()) this._victory(); }, 4700);
     }
@@ -2440,7 +2445,7 @@ export class Game {
     this.props.update(dt, scroll);
     this.atmosphere.update(dt, scroll, this.player);
     this.particles.update(dt,scroll);
-    this.debris.update(dt);
+    this.debris.update(dt,this.damageFX);
 
     if (this.state === 'title') {
       // attract mode: gentle auto-flight

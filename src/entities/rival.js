@@ -1,6 +1,7 @@
 import { pursuitDepth } from '../game/drive.mjs';
 import { sweptContact } from '../core/util.js';
 import * as THREE from 'three';
+import { rivalHulls } from '../game/breakup.mjs';
 import { buildArwing } from './shipFactory.js';
 import { audio } from '../core/audio.js';
 import { rand, pick, clamp, _v1, _v2 } from '../core/util.js';
@@ -82,6 +83,7 @@ export class RivalDuel {
 
   start(tier = 1) {
     this.tier = tier >= 2 ? 2 : 1;
+    this.airframe={mesh:this.mesh,radius:5.8,tier:'heavy',hull:rivalHulls[this.tier-1],phase:0};
     this.active = true;
     this._done = false;
     this.phase = 1;
@@ -362,7 +364,7 @@ export class RivalDuel {
     }
 
     // ---- Player weapons vs Rival ----
-    const R = 5.8;
+    const R = this.airframe.radius;
     const armorPenBonus = game.build?.bossWeakMul ?? 1;
     for (const b of proj.lasers) {
       if (!b.active) continue;
@@ -382,7 +384,7 @@ export class RivalDuel {
         game._recordHit();
         const dmg = b.dmg * (1 + (armorPenBonus - 1) * 0.65);
         this.burstDmg += dmg;
-        this._hit(dmg, game);
+        this._hit(dmg,game,false,b);
         const rollThresh = this.tier >= 2 ? 14 : 20;
         if (this.burstDmg >= rollThresh && this.rollCd <= 0 && this.hp > 0) {
           this._triggerRoll(game);
@@ -404,7 +406,7 @@ export class RivalDuel {
           game.addScore(150);
         }
         const cDmg = Math.round((wasRolling ? 14 : 9) * (c.dmgMul ?? 1));
-        this._hit(cDmg, game, true);
+        this._hit(cDmg,game,true,c);
       }
     }
 
@@ -415,7 +417,7 @@ export class RivalDuel {
         eb.active = false; eb.mesh.visible = false;
         this.rollT = 0;
         const cntDmg = Math.round(11 * (game.build?.reflectDmgMul ?? 1));
-        this._hit(cntDmg, game, true);
+        this._hit(cntDmg,game,true,eb);
         game.addScore(120);
         game.hud.killPop(game._toScreen(this.pos), 120, 'COUNTER!', 'counter-kill');
       }
@@ -447,13 +449,12 @@ export class RivalDuel {
     if (this.hp <= 0) this._defeat(game);
   }
 
-  _hit(dmg, game, heavy = false) {
+  _hit(dmg, game, heavy = false, shot = null) {
     this.hp = Math.max(0, this.hp - dmg);
     this.flash = 0.09;
     this.recoil = heavy ? 1.45 : 1.0;
-    audio.enemyHit(heavy ? 3 : 2, heavy);
+    game.damageFX.strike(this.airframe,shot?.mesh.position??this.pos,shot?.previous,heavy?3:2,heavy);
     game.hud.hitConfirm?.(heavy);
-    game.particles.laserImpact(this.pos.x, this.pos.y, this.pos.z, heavy ? 3 : 2, true);
   }
 
   /** Called by Game._areaDamage when a player Smart Bomb detonates nearby */
@@ -469,12 +470,7 @@ export class RivalDuel {
     const rewardScore = this.tier >= 2 ? 6000 : 2500;
     game.addScore(rewardScore);
     audio.stopMusic();
-    // Fireworks
-    let i = 0;
-    const burst = game._encounterBurst = setInterval(() => {
-      game.explodeAt(_v1.set(this.pos.x + rand(-10, 10), this.pos.y + rand(-8, 8), this.pos.z + rand(-8, 8)), true);
-      if (++i > 5) clearInterval(burst);
-    }, 150);
+    game.damageFX.destroy(this.airframe);
     game.hud.flash(0.9, 200);
     if (this.tier >= 2) {
       game.hud.say('THORNE', "Tch… even my MK-II couldn't hold you! Take the overdrive core, Bowie — go win this war!", 3.8);

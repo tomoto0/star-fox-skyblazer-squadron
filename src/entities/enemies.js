@@ -1,3 +1,4 @@
+import { hulls } from '../game/breakup.mjs';
 import { pursuitDepth } from '../game/drive.mjs';
 import { DRIFT, burstRoom } from '../game/ordnance.mjs';
 import { clearFork, releaseInterceptor, attackOffset } from '../world/intercepts.mjs';
@@ -718,11 +719,10 @@ export class Enemies {
         e.mesh.rotation.y += e.deathSpin.y * dt;
         e.mesh.rotation.z += e.deathSpin.z * dt;
         e.smokeCd -= dt;
-        if (e.smokeCd <= 0 && game?.particles) {
-          e.smokeCd = 0.045;
-          game.particles.fireball(p.x, p.y, p.z, e.tier === 'heavy' ? 1.15 : 0.72, 0xffaa44);
-          game.particles.smoke(p.x, p.y, p.z, e.tier === 'heavy' ? 1.1 : 0.7, 0x2b201e);
-        }
+        // The normal hit-flash timer is skipped in this branch. Restore
+        // the paint after the first flash, before following the torn pod.
+        if(e.flash>0 && (e.flash-=dt)<=0)this._setFlash(e,false);
+        if(e.smokeCd<=0)game?.damageFX?.trailEngine(e);
         if (e.deathT <= 0 || p.y < 1.5 || p.z > 24) {
           game?.finalizeEnemyDeath?.(e);
           this.remove(e);
@@ -1153,7 +1153,7 @@ export class Enemies {
           }
           _v2.set(player.x, player.y, PLAYER_Z);
           if (p.distanceTo(_v2) < 8.5 && player.invuln <= 0 && !player.rolling) {
-            game.explodeAt(p, false);
+            game.damageFX.destroy(e);
             const mineDmg = Math.round(12 * (1 + (this.difficultyWave - 1) * 0.10));
             const minePan = clamp((p.x - player.x) / 14, -0.82, 0.82);
             game.damagePlayer(mineDmg, 'mine', { pan: minePan });
@@ -3152,8 +3152,10 @@ export class Enemies {
             n.material = n.material.clone();
             n.material.userData = { ...(n.material.userData || {}), shared: false, _clonedMat: true };
           }
-          n.material.emissive.setHex(0xffffff);
-          n.material.emissiveIntensity = 1.15;
+          // Keep the markings and canopy visible under bloom. The impact
+          // point carries the white-hot flash instead of the entire mesh.
+          n.material.emissive.setHex(hulls[e.type].light);
+          n.material.emissiveIntensity = e.dying ? .075 : .19;
         } else if (n.userData._em !== undefined) {
           n.material.emissive.setHex(n.userData._em);
           n.material.emissiveIntensity = n.userData._emi;
@@ -3165,7 +3167,7 @@ export class Enemies {
   hit(e, dmg) {
     if (e.dying) return false;
     e.hp -= dmg;
-    e.flash = 0.12;
+    e.flash = 0.073;
     e.recoil = 1.0;
     e.hitSpin = (Math.random() < 0.5 ? -1 : 1) * rand(0.6, 1.0);
     // Physical knockback kick on impact + reactive evasive snap-roll on surviving agile fighters!
@@ -3194,8 +3196,13 @@ export class Enemies {
     e.hp = 0;
     if (e.marker) e.marker.g.visible = false;
     e.deathT = e.tier === 'heavy' ? 0.52 : 0.32;
-    e.deathVel = new THREE.Vector3(rand(-22, 22), rand(-4, 12), rand(18, 42));
-    e.deathSpin = new THREE.Vector3(rand(-5, 5), rand(-4, 4), (Math.random() < 0.5 ? -1 : 1) * rand(9, 15));
+    const side=e.strike?.side??(e.side<0?-1:1);
+    const mass=e.tier==='heavy'? .57 : 1;
+    e.leak=new THREE.Vector3(e.radius*side*.53,0,-e.radius*.25)
+      .applyQuaternion(e.mesh.quaternion.clone().invert());
+    e.deathVel=new THREE.Vector3(side*rand(9,24)*mass,rand(-6,9),rand(18,42));
+    e.deathSpin=new THREE.Vector3(rand(-3,3),rand(-2,2),-side*rand(9,15)*mass);
+    e.flash=.049;
     e.smokeCd = 0;
     this._setFlash(e, true);
     return true;

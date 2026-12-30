@@ -67,16 +67,17 @@ export function plasmaMaterial() {
 export class BlastVolume extends THREE.InstancedMesh {
   constructor(capacity=14) {
     const g = new THREE.IcosahedronGeometry(1,3);
-    const phases = new THREE.InstancedBufferAttribute(new Float32Array(capacity*9*2),2);
+    const phases = new THREE.InstancedBufferAttribute(new Float32Array(capacity*9*4),4);
     g.setAttribute('lifeSeed',phases.setUsage(THREE.DynamicDrawUsage));
     const mat = new THREE.ShaderMaterial({
       transparent:true, depthWrite:false, uniforms:{smokeMap:reliefMap},
       vertexShader:`
-        attribute vec2 lifeSeed;
+        attribute vec4 lifeSeed;
         varying vec3 flow, n, eye;
-        varying float age;
+        varying float age,charge,wreck;
         void main() {
           age=lifeSeed.x;
+          charge=lifeSeed.z;wreck=lifeSeed.w;
           float a=age*5.+lifeSeed.y;
           flow=position*2.6+vec3(a,-age*3.,lifeSeed.y);
           float lobe=sin(3.*flow.x+sin(flow.y))*sin(flow.y*2.+a)*cos(2.7*flow.z);
@@ -89,7 +90,7 @@ export class BlastVolume extends THREE.InstancedMesh {
       fragmentShader:`
         uniform sampler2D smokeMap;
         varying vec3 flow, n, eye;
-        varying float age;
+        varying float age,charge,wreck;
         void main() {
           vec3 p=flow+sin(flow.zxy*2.1)*.45;
           float swirl=dot(sin(p*3.)*cos(p.yzx*2.3),vec3(.26))+.12*sin(dot(p,vec3(11.,9.,6.)));
@@ -108,11 +109,28 @@ export class BlastVolume extends THREE.InstancedMesh {
           vec3 col=mix(ash,vec3(1.5,.125,.014),smoothstep(.12,.48,heat));
           col=mix(col,vec3(3.4,1.1,.035),smoothstep(.48,.80,heat));
           col=mix(col,vec3(4.1,2.2,.81),smoothstep(.94,1.38,heat));
+          if(wreck>.5){
+            // Incandescent filaments run between cooler folds of fuel.
+            // Let the outer curls turn black before the core collapses.
+            float fire=heat+.24*crack+1.36*(fold.r-.49)+.62*(soot.b-.5);
+            fire-=.34*(1.-facing)+.24+.18*age;
+            vec3 smoke=mix(vec3(.009,.009,.016),vec3(.16,.132,.114),
+              clamp(.34+.3*n.y+.35*soot.r,0.,1.));
+            col=mix(smoke,vec3(.69,.056,.005),smoothstep(.14,.47,fire));
+            col=mix(col,vec3(1.8,.39,.018),smoothstep(.38,.81,fire));
+            col=mix(col,vec3(3.15,1.75,.38),smoothstep(.81,1.32,fire));
+            heat=fire;
+          }
           float coverage=smoothstep(.0,.52,facing+.25*swirl)*(1.-smoothstep(.42,.98,age+.22*swirl));
           float sparks=smoothstep(.75,.97,soot.b)*smoothstep(.42,.77,age);
           col+=vec3(2.2,.47,.015)*sparks;
+          vec3 discharge=vec3(.021,.13,.44)*max(0.,heat)*1.37
+            + vec3(.13,1.35,2.87)*smoothstep(.27,.78,heat)
+            + vec3(1.7,1.7,2.4)*smoothstep(.9,1.28,heat);
+          col=mix(col,discharge,charge*smoothstep(.02,.33,heat));
           col*=.56+.84*fold.r+.29*soot.r;
           coverage*=smoothstep(.04,.48,pockets+.14*heat-.11*age);
+          if(wreck>.5)coverage*=smoothstep(.17,.52,pockets+.46*facing+.38*swirl-.17*age);
           gl_FragColor=vec4(col,.84*coverage*smoothstep(5.,34.,eye.z));
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -129,13 +147,17 @@ export class BlastVolume extends THREE.InstancedMesh {
     this.transform=new THREE.Matrix4();
   }
 
-  ignite(x,y,z,radius,duration,budget) {
+  ignite(x,y,z,radius,duration,budget,style=null) {
     const i=this.next;
     const b=this.slots[i];
     this.next=(i+1)%this.slots.length;
     b.x=x; b.y=y; b.z=z; b.r=radius; b.duration=duration; b.age=0;
     b.lobes=budget<.55 ? 4 : budget<.9 ? 6 : 9;
     b.seed=i*2.39996;
+    b.charge=style?.charged?1:0;b.wreck=style?1:0;
+    b.rise=style?.orbit?0:style?.rise??1;
+    b.vx=style?.vx??0;b.vz=style?.vz??0;
+    b.stretch=style?.stretch??1;
   }
 
   resetBursts() {
@@ -158,10 +180,12 @@ export class BlastVolume extends THREE.InstancedMesh {
         const y=1-2*(i+.5)/b.lobes;
         const d=i===0 ? 0 : spread*Math.sqrt(1-y*y);
         const r=b.r*(i===0 ? .80 : .34+.16*Math.sin(a*3.))*Math.min(1,.12+5.4*t)*(1+.48*t);
-        this.transform.makeScale(r,r*(1+.29*t),r);
-        this.transform.setPosition(b.x+d*Math.cos(a), b.y+(i ? spread*y : 0)+b.r*t*t*1.9, b.z+d*Math.sin(a));
+        this.transform.makeScale(r*b.stretch,r*(1+.29*t)/b.stretch,r);
+        const drift=(1-Math.exp(-3*t))*b.duration/3;
+        this.transform.setPosition(b.x+d*Math.cos(a)*b.stretch+b.vx*drift,
+          b.y+(i ? spread*y : 0)+b.r*t*t*1.9*b.rise, b.z+d*Math.sin(a)+b.vz*drift);
         this.setMatrixAt(n,this.transform);
-        phase.setXY(n++,t,a);
+        phase.setXYZW(n++,t,a,b.charge,b.wreck);
       }
     }
     this.count=n;

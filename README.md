@@ -38,6 +38,14 @@ PORT=4173 node server.mjs
 
 `file://`から`index.html`を直接開く方式は、ES Modulesおよびアセット読み込みのためサポートしていません。動画の部分配信には付属の`server.mjs`を使用してください。`npm test`で戦闘バランス、衝突、3Dモデル、動画配信を検証できます。
 
+## Flight 30 · Impacts and airframe breakup
+
+- The 45 regular enemy types use eight damage profiles. A glancing hit on a wing sheds sparks, a damaged turbine trails fire through its roll, a ruptured capacitor discharges and an ammunition load can detonate in stages. The visual contact point follows the shot within the existing assisted hit volume.
+- Both rival variants use their actual impact positions. Each of the nine bosses breaks apart at its weak-point sockets before the core detonates. Staged bursts stop when paused and clear with the wave.
+- The first large fragment can strike the surface. Water, rock, ice and lava have distinct responses. No floor impact is emitted in orbit. A fixed pool of curved particle trails and a shared set of wing, armour, compressor and pipe meshes limit the cost of a chain reaction.
+- `assets/audio/flight/damage-30.wav` contains nine original, edited OpenAI Sound effects in one mono 32 kHz PCM bank. The cue offsets live in `src/core/damageAudio.mjs`. Distance, direction, armour, shot angle and hull type shape the mix. Existing impact samples and synthesis provide a fallback during loading. The radio, music and volume controls remain separate.
+- `npm test` checks the enemy roster, contact placement, particle reuse, surface crossings, cue boundaries and audio limits.
+
 ## Flight 29 · Landscapes, aircraft and audio
 
 - On High and Balanced, nearby landforms reflect in the sea and rivers. Lower quality settings retain the analytic water shader. Smoke, windblown spray, lava and dust share the scrolling terrain coordinates.

@@ -1,5 +1,6 @@
 /* WebAudio: generated per-scene BGM, CC0 layered SFX, and procedural fallbacks. */
 
+import { DamageAudio } from './damageAudio.mjs';
 import { voiceDb } from './voiceLevels.mjs';
 
 export function speechLevel(id){
@@ -140,6 +141,7 @@ export class AudioEngine {
     this.trackName = null;
     this.musicBuffers = new Map();
     this.sfxBuffers = new Map();
+    this.damage = new DamageAudio(this);
     this._musicSource = null;
     this._musicGain = null;
     this._externalLoaded = false;
@@ -203,6 +205,7 @@ export class AudioEngine {
     this.noiseBuf = c.createBuffer(1, len, c.sampleRate);
     const d = this.noiseBuf.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    this.damage.load();
     this._loadExternalAudio();
   }
 
@@ -235,6 +238,7 @@ export class AudioEngine {
   setMovie(active) {
     this._movie = active;
     if (active) {
+      this.damage.reset();
       this.stopSpeech();
       this.stopMusic();
       this.updateEngine(1, 0, false, false);
@@ -246,6 +250,7 @@ export class AudioEngine {
   }
   setMuted(muted) {
     this.enabled = !muted;
+    if (muted) this.damage.reset();
     this._syncMaster();
     return this.enabled;
   }
@@ -281,7 +286,11 @@ export class AudioEngine {
       o.connect(flt); node = flt;
     }
     node.connect(g);
-    g.connect(opts.bus ?? this.sfxBus);
+    if (opts.pan && c.createStereoPanner) {
+      const pan=c.createStereoPanner();
+      pan.pan.value=Math.max(-1,Math.min(1,opts.pan));
+      g.connect(pan).connect(opts.bus ?? this.sfxBus);
+    } else g.connect(opts.bus ?? this.sfxBus);
     if (opts.delaySend) { const s = c.createGain(); s.gain.value = opts.delaySend; g.connect(s).connect(this.delay); }
     o.start(t); o.stop(t + dur + 0.1);
     return o;
@@ -666,30 +675,6 @@ export class AudioEngine {
     this._noise(t, 0.34, 0.10, 'bandpass', 1700, 1.5);
     this._osc('sine', 260, t, 0.32, 0.085, { slideTo: 740, slideT: 0.28, delaySend: 0.10 });
   }
-  /** Punchy metallic armor-shatter feedback when fire hits a boss; weakpoints crack & ring dramatically! */
-  bossHit(weak = false) {
-    if (!this.ctx || !this.enabled) return;
-    const t = this.ctx.currentTime;
-    if (t - (this._lastBossHit ?? 0) < 0.055) return;
-    this._lastBossHit = t;
-    if (weak) {
-      // Crisp destructo-crunch + resonant armor-breach ping on weakpoint hits!
-      this._playSample('explosion', 0.34, 1.48 + Math.random() * 0.14);
-      this._playSample('impact', 0.30, 1.32 + Math.random() * 0.12);
-      this._noise(t, 0.13, 0.32, 'bandpass', 2400, 1.6);
-      this._noise(t, 0.10, 0.22, 'lowpass', 950, 1.0);
-      this._osc('sawtooth', 980, t, 0.09, 0.20, { slideTo: 280, lp: 2800 });
-      this._osc('triangle', 1680, t, 0.075, 0.15, { slideTo: 920 });
-      this._osc('sine', 210, t, 0.15, 0.30, { slideTo: 54 });
-    } else {
-      // Heavy metallic deflection clang on armored boss plating
-      this._playSample('impact', 0.22, 0.84 + Math.random() * 0.10);
-      this._noise(t, 0.095, 0.18, 'bandpass', 1450, 2.2);
-      this._osc('square', 390, t, 0.09, 0.12, { slideTo: 120, lp: 1400 });
-      this._osc('sine', 145, t, 0.12, 0.16, { slideTo: 58 });
-    }
-  }
-
   hazard(kind,burst,offset) {
     if(!this.ctx || !this.enabled || this._movie)return;
     const t=this.ctx.currentTime,pan=Math.max(-1,Math.min(1,offset));
@@ -730,26 +715,6 @@ export class AudioEngine {
         this._noise(t, 0.1, 0.14, 'bandpass', 2000, 1.5);
         this._osc('triangle', 680, t, 0.08, 0.08, { slideTo: 300 });
     }
-  }
-  /** Unmistakable, visceral hull-breaching crunch when player or wingmate lasers connect on an enemy! */
-  enemyHit(level = 1, critical = false) {
-    if (!this.ctx || !this.enabled) return;
-    const t = this.ctx.currentTime;
-    // Snappy 52ms throttle lets rapid laser volleys chew through armor with crisp percussive clarity.
-    if (t - (this._lastEnemyHit ?? -99) < 0.052) return;
-    this._lastEnemyHit = t;
-    const lvl = Math.min(3, Math.max(1, level | 0));
-    const jit = 0.94 + Math.random() * 0.12;
-    // Layered metallic crunch + miniature blast pop so hits unmistakably read as damaging armor!
-    this._playSample('explosion', (0.20 + lvl * 0.035) * (critical ? 1.25 : 1), (1.62 + lvl * 0.06) * jit);
-    this._playSample('impact', (0.22 + lvl * 0.035) * (critical ? 1.2 : 1), (1.16 + lvl * 0.05) * jit);
-    // Crisp high-mid armor crack + low-mid punch body
-    this._noise(t, 0.095, 0.24 + lvl * 0.03, 'bandpass', critical ? 2750 : 2150, 1.5);
-    this._noise(t, 0.085, 0.18 + lvl * 0.025, 'lowpass', 920, 0.9);
-    // Sub-punch hull thump + bright tactical confirmation snap (rises sharply when hull is critical!)
-    this._osc('sine', 260 + lvl * 18, t, 0.11, 0.24 + lvl * 0.025, { slideTo: 64 });
-    this._osc('sawtooth', (critical ? 1240 : 880) + lvl * 70, t, 0.072, 0.15 + lvl * 0.018, { slideTo: 310, lp: 3200 });
-    this._osc('triangle', (critical ? 1920 : 1460) + lvl * 95, t, 0.055, critical ? 0.17 : 0.11, { slideTo: critical ? 1280 : 860 });
   }
   hitTick() {
     if (!this.ctx || !this.enabled) return;

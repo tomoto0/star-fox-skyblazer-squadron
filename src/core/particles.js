@@ -1,4 +1,5 @@
 import { Fragments, strata, alloy } from '../refit/fragments.mjs';
+import { Ejecta } from '../refit/ejecta.mjs';
 import { BlastVolume } from '../refit/energy.mjs';
 import { ripple, shell, waveMaterial } from '../refit/shockwave.js';
 import * as THREE from 'three';
@@ -15,7 +16,8 @@ export class Particles {
     this.scene = scene;
     this.combustion = new BlastVolume();
     this.fragments=new Fragments();
-    scene.add(this.combustion,this.fragments);
+    this.ejecta=new Ejecta();
+    scene.add(this.combustion,this.fragments,this.ejecta);
     this.budgetScale = 1.0;
     this.geo = new THREE.BufferGeometry();
     this.pos = new Float32Array(MAX * 3);
@@ -118,6 +120,7 @@ export class Particles {
     this._pending.length = 0;
     this.combustion.resetBursts();
     this.fragments.resetBursts();
+    this.ejecta.clearBursts();
     for (const pool of [this.ringPool, this.addSprites, this.normSprites])
       for (const item of pool) item.visible = false;
     this.activeCount = this.head = this._addHead = this._normHead = 0;
@@ -537,6 +540,7 @@ export class Particles {
   update(dt,scroll=0) {
     this.combustion.advance(dt);
     this.fragments.advance(dt,scroll);
+    this.ejecta.advance(dt,scroll);
     let dirty = false;
     // Iterate the active compact list backwards, removing expired entries in
     // O(1). Slots may still be overwritten by the ring head, but never need a

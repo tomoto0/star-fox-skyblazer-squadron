@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { Ejecta } from '../../src/refit/ejecta.mjs';
 import assert from 'node:assert/strict';
 import * as T from 'three';
 import { AudioEngine } from '../../src/core/audio.js';
@@ -144,8 +145,9 @@ test('Weather fronts reuse distinct cloud meshes, relay scans do not rotate the 
 });
 
 test('A wave change cancels pending fireballs, smoke, projectiles and fragments before pool reuse',()=>{
-  const combustion=new BlastVolume(),fragments=new Fragments();
+  const combustion=new BlastVolume(),fragments=new Fragments(),ejecta=new Ejecta();
   const fx={
+    ejecta,
     _pending:[{t:.05,fn(){assert.fail('stale blast')}}], combustion,fragments,
     ringPool:[{visible:true}],addSprites:[{visible:true}],normSprites:[{visible:true}],
     points:{visible:true},geo:{attributes:{size:{}}},activeCount:2,
@@ -153,13 +155,16 @@ test('A wave change cancels pending fireballs, smoke, projectiles and fragments 
   };
   combustion.ignite(3,24,-101,42,1.4,1);fragments.burst(3,24,-101,alloy,2);
   combustion.advance(.1);fragments.advance(.1,46);
-  assert(combustion.visible && fragments.visible);
+  ejecta.launch(3,24,-101,1,10,61,2,.7,0xfff0b1,1,-33);
+  ejecta.advance(.1,46);
+  assert(combustion.visible && fragments.visible && ejecta.visible);
   Particles.prototype.clear.call(fx);
   assert.deepEqual(Array.from(fx.activeIndex),[-1,-1]);
   assert.equal(fx.activeCount+fx._pending.length,0);
   assert(!fx.points.visible && !fx.ringPool[0].visible && !fx.addSprites[0].visible && !fx.normSprites[0].visible);
   combustion.advance(.1);fragments.advance(.1,46);
-  assert.equal(combustion.count+fragments.count,0);
+  ejecta.advance(.1,46);
+  assert.equal(combustion.count+fragments.count+ejecta.count,0);
   combustion.ignite(0,12,-60,5,1,.4);combustion.advance(.1);
   assert.equal(combustion.count,4);
 });

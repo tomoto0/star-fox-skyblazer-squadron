@@ -1,3 +1,4 @@
+import { airframeParts, selectPart } from '../refit/salvage.mjs';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { rand, TAU } from './util.js';
@@ -18,6 +19,7 @@ export class Debris {
     this.ready = false;
     this.budgetScale = 1.0;
     this._head = 0;
+    this.parts=airframeParts();
     this.frags = [
       // Immediate crisp procedural spacecraft shrapnel (armor plates, twisted girders & wing shards)
       new THREE.BoxGeometry(1.7, 0.22, 1.1),
@@ -87,15 +89,17 @@ export class Debris {
         if (!cand.visible) { m = cand; this._head = (this._head + k + 1) % POOL; break; }
       }
       if (!m) break;
-      m.geometry = this.frags[(Math.random() * this.frags.length) | 0];
+      const hull=opts.hull;
+      const part=hull && selectPart(hull.family,opts.ground,i);
+      m.geometry = hull ? this.parts[part] : this.frags[(Math.random() * this.frags.length) | 0];
       m.visible = true;
       m.position.set(x + rand(-2.2, 2.2), y + rand(-2.0, 2.0), z + rand(-2.0, 2.0));
       const base = scale * rand(0.85, 1.75);
       m.scale.setScalar(base);
       m.rotation.set(rand(TAU), rand(TAU), rand(TAU));
-      m.material.color.set(color);
-      m.material.emissive.setHex(0xff7224);
-      m.material.emissiveIntensity = 2.1;
+      m.material.color.set(hull && part!=='rotor' && part!=='pipe' ? hull.paint : color);
+      m.material.emissive.setHex(hull?.heat??0xff7224);
+      m.material.emissiveIntensity = hull ? .64 : 2.1;
       const a = rand(TAU), el = rand(-0.35, 1.05), s = rand(30, 74) * spd;
       const u = m.userData;
       // Forward +Z bias lets burning wreckage fly dramatically past the cockpit!
@@ -103,6 +107,25 @@ export class Debris {
       u.ang.set(rand(-10, 10), rand(-10, 10), rand(-10, 10));
       u.life = u.maxLife = rand(0.95, 1.85);
       u.base = base;
+      u.grav=-46; u.drag=.7; u.surface=null;u.wreck=!!hull;
+      if (hull) {
+        const orbit=opts.surface==='orbit';
+        const side=(i%2?-1:1)*(opts.side??1);
+        const span=opts.radius*(opts.ground?.34:.57);
+        const v=opts.motion;
+        m.position.x+=span*side;
+        m.position.y=Math.max(1,m.position.y);
+        u.vel.x=side*s*(.49+.36*Math.cos(a)**2)+(v?.x??0)*.68;
+        u.vel.z=u.vel.z*.55+(v?.z??0)*.69;
+        if(opts.ground)u.vel.y=18+Math.abs(Math.sin(a))*23;
+        else u.vel.y=(i%3===0?-1:1)*s*.43+(v?.y??0)*.72;
+        u.ang.z*=part==='rotor'?2.7:.86;
+        u.grav=orbit?-1:-54;
+        u.drag=orbit?.055:part==='wing'?.91:.39;
+        u.surface=orbit?null:opts.surface;
+        u.primary=!opts.ground && i===0;
+        u.life=u.maxLife=1.26+.63*Math.sin(a)**2;
+      }
       this.active.push(m);
     }
   }
@@ -112,7 +135,7 @@ export class Debris {
     this.active.length = 0;
   }
 
-  update(dt) {
+  update(dt,damageFX) {
     for (let i = this.active.length - 1; i >= 0; i--) {
       const m = this.active[i], u = m.userData;
       u.life -= dt;
@@ -120,12 +143,23 @@ export class Debris {
       const dr = Math.exp(-u.drag * dt);
       u.vel.x *= dr; u.vel.z *= dr;
       u.vel.y = u.vel.y * dr + u.grav * dt;
+      const oldY=m.position.y;
       m.position.addScaledVector(u.vel, dt);
+      if(u.surface && m.position.y<=0) {
+        // The leading piece makes a single secondary splash at the swept
+        // intersection. Smaller parts submerge quietly.
+        if(u.primary && m.position.z< -8) {
+          m.position.addScaledVector(u.vel,-dt*(-m.position.y)/(oldY-m.position.y||1));
+          m.position.y=0;
+          damageFX?.contact(m.position,u.surface,false);
+        }
+        m.visible=false;this.active.splice(i,1);continue;
+      }
       m.rotation.x += u.ang.x * dt;
       m.rotation.y += u.ang.y * dt;
       m.rotation.z += u.ang.z * dt;
       const k = u.life / u.maxLife;                  // 1 -> 0
-      m.material.emissiveIntensity = 1.5 * k * k;    // cools as it flies
+      m.material.emissiveIntensity = u.wreck ? .64*k**9 : 1.5*k*k;
       if (k < 0.3) m.scale.setScalar(u.base * (k / 0.3));   // shrink out (keeps depth-correct, no alpha)
     }
   }
