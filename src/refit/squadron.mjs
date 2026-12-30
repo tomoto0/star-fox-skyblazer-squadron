@@ -233,6 +233,10 @@ function skinDetail(type,spec,eye){
         pipe(dark,[u,v,6.276],[u,v,6.478],.078,6);
       }
       if(eye){
+        // Restricted to the near detail pass, above the edge of the
+        // optical housing and clear of the rotating central reticle.
+        fit('Parallax',s*2.12,2.32,-3.837,s*1.22,1.03,.91,0,Math.PI,s*.69);
+        fit('Bleed',x,1.02,5.04,s*.846,.96,.84);
         const u=s*6.522;
         pipe(dark,[s*1.027,2.987,-2.426],[s*1.846,1.81,-4.445],.157,7);
         cable(gold,[[x,-.95,3.497],[x,-1.25,4.17],[x,-1.259,6.491]],.095);
@@ -260,6 +264,10 @@ function skinDetail(type,spec,eye){
       for(let j=0;j<=9;j++)trim.push(point(nose[2],.018+j*.169,.042));
       cable(steel,trim,.05,5);
 
+      // The camera faces forward (-Z). Mount the saddle on the tapered
+      // forward part of each nacelle, ahead of its existing vent stack.
+      fit('Parallax',x,1.084,-3.296,s*.956,.785,1.02,0,Math.PI);
+      fit('Bleed',x,1.162,-1.912,s*1.094,1.07,1.08,-.079);
       // Lower cowling hinges and service grilles for the gun pack.
       const u=s*(type==='bomber'?5.868:4.549);
       const a=spec.stations[1],b=spec.stations[2];

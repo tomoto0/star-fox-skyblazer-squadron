@@ -1,4 +1,5 @@
 import { Group } from 'three';
+import { casting } from './workshop.mjs';
 import { machine } from './machining.mjs';
 
 const ink=0x142130,steel=0x627688,edge=0xc0d3db,brass=0xd59453,chrome=0x8eacbc,
@@ -8,7 +9,12 @@ const paint={3:0x317291,6:0x96714d,9:0xa8412a,12:0x545974};
 fullGame: Object.assign(paint,{14:0x813d66,16:0x599cb0,18:0xbb2943,21:0xa36131,26:0x764182});
 
 function bearing(name,r,n,c,teeth){
-  return machine(name,({box,hoop,pin})=>{
+  return machine(name,({box,hoop,pin,stamp})=>{
+    if(name.startsWith('Drive collar')){
+      // Leave the bore unobstructed. This race follows the original
+      // recoil and rotation pivot, even on the four-port batteries.
+      stamp(casting('Raceway',c,steel),0,0,r*.143,r,r,r*.579);
+    }
     hoop(ink,0,0,0,r,.32*r,.24*r,40);
     hoop(edge,0,0,.12*r,r*1.14,.033*r,.07*r,40);
     hoop(brass,0,0,.13*r,r*.87,.051*r,.063*r,40);
@@ -47,9 +53,45 @@ function strut(m,p,q,r){
   for(const t of [.08,.43,.57,.94])m.pipe(t===.57?brass:steel,at(t),at(t+.06),r*1.09,8);
 }
 
+// One mounting face per shoulder. Each location is in local chassis
+// coordinates and follows the bank of its intake or the ring tangent.
+const fittings={
+  3:[11,3.26,7.35,2.63,.16],6:[32,18,12.19,3.91,0],
+  9:[5.82,.35,5.18,1.18,.26],12:[15.6,4,10.15,3.44,.14],
+};
+fullGame: Object.assign(fittings,{
+  14:[18,7.7,13.84,3.56,-.24],16:[30,10,7.18,2.62,Math.PI/2],
+  18:[8.4,3.2,8.06,2.66,.31],21:[36,0,4.03,2.98,Math.PI/2],
+  26:[18,1,14.11,4.07,-.18],
+});
+
+// Shared yoke and two independently faced reflectors. Their motion
+// comes from the crown pivot already used by the Wave 6 fortress.
+export function spillwayArray(){
+  return machine('Spillway radar crown',({stamp,pipe,box})=>{
+    for(const sign of [-1,1]){
+      stamp(casting('Petal',paint[6],chrome),sign*12,10.2,0,3.25,3.25,3.25,0,sign*Math.PI/2);
+      pipe(steel,[0,3,0],[sign*10.93,10.2,0],.39,8);
+      pipe(brass,[sign*1.42,4.93,0],[sign*1.42,9.3,0],.32,7);
+      box(ink,sign*9.9,10.2,0,1.12,2.54,3.1);
+    }
+  });
+}
+
 function body(w,c){
   return machine('Bilateral service frame '+w,m=>{
-    const {slab,box,pin,pipe,cable,hoop}=m;
+    const {slab,box,pin,pipe,cable,hoop,stamp}=m;
+    const [x,y,z,r,tilt]=fittings[w];
+    const turbine=w!==9&&w!==16&&w!==21;
+    stamp(casting(turbine?'Recuperator':'Trunnion',c,chrome),x,y,z,r,r,.87*r,0,0,tilt);
+    if(turbine){
+      // A pressure ram below the inlet and a pair of copper feed lines.
+      const cs=Math.cos(tilt),sn=Math.sin(tilt);
+      const local=(u,v,k)=>[x+(cs*u-sn*v)*r,y+(sn*u+cs*v)*r,z+k*r];
+      stamp(casting('Trunnion',c,steel),...local(.1,-.77,-.064),r*.72,r*.74,r*.79,0,0,tilt);
+      for(const u of [-.96,1.06])
+        cable(brass,[local(u,-.43,.1),local(u,-.72,.21),local(u*.9,-.99,.18),local(u*.56,-1.04,-.46)],.063*r);
+    }
     if(w===3){
       // Intake fairing with a scalloped upper lip and three separate fuel hoses.
       slab(c,[[3,3],[9,-1],[24,.3],[32,6],[29,9],[16,7],[9,8]],1.3,4.8);
@@ -64,6 +106,18 @@ function body(w,c){
       for(let j=0;j<6;j++)pin(ink,12+2.99*Math.cos(j*tau/6),-1+2.99*Math.sin(j*tau/6),8.4,.17);
     }else if(w===6){
       // Spillway towers: riveted gantry, hydraulic pumps and service catwalk.
+      // Bridge mullions stand proud of the illuminated gallery.
+      box(ink,9.5,57,10,18.96,3.95,.4);
+      for(let i=0;i<8;i++){
+        const x=1.17+2.355*i;
+        box(i%3?chrome:brass,x,57.2,10.245,1.91,1.34,.165);
+        box(edge,x,56.1,10.245,1.91,.34,.165);
+      }
+      for(const y of [54.87,59.13])box(steel,9.5,y,10.09,19,.64,.8);
+      for(const x of [4.7,9.4,14.1,18.8]){
+        box(carbon,x,57,10.26,.3,6.98,1);
+        strut(m,[x,60.33,10.32],[x+1.91,62,3.8],.256);
+      }
       box(steel,18,22,6,7.5,38,5.9);
       for(let i=0;i<3;i++){
         const x=15.6+i*2.1;

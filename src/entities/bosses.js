@@ -1,3 +1,4 @@
+import { spillwayArray } from '../refit/bossWorks.mjs';
 import { pursuitDepth } from '../game/drive.mjs';
 import { zenithArk } from '../refit/frontierFleet.mjs';
 import { nightjar, coronaEngine } from '../refit/polarFleet.mjs';
@@ -1358,19 +1359,10 @@ export class CascadeWarden extends BossBase {
     const mast = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 2.4, 10, 8), steelMat);
     mast.position.y = 5;
     radarCrown.add(mast);
-    const crossArm = new THREE.Mesh(new THREE.BoxGeometry(24, 1.8, 2.8), hazardMat);
+    const crossArm = new THREE.Mesh(new THREE.BoxGeometry(21, 1.8, 2.8), hazardMat);
     crossArm.position.y = 10.2;
     radarCrown.add(crossArm);
-    for (const s of [-1, 1]) {
-      const dish = new THREE.Mesh(new THREE.TorusGeometry(3.2, 0.42, 6, 16), warnLit);
-      dish.position.set(s * 12, 10.2, 0);
-      dish.rotation.y = Math.PI / 2;
-      radarCrown.add(dish);
-      const feed = new THREE.Mesh(new THREE.ConeGeometry(1.2, 3.4, 6), darkMat);
-      feed.rotation.z = s * -Math.PI / 2;
-      feed.position.set(s * 12, 10.2, 0);
-      radarCrown.add(feed);
-    }
+    radarCrown.add(spillwayArray());
     fort.add(radarCrown);
     this.rotors.push({ mesh: radarCrown, axis: 'y', speed: 1.45 });
 

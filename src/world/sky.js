@@ -520,7 +520,7 @@ export class Sky {
       top: new THREE.Color(s.top), mid: new THREE.Color(s.mid), horizon: new THREE.Color(s.horizon),
       sun: new THREE.Color(s.sun), glow: new THREE.Color(s.sunGlow), size: s.sunSize,
       dir: new THREE.Vector3(...(zone.sun.pos)).normalize().setY(Math.max(zone.sky.sunY, 0.02)).normalize(),
-      cloudTint: new THREE.Color(s.cloudTint), cloudOp: s.clouds * .76,
+      cloudTint: new THREE.Color(s.cloudTint), cloudOp: Math.min(.9,s.clouds*.92+.074),
       planet: new THREE.Color(s.planet ?? 0xc8c0e4),
       planetRing: new THREE.Color(s.planetRing ?? 0xffe0b8),
       horizonRidge: new THREE.Color(zone.fog?.color ?? s.mid).lerp(new THREE.Color(zone.rock?.base ?? 0x334455), 0.35),
@@ -572,7 +572,7 @@ export class Sky {
       cloud.userData.altitude??=cloud.position.y;
       cloud.position.y=cloud.userData.altitude*(1-.42*cover);
       cloud.userData.h??=cloud.scale.y;
-      cloud.scale.y=cloud.userData.h*(1-.48*cover);
+      cloud.scale.y=cloud.userData.h*(1-.55*cover);
     }
     root.lookAt(0,0,0);
     root.scale.setScalar(.86+.057*(wave%5)+(climate===1?.09:0));

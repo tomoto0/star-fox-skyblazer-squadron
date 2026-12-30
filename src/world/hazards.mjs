@@ -1,6 +1,7 @@
 import * as T from 'three';
+import { specimen } from './outcrops.mjs';
 import { cascade } from './fountain.mjs';
-import { crossing } from './migration.mjs';
+import { crossing, crossingPose } from './migration.mjs';
 import { Visitor } from './wildlife.mjs';
 import { hazardContact,hazardPlan,hazardPose } from './hazardPath.mjs';
 
@@ -167,6 +168,7 @@ class Warning {
     this.drops=spray(u);
     this.crown=cascade(u);
     this.root.add(this.stream,this.drops,this.crown);
+    this.stone=stone;
     this.boulder=add(stone,mineral(u));
     this.chips=new T.InstancedMesh(new T.DodecahedronGeometry(1,0),mineral(u),15);
     this.chips.geometry.setAttribute('color',new T.Float32BufferAttribute(
@@ -213,6 +215,7 @@ class Warning {
     this.drops.visible=!a.shape.wild;
     if(a.shape.wild)this.visitor.show(a);
     this.tail.visible=a.kind==='meteor';
+    fullGame: this.boulder.geometry=this.tail.visible?specimen('Iron'):this.stone;
     this.base.material.color.setHex(a.shape.tint);
     this.marker.material.color.setHex(a.shape.tint);
     this.vent.material.emissive.setHex(a.kind==='magma'?0xc53805:0x07526d);
@@ -295,6 +298,7 @@ export class HazardField {
     const stone=shard();
     this.slots=Array.from({length:3},()=>new Warning(scene,stone));
     this.generation=0;
+    this.intercept={};
     this.clear();
   }
   clear(){
@@ -394,10 +398,13 @@ export class HazardField {
       const travel=ahead+20+z;
       if(inPassage && a.shape.wild)continue;
       if(travel< (a.shape.wild?-42:-23) || travel>(a.shape.wild?133:104))continue;
-      const sign=Math.abs(x-a.x)>4 ? Math.sign(x-a.x) : side;
+      // The animal is still on its way across the rail when the forward
+      // pilots reach it. Aim around the crossing at this pilot's depth.
+      const center=a.shape.wild ? crossingPose(a,-20-z,this.intercept).x : a.x;
+      const sign=Math.abs(x-center)>4 ? Math.sign(x-center) : side;
       const clearance=a.radius+(a.shape.wild?20:a.kind==='meteor'?23:12);
-      if((target-a.x)*sign<clearance || (x-a.x)*sign<clearance)
-        return a.x+sign*clearance;
+      if((target-center)*sign<clearance || (x-center)*sign<clearance)
+        return center+sign*clearance;
     }
     return target;
   }

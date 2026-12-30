@@ -143,7 +143,10 @@ export const lavaGLSL=`
 vec3 meltField(vec2 p,float time,vec3 basalt) {
   vec4 broad=texture2D(mineral,p*.056);
   vec2 back=p+vec2(.68*broad.b,.92*broad.r);
+  // Viscous shear between the hot central channel and cooled shelves.
   vec2 current=vec2(time*.0024,-time*.012);
+  float pulse=.45*sin(time*.94+.78*p.x)+.46*sin(.82*p.y-time*.64+3.2*broad.g);
+  back+=vec2(.106*pulse,.139*sin(time*.41+1.77*p.x+broad.r));
   vec4 plates=texture2D(mineral,back*.204+current);
   vec4 folds=texture2D(mineral,back*vec2(.57,.24)+.28*plates.r+current*2.8);
   vec4 beads=texture2D(mineral,back*.93+folds.r*.05+current*2.37);
@@ -175,6 +178,16 @@ vec3 meltField(vec2 p,float time,vec3 basalt) {
   glow=mix(glow,vec3(1.64,.53,.026),crease*vents*.49);
   float liquid=clamp(.68*molten*lava+.36*border*lava*lava+.19*vents+.47*moving,0.,1.);
   liquid*=1.-.77*shelf;
-  return mix(cooling,glow,liquid)+vec3(1.13,.162,.003)*fracture*slip*(.15+.82*molten);
+  vec2 lane=back*vec2(.306,.093)+current*1.71+folds.r*.038;
+  vec4 stream=texture2D(mineral,lane);
+  float flow=smoothstep(.36,.71,.72*stream.b+.34*broad.r+.058*pulse);
+  float buckle=sin(19.*lane.y+11.*stream.r+4.9*beads.r-time*.73);
+  float moltenLip=smoothstep(.32,.85,buckle)*flow*molten;
+  float cell=smoothstep(.45,.79,.68*plates.b+.41*rope.r);
+  cooling*=.81+.28*cell+.28*wrinkle;
+  glow*=.76+.43*flow+.19*buckle*moving;
+  glow+=vec3(.82,.46,.08)*moltenLip;
+  liquid=clamp(liquid*(.68+.44*flow)+.24*flow*wrinkle,0.,1.);
+  return mix(cooling,glow,liquid)+vec3(1.37,.214,.008)*fracture*slip*(.21+.96*molten);
 }
 `;

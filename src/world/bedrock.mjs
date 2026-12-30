@@ -173,6 +173,14 @@ vec3 bedColour(vec3 albedo,vec3 p,vec3 normal,float wet,float heat,float depth){
   col=mix(col,vec3(.168,.21,.059)*(.57+.87*crust.a)*ao,fringe*moisture*.69);
   col=mix(col,col*vec3(.41,.53,.64)+.025*vec3(.4,.83,1.),shore*wet);
   col+=heat*vec3(.73,.097,.012)*(1.-seam)*smoothstep(.49,.8,erosion.b)*(.38+shore);
+  // The downthrown side of a mineral seam exposes a pale lip. Narrow
+  // scratches fade into the albedo when their projected width shrinks.
+  float edge=1.-smoothstep(.014,.106,abs(m.g-.081-.02*seep.b));
+  float ledge=smoothstep(.18,.69,grit.b+.13*crust.a);
+  float face=scarp*(1.-smoothstep(81.,335.,depth));
+  float mica=smoothstep(.69,.89,grit.r+.15*erosion.b);
+  col*=1.+face*(.21*edge*ledge-.17*fracture+.062*lamina);
+  col+=face*vec3(.085,.073,.059)*mica*ledge*lip;
   return mix(albedo,col,1.-smoothstep(180.,720.,depth));
 }`;
 

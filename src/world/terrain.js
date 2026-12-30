@@ -1,3 +1,4 @@
+import { geode } from './outcrops.mjs';
 import { lavaGLSL } from './volcano.mjs';
 import { formation, weathering, stoneFinish, reliefMap } from './bedrock.mjs';
 import { ringPierOffset, rimSegments } from '../game/contact.mjs';
@@ -496,7 +497,21 @@ function makeWaterMaterial(opts) {
           world.xz+=vec2(.23,.49)*cos(a)*sea*fade;
           vec2 grad=sea*fade*(vec2(.0183,.0395)*cos(a)+vec2(-.0179,.009)*cos(b)+vec2(.014,.0185)*cos(c));
           grad+=sea*fade*(vec2(.0054,.0117)*sin(2.*a)+vec2(.0177,-.0214)*cos(phase));
+          // Oblique wave trains shoal and shorten in a shallow channel.
+          float crossSea=dot(p,vec2(-.143,.118))-.87*uTime+.4*gust;
+          float windward=dot(p,vec2(.045,.207))-2.15*uTime;
+          float k=sea*fade*(.58+.34*sin(.009*p.x+.033*p.y));
+          world.y+=k*(.24*sin(crossSea)+.121*sin(windward));
+          world.xz+=k*(vec2(-.105,.09)*cos(crossSea)+vec2(.034,.13)*cos(windward));
+          grad+=k*(vec2(-.034,.028)*cos(crossSea)+vec2(.005,.025)*cos(windward));
           vWorldNormal=normalize(vec3(-grad.x,1.,-grad.y));
+        }else if(uMode<2.5){
+          vec2 p=world.xz-vec2(0.,uScroll);
+          float v=.128*p.y+.59*sin(.088*p.x)-uTime*.58;
+          float w=.071*p.x-.053*p.y+uTime*.29;
+          float fade=1.-smoothstep(130.,390.,-world.z);
+          world.y+=fade*(.36*sin(v)+.17*cos(w)+.084*sin(v*2.));
+          vWorldNormal=normalize(vec3(-.025*cos(w),1.,-.056*cos(v)*fade));
         }
         vec4 mvPosition = viewMatrix * world;
         vWorldPos = world.xyz;
@@ -645,7 +660,7 @@ function makeWaterMaterial(opts) {
           col+=vec3(1.66,.21,.017)*fissure*(.28+.84*swell);
           col+=vec3(1.34,.76,.041)*pow(fissure,4.)*flecks;
           vec3 folds=meltField(wp*.085+vec2(0.,-.014*t),t,vec3(.048,.028,.036));
-          col=mix(col,folds,.71);
+          col=mix(col,folds,.83);
           foam=.057*fissure;
         } else {
           // DUNE SEA OASIS (STAR_FOX_3): luminous turquoise spring with sparkling refracted caustics
@@ -666,7 +681,18 @@ function makeWaterMaterial(opts) {
 
         if (uMode < 1.5) {
           float froth = smoothstep(.53, .82, chop * .55 + flecks * .45);
-          foam = foam * (.78 + detail * froth) + froth * crest * .33 * detail;
+          // Wind tears the foam into strings along the lee of a crest.
+          // Resolve only the band of frequencies visible at this distance.
+          vec2 thread=vec2(dot(wp,vec2(.05,-.019)),dot(wp,vec2(.064,.19))-.63*t);
+          float width=length(fwidth(thread));
+          float broken=1.-smoothstep(.18,1.12,width);
+          float backwash=flowNoise(thread+vec2(.73*swell,chop));
+          float lace=1.-smoothstep(.011,.146,abs(backwash+.17*flecks-.591));
+          float streak=lace*broken*detail*(.16+.81*crest+.46*caps);
+          foam=foam*(.68+.81*detail*froth)+froth*crest*.23*detail+streak*.49;
+          float translucence=pow(max(0.,dot(-V,L)),3.)*(.23+.77*crest);
+          col+=vec3(.014,.145,.124)*translucence*(.41+.59*swell);
+          col=mix(col,uDeep*.83,.27*(1.-hNorm)*(.61+.39*chop));
         } else if (uMode < 2.5) {
           float seam = abs(chop-.47+.16*(swell-.5));
           col += detail * (1.0-smoothstep(.015,.095,seam)) * uGlow * uFoamColor * .48;
@@ -682,7 +708,8 @@ function makeWaterMaterial(opts) {
           float shade=1.-smoothstep(.03,.48,abs(R.y)+.23*chop);
           sky=mix(sky,uDeep*(.67+.51*chop),bank*shade*.8);
           float gust=smoothstep(.26,.81,swell*.62+chop*.38);
-          float shimmer=pow(max(dot(R,L),0.),mix(340.,105.,gust));
+          float sparkle=1.-smoothstep(.09,.64,length(fwidth(N)));
+          float shimmer=pow(max(dot(R,L),0.),mix(355.,98.,gust))*(.32+.68*sparkle);
           float broken=smoothstep(.28,.76,.55*flecks+.45*chop);
           float sheet=smoothstep(.52,.79,.46*flecks+.35*chop+.19*swell);
           float cap=sheet*smoothstep(.48,.83,hNorm)*detail;
@@ -812,8 +839,9 @@ function vertexColoredRock(radius, height, baseColor, topColor, sides = 7, plate
   // A very broad bed needs a shallow cut. The same radial offset as a narrow
   // tower would project a flat blade metres beyond the adjoining strata.
   const reliefScale = plateau ? clamp(height*1.28/radius, .14, 1) : 1;
-  const radial = minor ? 9 : clamp(sides + (height > 54 ? 16 : 7), 12, 28);
-  const vertical = minor ? 4 : clamp(Math.round(height / 5), 6, 26);
+  const tall=height>51 && !plateau;
+  const radial=minor?9:clamp(sides+(tall?23:7),12,34);
+  const vertical=minor?4:clamp(Math.round(height/(tall?4:5)),6,32);
   const geo = new THREE.CylinderGeometry(radius * rand(0.46, 0.72), radius, height, radial, vertical, false);
   const pos = geo.attributes.position;
   _tc1.set(baseColor); _tc2.set(topColor);
@@ -835,13 +863,20 @@ function vertexColoredRock(radius, height, baseColor, topColor, sides = 7, plate
     const shelf = Math.max(0, 1 - Math.abs(yn - overhangBand) * 9) * 0.13;
     const fluting = Math.cos(theta * 5 + phase + yn * .75) * .072 + Math.sin(theta * 3 - phase) * .084;
     const reliefCut=minor?0:weathering(type,phase,theta,yn);
-    const erosion = 1 + reliefScale*(fluting + broad + chip + strataWave * 0.045 + shelf + .62*reliefCut);
+    // Offset fractures on neighbouring beds. A tapered foot and a
+    // sheltered, scalloped upper cornice interrupt the vertical grain.
+    const angle=theta+phase;
+    const fracture=tall?Math.pow(Math.max(0,Math.cos(6*angle+yn*1.45+.6*strataWave)),7):0;
+    const flake=tall?.037*Math.sin(8*angle+strataWave)*Math.sin(yn*27+phase):0;
+    const erosion=1+reliefScale*(fluting+broad+chip+strataWave*.045+shelf+.62*reliefCut+
+      flake-fracture*(.063+.049*yn));
     pos.setX(i, x0 * erosion);
     pos.setZ(i, z0 * erosion * (0.90 + noise(Math.sin(theta) * .8 + phase, yn) * 0.08));
     // A chipped, sloping crest replaces the flat cylinder cap. All cap and
     // side vertices use the same field so the rim stays watertight.
     const ridge=(.68*Math.sin(theta*2+phase)+.32*Math.sin(theta*5-phase))*Math.hypot(x0,z0);
-    const relief=clamp(ridge*.13,-height*.12,height*.12)*yn**3;
+    const spur=tall?.033*height*(Math.sin(angle*3.0)+.6*Math.cos(angle*5.0+yn))*Math.hypot(x0,z0)/radius:0;
+    const relief=clamp(ridge*.13+spur,-height*.12,height*.12)*yn**3;
     pos.setY(i, y+relief+noise2(Math.cos(theta)*1.2+phase,yn*4.6)*height*.045);
     const strata = 0.5 + 0.5 * Math.sin(yn * Math.PI * bedding + noise(Math.sin(theta) + phase, yn * 2) * 2.8);
     // Geological multi-band vertex shading: wet/grounded base AO, recessed rock crevices,
@@ -1172,40 +1207,9 @@ function crystal(h, color) {
   base.position.y = h * 0.07;
   base.scale.z = 1.20;
   g.add(base);
-  // Stepped dark basalt mineral ring collar around crystal root
-  const collar = new THREE.Mesh(new THREE.CylinderGeometry(h * 0.22, h * 0.29, h * 0.10, 6), toonMat(0x1b121c, { flat: true }));
-  collar.position.y = h * 0.16;
-  g.add(collar);
-  // Primary hexagonal volcanic crystal prism + sharp bevelled apex
-  const main = new THREE.Mesh(new THREE.CylinderGeometry(h * 0.09, h * 0.18, h * 0.68, 6), toonMat(0x241923, { emissive: color, emissiveIntensity: 0.62, flat: true }));
-  main.position.y = h * 0.44;
-  main.rotation.y = rand(TAU);
-  g.add(main);
-  const tip = new THREE.Mesh(new THREE.ConeGeometry(h * 0.09, h * 0.24, 6), toonMat(0x2a1822, { emissive: color, emissiveIntensity: 0.95, flat: true }));
-  tip.position.y = h * 0.90;
-  tip.rotation.y = main.rotation.y;
-  g.add(tip);
-  // Five radiating secondary crystal splinters at staggered angles
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * TAU + rand(-0.22, 0.22);
-    const shH = h * rand(0.32, 0.60);
-    const shard = new THREE.Mesh(new THREE.ConeGeometry(h * 0.072, shH, 5), toonMat(0x21171f, { emissive: color, emissiveIntensity: 0.56, flat: true }));
-    shard.position.set(Math.cos(a) * h * 0.18, h * 0.20 + shH * 0.22, Math.sin(a) * h * 0.18);
-    shard.rotation.z = -Math.cos(a) * rand(0.28, 0.52);
-    shard.rotation.x = Math.sin(a) * rand(0.28, 0.52);
-    g.add(shard);
-  }
-  // Glowing internal magma fissure seam + glowing plasma fracture band
-  const seamMat = toonMat(0x2c1720, { emissive: color, emissiveIntensity: 1.05, flat: true });
-  const seam = new THREE.Mesh(new THREE.BoxGeometry(h * 0.065, h * 0.52, h * 0.055), seamMat);
-  seam.position.set(h * 0.08, h * 0.46, h * 0.13);
-  seam.rotation.set(rand(-0.15, 0.15), rand(TAU), rand(-0.18, 0.18));
-  g.add(seam);
-  const veinRing = new THREE.Mesh(new THREE.TorusGeometry(h * 0.155, h * 0.018, 5, 10), seamMat);
-  veinRing.rotation.x = Math.PI / 2 + 0.25;
-  veinRing.position.y = h * 0.42;
-  g.add(veinRing);
-  g.userData.glowMat = seamMat;
+  const tips=geode(h,color,rand(TAU));
+  g.add(tips);
+  g.userData.glowMat=tips.material;
   return g;
 }
 
@@ -1372,7 +1376,7 @@ export class Terrain {
     // Concentrate vertices by the flight path. The GPU displaces the grid
     // continuously in rail coordinates, including on the low power preset.
     this.waterGrids=[false,true].map(fine=>{
-      const g=new THREE.PlaneGeometry(2,2,fine?160:80,fine?126:62);
+      const g=new THREE.PlaneGeometry(2,2,fine?184:80,fine?146:62);
       const pos=g.attributes.position;
       for (let i=0;i<pos.count;i++) {
         const x=pos.getX(i), t=.5+.5*pos.getY(i);

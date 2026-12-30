@@ -38,6 +38,14 @@ PORT=4173 node server.mjs
 
 `file://`から`index.html`を直接開く方式は、ES Modulesおよびアセット読み込みのためサポートしていません。動画の部分配信には付属の`server.mjs`を使用してください。`npm test`で戦闘バランス、衝突、3Dモデル、動画配信を検証できます。
 
+## Flight 35 · Sculpted airframes, wildlife and geology
+
+- The nine bosses carry recessed bearings, cowlings and hydraulic drives. The Warden's paired 14-panel radar dishes turn with the original rooftop yoke. Thirteen enemy aircraft use optical sensors and intake fittings on their close-range meshes.
+- Six Blender models add overlapping scales, wing tendons, branching fins, flight feathers, claws and articulated tentacles. The movement of each animal still drives its collision probes. Wingmen now predict where the animal will cross their own flight path.
+- Eroded peaks and basalt columns share the terrain batches. A vent can light up the tips of a crystal cluster. Two impact-scarred rocks form the orbital belt. Rolling waves, surface foam, flowing crust, growing cloud towers and moving weather systems on planets use the game's procedural materials.
+- Open `tools/armature.blend`, `tools/wildlife.blend` and `tools/outcrops.blend` to inspect the source geometry. The matching Python files are authoritative. Running `blender -b -t 2 --python-exit-code 1 -P tools/armature.py` from the project root rebuilds its Blender file and packed data. Substitute `wildlife.py` or `outcrops.py` for the other two sets. Save manual sculpt edits separately before regenerating.
+- Restart the Node server to rebuild both client bundles. Run `node --test tools/tests/flight35.mjs` to check geometry, antenna symmetry, muzzle clearance, cloud profiles, wingman avoidance and asset availability by edition.
+
 ## Flight 34 · Wildlife crossings and boss breakups
 
 - Watch the approach marker and bank around breaching sailfish and lava wyrms. Change altitude to dodge a crestwing or a frostveil. Give the void eye room for its trailing tendrils. All five species are unarmed obstacles. They ignore weapons and locks and give no kill, item or score. Each encounter can damage each pilot once.

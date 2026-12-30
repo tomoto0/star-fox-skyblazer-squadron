@@ -21,6 +21,15 @@ for mat,name,c in zip(bench.metals,labels,colours):
     mat.roughness=.19 if name in ['Iris','Pupil'] else .51
     mat.metallic=.07
 
+palettes={
+    'Marlin':'051829 0d336b 197db6 71ebdd fbe6bc ed7742 ffd067 ff7754 41a8c2 88322b 07102b 92fff2',
+    'Crestwing':'241633 421e43 a63832 eec276 f3cda1 f29935 ffee85 f3542d d57143 832044 160d1b fff5ac',
+    'Caldera':'110e19 312236 82352d d2783d dfa66f ec6323 ffb637 ff4317 943835 331421 170a11 ff8e19',
+    'Tern':'232735 242b45 7193b3 b7cbcc fffcf1 f58026 ffaf2d e95442 9eb8c8 852333 0d1424 effeef',
+    'Frostveil':'101740 15336e 456bcd 60dae7 d4fafa b7e4fc e5fdff 7891ff 697bea 563951 08102c 8effff',
+    'Umbra':'14082f 34145c 6943a8 a26be3 78dff2 d8f4fe ffe8ff ff738f 425baf 922267 090527 52f7ff',
+}
+
 sides=(-1,1)
 
 def finish(name,x,y):
@@ -29,6 +38,12 @@ def finish(name,x,y):
     # Present the animals in Blender's Z-up coordinates.
     ob.rotation_euler=(pi/2,0,0)
     ob.location=(x,y,0)
+    for i,c in enumerate(palettes[name].split()):
+        mat=bench.metals[i].copy()
+        mat.name=name+' / '+labels[i]
+        mat.diffuse_color=tuple((int(c[k:k+2],16)/255)**2.2 for k in (0,2,4))+(1,)
+        mat.roughness=.22 if i in (6,10,11) else .47
+        ob.data.materials[i]=mat
     for p in ob.data.polygons:
         p.use_smooth=True
 
@@ -40,7 +55,18 @@ def oval(c,r,col,n=12,m=7):
           for b in [(j/m-.5)*3.04 for j in range(m+1)]],col,col)
 
 def spine(stations,mat,n=22):
-    # Each sample supplies depth, height, width and half-height.
+    # Shape-preserving Hermite interpolation through the measured sections.
+    # Overshoot on a thin beak or tail would invert its innermost rings.
+    if len(stations)>5:
+        sections=[]
+        def slope(a,b):
+            return 2*a*b/(a+b) if a*b>0 else 0
+        for i,(a,b) in enumerate(zip(stations,stations[1:])):
+            l,r=stations[max(0,i-1)],stations[min(i+2,len(stations)-1)]
+            mid=[(x+y)*.5+.125*(slope(x-p,y-x)-slope(y-x,q-y))
+                 for p,x,y,q in zip(l,a,b,r)]
+            sections.extend([a,mid])
+        stations=sections+[stations[-1]]
     loft([[(w*cos(i*tau/n),y+h*sin(i*tau/n),z) for i in range(n)]
           for z,y,w,h in stations],mat,mat(1,0) if callable(mat) else mat)
 
@@ -60,7 +86,10 @@ def tube(path,col,n=8):
 def eye(side,x,y,z,r):
     for offset,size,col in [(0,1.34,0),(.34,1.08,5),(.53,.93,6),(.81,.61,10)]:
         oval((side*(x+offset*r),y,z),(.42*size*r,size*r,size*r),col,12,6)
-    oval((side*(x+1.04*r),y+.235*r,z+.22*r),(.071*r,.22*r,.22*r),4,8,4)
+    oval((side*(x+1.11*r),y+.235*r,z+.22*r),(.086*r,.22*r,.22*r),4,8,4)
+    # A hood wraps around the orbit. Expose the lower rim of the iris.
+    tube([(side*(x+r*(.098+.45*sin(i*pi/7))),y+r*1.12*sin(i*pi/7),z+r*1.24*cos(i*pi/7),
+           r*(.11+.17*sin(i*pi/7))) for i in range(8)],1,7)
 
 def vane(path,col,edge=1,axis=0,n=14):
     # Foil sections have a thick leading edge, camber and a sharp trailing edge.
@@ -86,6 +115,35 @@ def banded(n):
         return 1
     return skin
 
+def scute(side,z,y,w,h,theta,reach,sweep,col,rim):
+    # Curved shingle buried at the anterior root and lifted at its distal keel.
+    rings=[]
+    for u,spread,rad in [(0,.36,.939),(.36,1.,1.032),(.76,.65,1.076),(1,.089,1.097)]:
+        ring=[]
+        for k in range(8):
+            a=k*tau/8
+            b=theta+sweep*spread*cos(a)+.09*u
+            f=rad+.056*spread*sin(a)
+            ring.append((side*w*f*cos(b),y+h*f*sin(b),z-u*reach))
+        rings.append(ring)
+    loft(rings,lambda i,k:rim if k in (0,3) or i==3 else col,col)
+
+def membrane(side,path,bright,shadow):
+    # Follow the top skin at the local chord, including the wrist bend.
+    def point(r,t):
+        x,y,a,b,h=r
+        return (side*x,y+h*(2*(t*(1-t))**.5*(1.28-.56*t)+.31*sin(t*pi)),a+(b-a)*t)
+    for j in range(1,len(path)-2):
+        p,q=path[j:j+2]
+        for i in range(3):
+            vein=[]
+            for k in range(6):
+                t=.11+.157*k
+                u=(.2+i*.275)+.154*sin(pi*t)
+                pt=tuple((1-u)*a+u*b for a,b in zip(point(p,t),point(q,t)))
+                vein.append((*pt,.0115*(1-.73*t)))
+            tube(vein,bright if i==1 else shadow,5)
+
 def sailfish():
     spine([(-1.51,.04,.047,.081),(-1.27,.074,.091,.135),(-1.05,.06,.132,.191),
            (-.88,.024,.17,.263),(-.64,.013,.247,.368),(-.36,0,.33,.47),
@@ -101,6 +159,20 @@ def sailfish():
               (s*.81,-.185,.062,-.46,.038),(s*1.17,-.12,-.42,-.62,.018),
               (s*1.31,-.106,-.684,-.709,.006)],lambda j,k:3 if j%2 else 2,5)
         eye(s,.306,.099,.837,.068)
+        tube([(s*.217,-.115,.932,.032),(s*.17,-.095,1.176,.027),
+              (s*.085,-.069,1.376,.016),(s*.037,-.01,1.591,.008)],1)
+        # Staggered lateral scale rows and trailing rays on the pectorals.
+        for j in range(11):
+            z=.338-.094*j
+            w=.408-.138*z*z+.106*z
+            h=.531-.213*z*z+.052*z
+            for k in range(3):
+                scute(s,z-.042*(k%2),.008,w,h,-.39+.16*k,.115,.093,8 if k==0 else 2,3)
+        for j in range(5):
+            t=(1+j)/6
+            tube([(s*x,y,z*(1-t)+tail*t,r) for x,y,z,tail,r in [
+               (.392,-.059,.446,-.16,.014),(.48,-.095,.38,-.22,.014),
+               (.81,-.146,.062,-.46,.012),(1.17,-.103,-.42,-.62,.006)]],3 if j%2 else 8,6)
         for j in range(4):
             z=.414+.068*j
             tube([(s*.314,.25,z,.009),(s*.399,.088,z-.094,.022),
@@ -147,6 +219,16 @@ def magma():
               (0,y+1.8*h,z-.218,w*.169),(0,y+2*h,z-.36,.008)],lambda i,k:[0,0,7,6][i])
     for s in sides:
         eye(s,.389,-.015,1.167,.104)
+        for k in range(7,25,2):
+            z,y,w,h=stations[k]
+            for j in range(3):
+                scute(s,z+.071,y,1.135*w,1.135*h,.72-.557*j,
+                      .193+.345*w,.325,2 if j!=1 else 1,9 if k%4==1 else 0)
+        # Flexible, ribbed heat whiskers sprout underneath the jaw.
+        for j in range(2):
+            tube([(s*(.217+.518*t+.196*sin(t*4+j)), -.436-.349*t+j*.156+.076*sin(6*t),
+                   1.237-1.48*t,.009+.056*(1-t)) for t in [i/12 for i in range(13)]],
+                   lambda i,k:6 if i in (4,8,11) else 5 if j==0 else 2,7)
         tube([(s*.277,.085,1.27,.131),(s*.487,.211,.992,.139),
               (s*.65,.408,.659,.076),(s*.722,.657,.509,.012)],lambda i,k:5 if i>2 else 0,12)
         for i in range(3):
@@ -193,6 +275,15 @@ def pterosaur():
               (2.307,.001,-.098,-.624,.023),(2.602,-.064,-.39,-.714,.013),
               (2.854,-.107,-.773,-.792,.004)]
         vane([(s*a,*row) for a,*row in path],lambda j,k:7 if j in (5,8) else 2 if k in (1,2,11,12) else 8,1)
+        membrane(s,path,3,9)
+        # The free thumb hooks forward of the wing spar.
+        tube([(s*1.23,.22,.484,.096),(s*1.319,.325,.581,.071),
+              (s*1.355,.443,.59,.048),(s*1.311,.497,.623,.029),
+              (s*1.246,.497,.692,.006)],lambda j,k:4 if j>2 else 2,9)
+        for j in range(4):
+            z=1.115-.087*j
+            tube([(s*(.129-.019*j),.521,z,.048),(s*(.196-.011*j),.635-.023*j,z-.149,.047),
+                  (s*(.224-.026*j),.721-.028*j,z-.37,.007)],5 if j%2 else 2,8)
         tube([(s*a,b,c,.013+e*.73) for a,b,c,d,e in path],lambda j,k:1 if k%3 else 3,10)
         for j in range(6):
             x,y,front,rear,h=path[j+1]
@@ -225,7 +316,18 @@ def manta():
               (1.411,.143,.36,-.659,.073),(1.792,.171,.122,-.779,.04),(2.125,.221,-.236,-.891,.03),
               (2.406,.282,-.582,-.963,.018),(2.648,.412,-1.029,-1.066,.006)]
         vane([(s*u,*rest) for u,*rest in path],lambda j,k:4 if k>6 else 3 if j==6 else 1,5)
+        membrane(s,path,3,2)
         eye(s,.585,.087,.818,.069)
+        # Rolled blade of the feeding horn; folds back under the lower lip.
+        vane([(s*.265,.017,1.144,.867,.087),(s*.343,.021,1.333,.849,.102),
+              (s*.44,.041,1.291,.857,.076),(s*.541,.103,1.06,.848,.018)],5,11)
+        tube([(s*.012,-.039,1.103,.029),(s*.226,-.047,1.121,.038),
+              (s*.39,-.046,1.072,.031),(s*.49,-.039,.963,.016)],0,9)
+        for i in range(7):
+            z=.56-i*.147
+            tube([(s*.044,.245+.037*sin(i*.6),z,.021),
+                  (s*.148,.321+.021*sin(i*.8),z-.093,.044),
+                  (s*.177,.354-.007*i,z-.206,.004)],3 if i%2 else 5,7)
         tube([(s*.451,.025,.88,.172),(s*.423,.044,1.18,.12),
               (s*.367,.15,1.432,.067),(s*.268,.32,1.522,.013)],lambda j,k:3 if k<4 else 4)
         for j in range(1,7):
@@ -252,6 +354,14 @@ def void():
         a=tau*j/10
         x,y=cos(a),sin(a)
         def at(r,z,w,t=0):return (r*x-y*t,r*y+x*t,z,w)
+        # Segmented iris cups, eyelash spines and bioluminescent nodes.
+        tube([at(.372,1.01,.041,-.019),at(.43,.946,.082,.101),
+              at(.486,.871,.061,.136),at(.617,.741,.011,.156)],lambda i,k:6 if i==1 else 3,8)
+        oval(at(.438,.979,0,.093)[:3],(.038,.038,.04),11,8,4)
+        for i in range(3):
+            u=.22+.109*i
+            z=1.042+.153*(max(0,1-(u/.365)**2))**.5
+            tube([at(u-.056,z+.016,.009),at(u,z,.015,.038),at(u+.026,z-.026,.005,.048)],5 if i==1 else 3,5)
         tube([at(.49,.702,.118),at(.661,.447,.204),at(.75,.123,.188),
               at(.821,-.293,.145),at(.978,-.533,.056),at(1.106,-.739,.007)],
              lambda j,k:3 if k<3 else 2 if j%2 else 8,12)
@@ -270,6 +380,10 @@ def void():
         for x,y,z,r in path[2:16:2]:
             tendrils.append([round(a,4) for a in (x,y,z,max(r,.073))])
         tube(path,lambda j,k:8 if k<3 else 2 if j%2 else 1,8)
+        for i in (5,8,11):
+            a,b=path[i],path[i+2]
+            tube([a, (a[0]+x*.164,a[1]+y*.164,a[2]-.14,.069*(1-i/16)),
+                  (b[0]+x*.264,b[1]+y*.264,b[2]-.219,.007)],8 if i==5 else 3,6)
         tube([at(.491,.739,.079),at(.559,.934,.084),at(.49,1.145,.037),at(.37,1.261,.007)],7,9)
     for z,w,h,d,c in [(.818,.471,.467,.18,0),(.955,.411,.4,.166,3),
                       (1.042,.354,.351,.154,11),(1.143,.131,.312,.085,10),
@@ -284,7 +398,19 @@ def tern():
           lambda j,k:1 if (j>5 and k<6) else 4 if k>5 else 8,12)
     spine([(.56,.122,.083,.062),(.707,.11,.052,.046),(.852,.103,.006,.009)],5,8)
     for s in sides:
-        oval((s*.104,.16,.571),(.021,.025,.026),10,6,4)
+        # Tucked feet, black cap, layered coverts and a split bill.
+        tube([(s*.054,-.076,-.121,.033),(s*.072,-.128,-.257,.018),
+              (s*.092,-.117,-.36,.012),(s*.141,-.108,-.454,.005)],5,5)
+        oval((s*.098,.16,.562),(.022,.033,.04),5,8,4)
+        oval((s*.111,.16,.571),(.021,.025,.026),10,8,4)
+        tube([(s*.057,.121,.613,.009),(s*.052,.109,.714,.006),
+              (s*.012,.104,.839,.002)],1,5)
+        for j in range(5):
+            t=j/4
+            x=.178+t*.524
+            y=.061+t*.129
+            vane([(s*x,y,.034,-.228,.045),(s*(x+.199),y+.044,-.157,-.355,.029),
+                  (s*(x+.247),y-.019,-.316,-.441,.006)],3 if j%2 else 4,2,0,6)
         vane([(s*.087,.03,.164,-.296,.078),(s*.447,.138,.147,-.315,.05),
               (s*.903,.233,.306,-.223,.036),(s*1.176,.147,.123,-.266,.026),
               (s*1.64,.043,-.292,-.361,.013)],lambda j,k:8 if j==3 else 4,1,0,8)
@@ -311,4 +437,6 @@ parts=json.loads(raw.rstrip(';\n'))
 extra={key:parts.pop(key) for key in ['Frostveil','Umbra']}
 out.write_text(head+'export const parts='+json.dumps(parts,indent=2)+';\n'
                +'export const frontier='+json.dumps(extra,indent=2)+';\n'
+               +'export const skins='+json.dumps({k:palettes[k] for k in parts},indent=2)+';\n'
+               +'export const polarSkins='+json.dumps({k:palettes[k] for k in extra},indent=2)+';\n'
                +'export const tendrils='+json.dumps(tendrils)+';\n')

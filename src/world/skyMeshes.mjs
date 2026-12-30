@@ -31,6 +31,17 @@ export function cloudBank(seed, resolution = 38, type = 'cumulus') {
       lobes.push([x,-.13+.054*Math.cos(i*2.3+j),z,.122+.063*Math.cos(i+j+seed)]);
     }
   }
+  // Subsidiary cauliflower lobes develop on the illuminated side of
+  // the upper billows. Their roots overlap the parent isosurface.
+  if(type==='cumulus'||type==='tower'){
+    const count=lobes.length;
+    for(let i=0;i<count;i+=2){
+      const [x,y,z,r]=lobes[i];
+      const a=i*2.399+seed;
+      lobes.push([x+.61*r*Math.cos(a),y+.72*r,z+.36*r*Math.sin(a),r*.46]);
+      lobes.push([x+.54*r*Math.cos(a+.91),y+.33*r,z+.76*r,r*.419]);
+    }
+  }
   const n = resolution;
   for (let k = 0; k < n; k++) for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const x = 2*i/n-1, y = 2*j/n-1, z = 2*k/n-1;
@@ -105,8 +116,17 @@ export function cumulus(uniforms) {
     vertexShader: `
       varying vec3 n, viewDir;
       varying vec3 local;
+      uniform float drift;
       void main() {
-        vec4 mv = modelViewMatrix*vec4(position,1.);
+        // Advect a continuous displacement field. Adjacent triangles
+        // carry identical displacement at every shared edge.
+        float seed=modelMatrix[3].z*.031;
+        float action=smoothstep(-.29,.32,position.y);
+        vec3 cloud=position;
+        cloud.y+=action*(.038*sin(position.x*9.+position.z*4.+drift*.8+seed)
+                       +.019*cos(position.z*17.-drift*1.3+seed));
+        cloud.x+=action*action*.065*sin(drift*.41+seed);
+        vec4 mv=modelViewMatrix*vec4(cloud,1.);
         n = normalize(normalMatrix*normal);
         viewDir = -mv.xyz;
         local = position;
@@ -132,8 +152,8 @@ export function cumulus(uniforms) {
         float cover=noise2(wind*.7+lightStep)*.63+noise2(wind*1.48+lightStep*2.)*.37;
         float depth=roll*.53+tuft*.28+.19*cover;
         float height=local.y+.45*(depth-.51);
-        float light=smoothstep(-.51,.59,dot(N,S)*.14+height+.16+.28*(tuft-.48)+.51*(.48-cover));
-        vec3 shade=mix(sky,horizon,.37)*.48+vec3(.046,.04,.066);
+        float light=smoothstep(-.42,.58,dot(N,S)*.18+height+.12+.32*(tuft-.48)+.65*(.48-cover));
+        vec3 shade=mix(sky,horizon,.29)*.35+vec3(.021,.034,.07);
         vec3 col=mix(shade,tint*1.13,light);
         float scatter=smoothstep(-.35,.9,dot(V,-S));
         float silver=pow(edge,2.)*scatter*(.13+.29*tuft);
@@ -146,24 +166,33 @@ export function cumulus(uniforms) {
         float lining=pow(edge,2.6)*smoothstep(-.42,.43,dot(S,N)+.45*depth);
         col*=.84+.14*wisps+.15*scallop;
         col+=mix(tint,glow,.36)*lining*(.16+.45*wisps);
-        col=mix(col,shade,.23*(1.-light)*(1.-scallop));
+        float footprint=length(fwidth(wind));
+        float filament=noise2(vec2(wind.x*6.,wind.y*12.)+tuft*2.7+vec2(drift*.44,0.));
+        float ragged=(1.-smoothstep(.06,.38,footprint))*(filament-.5);
+        float passing=1.-smoothstep(-.09,.19,local.y+.13*tuft);
+        col=mix(col,shade,.27*(1.-light)*(1.-scallop)+.18*passing);
+        col+=glow*(.21*lining+.17*light*light)*(.61+ragged);
+        opacity*=smoothstep(.018,.58,optical+.14+.54*ragged+.26*scallop);
+        col*=.96+.12*ragged+.19*scallop;
         float mist=smoothstep(500.,1700.,length(viewDir));
-        col=mix(col,mix(horizon,tint,.65),.12+.24*mist);
+        // A cool skirt under the cloud makes its sunlit lobe stand out.
+        col*=1.-.26*passing*(.61+.39*cover);
+        col=mix(col,mix(horizon,tint,.65),.096+.16*mist);
         gl_FragColor=vec4(mix(col,horizon,.28*mist),min(.89,alpha*1.33)*(1.-.26*mist)*opacity);
         ${output}
       }`,
   });
   const group = new THREE.Group();
   group.renderOrder = -94;
-  const shapes = [cloudBank(.8,30),cloudBank(2.4),cloudBank(5.2,34,'tower'),
-    cloudBank(7.5,32,'streets'),cloudBank(9.8,38,'lens')];
+  const shapes = [cloudBank(.8,36),cloudBank(2.4,40),cloudBank(5.2,42,'tower'),
+    cloudBank(7.5,36,'streets'),cloudBank(9.8,40,'lens')];
   for (let i=0; i<19; i++) {
     const bank = new THREE.Mesh(shapes[i%4],mat);
     bank.name = 'Cumulus';
     const far = i < 11, dist = far ? 1290 : 820;
     const a = far ? (i-5)*.22+.041 : (i-14.5)*.35;
     const size = (far ? 278 : 170) * (1 + .17*Math.sin(i*4.1));
-    bank.scale.set(size, size*(.61+.26*Math.cos(i*1.57)), size*.88);
+    bank.scale.set(size, size*(.76+.23*Math.cos(i*1.57)), size*.88);
     bank.position.set(Math.sin(a)*dist, (far ? 181 : 259)+ Math.sin(i*3.88)*73, -dist*Math.cos(a));
     bank.rotation.y = -.19*Math.cos(i*2.1) - a;
     bank.userData.drift = far ? 1.3 : 3.65;
@@ -233,13 +262,16 @@ export function gasGiant(uniforms) {
           float y=uv.y+.045*(wave-.48)+.006*sin(uv.x*15.+time*.23+uv.y*36.);
           float filaments=cloudField(vec2(uv.x*10.,y*71.));
           float jet=.52+.21*sin(y*28.+.8*sin(y*14.))+.11*sin(y*73.)+.46*(filaments-.5);
-          float bandsFine=cloudField(vec2(uv.x*17.+time*.065,y*151.+wave));
-          float narrow=.051*cos(y*119.+filaments*3.)+.027*sin(y*231.+wave*3.);
+          float fineWeight=1.-smoothstep(.005,.024,fwidth(y));
+          float bandsFine=mix(.5,cloudField(vec2(uv.x*17.+time*.065,y*151.+wave)),fineWeight);
+          float narrow=fineWeight*(.051*cos(y*119.+filaments*3.)+.027*sin(y*231.+wave*3.));
           float temperate=smoothstep(.19,.84,jet+narrow+.34*(bandsFine-.48));
-          vec3 ochre=mix(vec3(.39,.18,.087),vec3(1.,.86,.58),temperate);
+          vec3 ochre=mix(vec3(.238,.077,.041),vec3(1.,.79,.51),temperate);
           vec3 highCloud=mix(vec3(.78,.51,.26),vec3(1.,.966,.82),smoothstep(.37,.77,filaments+.23*bandsFine));
           vec3 gas=mix(ochre,highCloud,.26+.49*exp(-12.*abs(y)));
-          gas*=.56+.18*tint+.12*light;
+          gas*=.47+.15*tint+.1*light;
+          float equator=exp(-37.*abs(y-.19))+.63*exp(-54.*abs(y+.34));
+          gas=mix(gas,gas*vec3(.66,.47,.39),equator);
           gas=mix(gas,vec3(.16,.27,.43)+.23*bandsFine,smoothstep(.74,1.43,abs(y)));
           gas=mix(gas,vec3(.93,.67,.34)*(.69+.41*bandsFine),.64*storm);
           gas+=vec3(.29,.28,.23)*exp(-67.*abs(length(v)-.175))*smoothstep(.2,.7,p.z);
@@ -251,7 +283,7 @@ export function gasGiant(uniforms) {
             // weather turn at different speeds above the solid surface.
             vec2 map=p.xy+vec2(.32,-.21)*p.z;
             vec2 storms=(map-vec2(-.21,.23))*vec2(1.,1.53);
-            float twist=4.*exp(-10.*dot(storms,storms));
+            float twist=5.6*exp(-12.*dot(storms,storms));
             vec2 q=map*3.8;
             float plate=cloudField(q+1.49*cloudField(q*1.81));
             float ridges=cloudField(map*27.+plate);
@@ -273,7 +305,7 @@ export function gasGiant(uniforms) {
             vec2 spiral=map+(mat2(cos(twist),sin(twist),-sin(twist),cos(twist))*storms-storms);
             float bands=cloudField(spiral*vec2(3.,7.)+vec2(.017*time,0.));
             float fog=cloudField(spiral*vec2(17.,31.)+bands*2.37+vec2(.022*time,0.));
-            float clouds=smoothstep(.41,.72,fog*.62+bands*.38)*(climate>1.5?.46:.92);
+            float clouds=smoothstep(.438,.712,fog*.62+bands*.38)*(climate>1.5?.44:.87);
             vec3 caps=mix(ground*(.67+.59*ridges),vec3(.89,.95,1.),polar);
             float whorl=cloudField(spiral*52.+fog*.71);
             float shade=cloudField(spiral*vec2(17.,31.)+bands*2.37+vec2(.022*time+.31,-.17));
@@ -285,7 +317,17 @@ export function gasGiant(uniforms) {
             float frost=smoothstep(.57,.79,anvil*.46+fog*.39+.27*whorl);
             caps*=.79+.21*(1.-clouds*anvil);
             gas=mix(caps,vec3(.84,.94,1.)*(.48+.69*whorl+.31*anvil),clouds);
-            gas=mix(gas,vec3(.83,.89,1.04),.5*frost);
+            // The sunward wall of the cyclone catches the light above a
+            // dark eye. Optical depth decreases into strands of cirrus.
+            float spiralR=length(storms);
+            float eyeBand=exp(-390.*pow(abs(spiralR-.113),2.));
+            float hole=1.-smoothstep(.018,.079,spiralR);
+            float bandsCurved=sin(dot(spiral,vec2(32.,23.))+whorl*4.+time*.26);
+            float cyclone=.72*eyeBand+.53*exp(-13.*spiralR*spiralR)*bandsCurved;
+            float veil=clamp(.39*frost+cyclone*(.53+.42*fog),0.,.92);
+            gas=mix(gas,vec3(.84,.91,1.06)*(.84+.27*whorl),veil);
+            gas=mix(gas,ground*.51,.86*hole);
+            gas*=.86+.18*whorl-.22*clouds*shade;
             if(climate<1.5) {
               float coast=smoothstep(.06,.76,shelf+.19*ridges);
               float towns=hash21(floor(map*356.));
@@ -318,8 +360,12 @@ export function gasGiant(uniforms) {
             shadow*=.37+.63*smoothstep(.009,.033,abs(radius-1.71));
             if(t>0.)gas*=1.-.56*shadow;
             float stormBelt=noise2(vec2(p.x*49.+p.z*21.,y*202.+filaments*3.4));
-            gas*=.84+.23*stormBelt+.096*filaments;
-            sun=.05+.95*sun;
+            float bandMask=1.-smoothstep(.004,.039,fwidth(y));
+            float ribbon=.5+.5*cos(83.*y+3.7*filaments+.59*sin(9.*uv.x+time*.29));
+            gas*=.78+.22*mix(.45,stormBelt,fineWeight)+.088*filaments+.134*ribbon*bandMask;
+            float eyeCore=exp(-298.*dot(v,v))*smoothstep(.2,.67,p.z);
+            gas=mix(gas,vec3(.49,.125,.052),eyeCore*.83);
+            sun=.022+.978*sun;
           }
           vec3 night=sky*.057+vec3(.009,.022,.042);
           float pathLength=1./max(.12,abs(dot(n,V))+.067);
@@ -332,6 +378,9 @@ export function gasGiant(uniforms) {
           surface+=air*rim*(.14+.81*dusk)+light*.094*rim;
           surface+=vec3(.14,.075,.04)*twilight*(.64+.36*rim);
           surface+=air*pow(rim,4.)*(.18+.52*dusk);
+          float upper=pow(rim,6.)*(.31+.69*dusk);
+          surface+=mix(air,vec3(.68,.92,1.),dusk)*upper*.36;
+          surface*=1.-.17*smoothstep(.25,.99,rim)*(1.-dusk);
           surface+=vec3(.28,.15,.063)*exp(-abs(cosine+.057)*14.)*rim;
           gl_FragColor=vec4(surface,1.);
           ${output}
@@ -391,7 +440,7 @@ export function gasGiant(uniforms) {
         float gap=smoothstep(.012,.027,abs(d-.73))*smoothstep(.003,.011,abs(d-.325));
         gap*=.23+.77*smoothstep(.002,.01,abs(d-.909));
         float resolve=1.-smoothstep(.72,3.8,fwidth(r));
-        float filament=.75+.084*sin(r*.47)+.12*cos(r*.82)+.08*cos(r*.21)
+        float filament=.75+.08*cos(r*.21)+resolve*(.084*sin(r*.47)+.12*cos(r*.82))
               +resolve*(.073*cos(2.17*r)+.079*sin(3.96*r+.7*cos(2.4*r)));
         vec3 light=normalize(mat3(viewMatrix)*vec3(-.87,.43,.46+.59*phase));
         vec3 local=(p-origin)/scale;
@@ -401,7 +450,10 @@ export function gasGiant(uniforms) {
         vec3 dust=mix(vec3(.43,.33,.29),vec3(1.,.855,.64),smoothstep(.18,.4,d));
         dust=mix(dust,vec3(.64,.64,.67),smoothstep(.73,.79,d));
         dust*=mix(tint,vec3(1.),.67);
-        float grain=.44+.59*filament;
+        // Density waves and a thinner secondary ring share a penumbra.
+        float w=sin(139.*d+24.*d*d+.26*cos(r*.67));
+        float lanes=smoothstep(.02,.105,abs(d-.584))*.26+.74;
+        float grain=(.38+.67*filament)*lanes*(1.+.114*w*resolve);
         float inner=smoothstep(.17,.27,d)*(1.-smoothstep(.48,.56,d));
         grain*=.82+.29*inner+.14*sin(28.*d+.34*sin(r*.23));
         gap*=.52+.48*smoothstep(.002,.009,abs(d-.84));

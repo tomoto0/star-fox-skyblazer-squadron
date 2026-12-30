@@ -1,22 +1,14 @@
 import * as T from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { parts, frontier, tendrils } from '../refit/wildlifeData.mjs';
+import { parts, frontier, tendrils, skins as coastalSkins, polarSkins } from '../refit/wildlifeData.mjs';
 import { paintedMesh } from '../refit/packedMesh.mjs';
 import { crossesSphere } from './migration.mjs';
 import { reliefMap } from './bedrock.mjs';
 
 const forms={...parts};
 fullGame: Object.assign(forms,frontier);
-const skins={
-  Marlin:    '051829 0d336b 197db6 71ebdd fbe6bc ed7742 ffd067 ff7754 41a8c2 88322b 07102b 92fff2',
-  Crestwing: '241633 421e43 a63832 eec276 f3cda1 f29935 ffee85 f3542d d57143 832044 160d1b fff5ac',
-  Caldera:   '110e19 312236 82352d d2783d dfa66f ec6323 ffb637 ff4317 943835 331421 170a11 ff8e19',
-  Tern:      '232735 242b45 7193b3 b7cbcc fffcf1 f58026 ffaf2d e95442 9eb8c8 852333 0d1424 effeef',
-};
-fullGame: Object.assign(skins,{
-  Frostveil:'101740 15336e 456bcd 60dae7 d4fafa b7e4fc e5fdff 7891ff 697bea 563951 08102c 8effff',
-  Umbra:    '14082f 34145c 6943a8 a26be3 78dff2 d8f4fe ffe8ff ff738f 425baf 922267 090527 52f7ff',
-});
+const skins={...coastalSkins};
+fullGame: Object.assign(skins,polarSkins);
 const geoCache=new Map();
 const bodies={
   Marlin:[[0,0,.9,.31],[0,0,.45,.422],[0,0,0,.45],[0,0,-.44,.36],[0,.04,-.84,.24],[0,.06,-1.23,.135],[0,.054,-1.48,.126]],
@@ -105,27 +97,54 @@ export function animalGeometry(kind){
   return g;
 }
 
+function aquatic(kind) {
+  fullGame: if(kind==='Frostveil')return true;
+  return false;
+}
+
 function skin(kind) {
   const mat=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.46,metalness:.08});
   mat.onBeforeCompile=shader=>{
     shader.uniforms.skinMap=reliefMap;
+    shader.uniforms.hideType={value:kind==='Marlin'?1:kind==='Caldera'?2:kind==='Crestwing'?3:aquatic(kind)?4:5};
     shader.vertexShader='attribute vec2 finish; varying vec2 tissue; varying vec3 localSkin;\n'+shader.vertexShader
       .replace('#include <begin_vertex>','#include <begin_vertex>\n localSkin=position;tissue=finish;');
-    shader.fragmentShader='varying vec2 tissue; varying vec3 localSkin; uniform sampler2D skinMap;\n'+shader.fragmentShader
+    shader.fragmentShader='varying vec2 tissue; varying vec3 localSkin; uniform sampler2D skinMap; uniform float hideType;\n'+shader.fragmentShader
       .replace('#include <color_fragment>',`#include <color_fragment>
         vec2 uvSkin=vec2(localSkin.z+.34*localSkin.x,localSkin.y+.53*localSkin.x);
         vec3 grain=texture2D(skinMap,uvSkin*vec2(1.9,2.7)).rgb;
-        float ridge=sin(73.*uvSkin.x+3.1*sin(87.*uvSkin.y)+grain.r);
+        float nearField=1.-smoothstep(.012,.064,length(fwidth(uvSkin)));
+        float ridge=nearField*sin(73.*uvSkin.x+3.1*sin(87.*uvSkin.y)+grain.r);
         float pattern=1.+(.39*(grain.g-.5)+.1*ridge)*tissue.y;
         diffuseColor.rgb*=pattern;
         float edge=pow(clamp(1.-abs(dot(normalize(vNormal),normalize(vViewPosition))),0.,1.),3.);
-        diffuseColor.rgb+=edge*vec3(.08,.18,.21);
+        float glaze=pow(max(0.,1.-abs(dot(normalize(vNormal),normalize(vViewPosition)))),1.25);
+        if(hideType<1.5){
+          vec2 cell=uvSkin*vec2(21.,32.);
+          cell.y+=.5*mod(floor(cell.x),2.);
+          vec2 h=fract(cell)-.5;
+          float scale=1.-smoothstep(.016,.14,abs(length(h+vec2(.13,0.))-.41));
+          diffuseColor.rgb*=1.+nearField*tissue.y*(.25*scale-.063);
+          diffuseColor.rgb+=vec3(.022,.16,.19)*glaze*(.47+.51*scale*nearField);
+        }else if(hideType<2.5){
+          float crust=1.-smoothstep(.018,.082,grain.g);
+          diffuseColor.rgb*=.83+.31*grain.b;
+          diffuseColor.rgb+=vec3(.47,.056,.006)*crust*nearField*(.32+glaze);
+        }else if(hideType<3.5){
+          float thin=smoothstep(.57,1.81,abs(localSkin.x));
+          diffuseColor.rgb+=vec3(.24,.083,.04)*thin*(.34+glaze);
+        }else if(hideType<4.5){
+          diffuseColor.rgb+=vec3(.05,.25,.33)*glaze*(.24+.69*grain.b);
+        }else{
+          diffuseColor.rgb+=vec3(.14,.034,.22)*glaze;
+        }
+        diffuseColor.rgb+=edge*vec3(.066,.141,.162);
       `)
       .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
         totalEmissiveRadiance+=diffuseColor.rgb*(.085+1.18*tissue.x*tissue.x);
       `);
   };
-  mat.customProgramCacheKey=()=> 'wildlife-34';
+  mat.customProgramCacheKey=()=> 'wildlife-35';
   return mat;
 }
 

@@ -1,3 +1,4 @@
+import { skyline, specimen } from './outcrops.mjs';
 import { waterBindings, mirrorGLSL } from './waterMirror.mjs';
 import { sprigAtlas } from './sprigs.mjs';
 import { coastalStation } from './airfield.mjs';
@@ -11,6 +12,7 @@ const TAU=2*Math.PI;
 const C=n=>new T.Color(n);
 const facets=new Map();
 function template(type) {
+  fullGame: if(type==='Iron'||type==='Breccia')return specimen(type).attributes.position;
   if(!facets.has(type)){
     const geo=type==='leaf'?new T.OctahedronGeometry(1,0):
       type==='crag'?new T.IcosahedronGeometry(1,7):
@@ -48,7 +50,7 @@ export class Landscape {
     for(let i=0;i<p.count;i++){
       v.fromBufferAttribute(p,i);
       if(k===7) v.multiplyScalar(1+.18*Math.sin(7*v.x+z)*Math.sin(6*v.y+x)*Math.cos(v.z*8));
-      if(k===5){
+      if(k===5&&type!=='Iron'&&type!=='Breccia'){
         // A smooth field sampled at shared vertices keeps cracks closed
         // even on the unindexed, flat-shaded iron faces.
         const q=v.x*4+v.z*2+x*.51, latitude=v.y*5+z*.07;
@@ -396,8 +398,10 @@ export function vistaMaterial(clock) {
         if(type>3.5 && type<4.5)col=c*1.42;
         if(type>4.5 && type<5.5){
           vec2 plate=vec2(pos.x-.62*pos.z,pos.y+.75*pos.z);
-          float regolith=grain(plate*1.73+vec2(d,warp.y));
-          float iron=grain(plate*.12+b)+.21*grain(plate*.8)+.19*regolith;
+          float footprint=length(fwidth(plate));
+          float detailMask=1.-smoothstep(.27,1.44,footprint);
+          float regolith=mix(.48,grain(plate*1.73+vec2(d,warp.y)),detailMask);
+          float iron=grain(plate*.12+b)+.21*mix(.5,grain(plate*.8),detailMask)+.19*regolith;
           float pit=smoothstep(.24,.49,iron);
           float edge=smoothstep(.5,.81,iron);
           float light=max(0.,dot(N,vec3(-.54,.69,-.48)));
@@ -407,8 +411,13 @@ export function vistaMaterial(clock) {
           col=col*vec3(.58,.66,.85)*(.17+pit)*(.44+.44*d);
           col+=c*(.08+.86*light+.31*frost)*(.19+.77*iron);
           col+=vec3(.78,.36,.135)*amber*(.16+.64*edge);
-          col*=.56+.68*regolith+.34*cut;
+          col*=.56+.68*regolith+.34*mix(.42,cut,detailMask);
           col+=vec3(.13,.17,.22)*smoothstep(.78,.97,regolith)*frost;
+          float seam=(1.-smoothstep(.006,.066,abs(.42-d+.08*regolith)))*detailMask;
+          float metal=smoothstep(.65,.87,iron)*seam;
+          col*=.81+.28*pit+.15*amber;
+          col+=metal*(vec3(.17,.064,.029)+vec3(.46,.31,.18)*light);
+          col+=vec3(.11,.24,.42)*pow(clamp(1.-abs(N.z),0.,1.),4.)*edge;
         }
         if(type>5.5 && type<6.5){
           vec4 mist=texture2D(mineral,uv*.72-vec2(.19,.38)*clock);
@@ -573,7 +582,7 @@ export function buildFrontier(chunk,zone,ordinal,wave,collide,material,floor) {
         const z=close?-48-i*100:-300*rand();
         const y=close?rand()*115:-64+rand()*249-.29*x;
         const c=base.clone().lerp(tint,.09+rand()*.49);
-        g.put(close?'crag':r>10?'boulder':'bush',x,y,z,r,r*(close?.78:.46+rand()*.74),
+        g.put(close?'Iron':r>10?'Breccia':'boulder',x,y,z,r,r*(close?.78:.46+rand()*.74),
           r*(close?.96:.65+rand()*.5),c,5,rand()*.42,rand()*6.28,rand()*(close?.4:3.14));
         if(close&&wave===25)for(let j=-2;j<3;j++)
           collide(x,y+r*.312*j,z,r*Math.sqrt(1-(j*.39)**2)*.97,r*.158,15);
@@ -595,6 +604,9 @@ export function buildFrontier(chunk,zone,ordinal,wave,collide,material,floor) {
           g.colonnade(s*x,z,height,zone);
           continue;
         }
+        // Back-light a broken spine behind the taller mesa walls.
+        // Layout and collision RNG stay independent of the sculpt.
+        if(i===5||i===7)skyline(g,i===5?'Horn':'Jointed',s*(x+47),z,r*.91,height*1.24,ordinal*.94+i,zone);
         g.pillar(s*x,z,height,r,zone,close?collide:null);
         if(jade) {
           if(close){
@@ -635,6 +647,17 @@ export function distantLandmarks(chunk,zone,ordinal,wave,material) {
   for(const trap of hazardPlan(wave,ordinal))if(trap.kind==='rock'){
     g.bridge(-trap.s,zone.rock);
     for(const side of [-1,1])g.pillar(side*225,-trap.s,161,57,zone,null);
+  }
+  if(!zone.frontier){
+    const high=zone.id==='gorge'||zone.id==='ice';
+    const type=(wave+ordinal)%3===0?'Jointed':'Horn';
+    const yaw=wave*.74+ordinal*1.63;
+    // Vary the negative space between peaks. These distant shoulders
+    // start beyond the outer flight limit and never close the valley.
+    skyline(g,type,-s*(345+66*Math.cos(yaw)),-137,62+21*Math.cos(yaw*.7),
+      (high?191:128)+65*Math.sin(yaw),yaw,zone);
+    if(ordinal%3!==1)skyline(g,'Horn',s*447,-241,112,
+      (high?266:191)+65*Math.cos(yaw*2),yaw+2.9,zone);
   }
   if(zone.id==='sea'){
     const station=coastalStation((ordinal+variant)%3);
