@@ -156,6 +156,18 @@ export class Landscape {
     const g=new T.BufferGeometry();
     for(const [name,data,n] of [['position',this.xyz,3],['color',this.rgb,3],['kind',this.kind,1],['nature',this.local,2]])
       g.setAttribute(name,new T.Float32BufferAttribute(data,n));
+    // A two-byte attribute stores the amplitude and phase at each leaf.
+    // Compute it once from the rooted rest shape, before the LOD split.
+    const wind=new Uint8Array(this.kind.length*2);
+    for(const {first,last,x,y,z,h,pine} of this.trees??[]){
+      const phase=Math.round(127+125*Math.sin(x*.048+z*.021));
+      for(let j=first;j<last;j++){
+        const v=Math.min(1.12,Math.max(0,(this.xyz[3*j+1]-y)/h));
+        wind[j*2]=Math.min(255,Math.round(v*v*h*(pine?5.1:7.8)));
+        wind[j*2+1]=phase;
+      }
+    }
+    g.setAttribute('bend',new T.BufferAttribute(wind,2,true));
     if(this.detailRuns.length){
       const Index=this.kind.length>65535?Uint32Array:Uint16Array;
       const indices=new Index(this.index.length);
@@ -194,14 +206,29 @@ export function vistaMaterial(clock) {
     vertexColors:true,side:T.DoubleSide,uniforms:{clock,mineral:reliefMap,sprigs},
     vertexShader:`
       attribute float kind;
-      attribute vec2 nature;
+      attribute vec2 nature, bend;
       uniform float clock;
       varying vec3 pos,n,c;
       varying float type;
       varying vec2 coord;
       void main(){
         pos=position;c=color;n=normal;type=kind;coord=nature;
-        if(kind==1. && nature.x> -6.) {
+        if(kind==1. && bend.y>0.){
+          float t=clock*1.49+bend.y*5.1;
+          float surge=.46+.41*sin(.52*t)+.18*sin(1.51*t-.68*bend.x);
+          float arc=bend.x*surge;
+          pos.x+=arc*(1.53+.34*sin(t*2.3));
+          pos.y-=.12*arc*arc;
+          pos.z+=arc*(.54+.34*cos(t*1.79));
+          n.xz-=vec2(.098,.059)*arc*n.y;
+          if(nature.x> -5.5){
+            float flutter=sin(7.3*t+1.1*position.x-.52*position.z)
+              +.44*cos(10.7*t+.67*position.y);
+            float tip=bend.x*clamp(nature.y,0.,1.);
+            pos.xyz+=tip*vec3(.119*flutter,.22*flutter,.102*cos(8.1*t+position.x));
+            n.y+=tip*flutter*.37;
+          }
+        }else if(kind==1. && nature.x> -6.) {
           float gust=.27*sin(.09*pos.z+clock*1.4+pos.x*.06);
           pos.x+=gust*sin(.24*pos.y+clock)*(.36+.64*clamp(nature.y,0.,1.));
           if(nature.x<=-3.)pos.y+=.5*gust*nature.y*sin(clock*3.+pos.z);

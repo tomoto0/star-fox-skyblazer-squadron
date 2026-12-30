@@ -3,6 +3,7 @@ import { formation, weathering, stoneFinish, reliefMap } from './bedrock.mjs';
 import { ringPierOffset, rimSegments } from '../game/contact.mjs';
 import { serviceDrum } from './utilityWorks.mjs';
 import { radarDish, controlBlock, shieldBattery, scanBar, turnArray } from './relay.mjs';
+import { crossing, crossingLane } from './migration.mjs';
 import { makeCourse, sectionType, courseContact, advanceCourse, animateCourse, markScrape, flightLine } from './course.mjs';
 import { skyNoise } from './skyMeshes.mjs';
 import { meadow, cataract, skerries } from './ecology.mjs';
@@ -1780,7 +1781,18 @@ export class Terrain {
   // only when they would be buried in the rock or clipped by its edge.
   pickupLane(x, y, z, halfLength = 0) {
     const chunk = this.passChunkAt(z, halfLength);
-    if (!chunk) return null;
+    if (!chunk) {
+      // Rings spawn farther away than warning slots. Look up their
+      // section now, before a pilot commits to following a ring chain.
+      if(halfLength && this.campaign)for(const sector of this.chunks){
+        const s=sector.position.z-z;
+        if(s< -halfLength || s>CHUNK_LEN+halfLength)continue;
+        const data=sector.userData;
+        const a=crossing(this.stage,Math.abs(data.virtualZ/CHUNK_LEN),data.portal);
+        if(a&&Math.abs(s-a.s)<halfLength+46)return crossingLane(a,x,y);
+      }
+      return null;
+    }
     const course = chunk.userData.course;
     if (course) {
       const s = chunk.position.z-z;
@@ -3602,7 +3614,9 @@ export class Terrain {
 
   /** Alternate between fly-through Tactical Ring Gates and elevated Steel Gantry Portals along the course! */
   _courseSpanStructure(chunk, z, chunkOrd) {
-    const cz = -CHUNK_LEN * 0.50;
+    // Leave room for a separate dodge after the previous tunnel. A
+    // mid-section ring left just 71 units of visible warning at its exit.
+    const cz = -CHUNK_LEN * (crossing(this.stage,chunkOrd) ? .75 : .50);
     const route = flightRoute(z.id, chunk.userData.virtualZ + cz);
     if (chunkOrd % 2 === 0) {
       // Thrilling Star Fox fly-through tactical ring gate centered cleanly along the course!

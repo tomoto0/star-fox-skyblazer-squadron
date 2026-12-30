@@ -191,13 +191,16 @@ test('Each scripted boss uses its own core and breaks up at the original sockets
   const queue=[],fires=[],noop=()=>{};
   const fx={budgetScale:1,_after:(t,fn)=>queue.push([t,fn]),ejecta:{launch:noop},flash:noop,
     ring:noop,combustion:{ignite:(...p)=>fires.push(p.slice(0,3))}};
-  const g={wave:3,zone:{id:'sea'},player:{x:10},particles:fx,debris:{burst:noop},_flashLight:noop};
-  const damage=new DamageEffects(g,{secondary:noop,kill:noop},-20);
+  const g={wave:3,zone:{id:'sea'},player:{x:10},shake:0,particles:fx,debris:{burst:noop},_flashLight:noop};
+  const damage=new DamageEffects(g,{detonate:noop},-20);
   const center=new T.Vector3(0,45,-144),mount=new T.Vector3(25,54,-142);
-  damage.destroy=e=>assert.equal(e.hull,bossHulls[3]);
-  damage.collapse({pos:()=>center,weakpoints:[{worldPos:p=>p.copy(mount)}]});
+  const released=[];
+  damage.collapse({pos:()=>center,weakpoints:[{worldPos:p=>p.copy(mount)}]},()=>released.push(fires.length));
   center.set(0,0,0);mount.set(0,0,0);
   assert.equal(fires.length,0);
   for(const [,fn] of queue.sort(([a],[b])=>a-b))fn();
-  assert.deepEqual(fires,[[25,54,-142],[0,45,-144]]);
+  assert.deepEqual(fires[0],[25,54,-142]);
+  assert.deepEqual(released,[5]);
+  assert.deepEqual(fires[released[0]],[0,45,-144]);
+  assert.equal(fires.length,12);
 });

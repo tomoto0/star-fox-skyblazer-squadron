@@ -182,7 +182,7 @@ export class Atmosphere {
   setDetail({ hazeCount = 26, motesEnabled = true } = {}) {
     this._hazeLimit = clamp(hazeCount | 0, 0, this.haze.length);
     this._motesEnabled = !!motesEnabled;
-    this.currents.mesh.visible = this._motesEnabled;
+    this.currents.detail(this._motesEnabled);
     for (let i = 0; i < this.haze.length; i++) this.haze[i].visible = i < this._hazeLimit;
     if (this.motes) this.motes.visible = this._motesEnabled;
   }

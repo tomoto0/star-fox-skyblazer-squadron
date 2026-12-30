@@ -462,7 +462,8 @@ class Wingmate {
         }
       }
     }
-    const lane=game.hazards.evade(this.x,this.z,d.role==='point'?-1:1,tx);
+    const lane=game.hazards.evade(this.x,this.z,d.role==='point'?-1:1,tx,
+      !!(fork || line && game.terrain.courseAt(this.z)));
     if(lane!==tx){tx=lane;avoidWeight=1;lag=Math.max(lag,8);}
     if (polar) {
       // Limit the desired track before integrating velocity. Even an

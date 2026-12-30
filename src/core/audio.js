@@ -678,6 +678,15 @@ export class AudioEngine {
   hazard(kind,burst,offset) {
     if(!this.ctx || !this.enabled || this._movie)return;
     const t=this.ctx.currentTime,pan=Math.max(-1,Math.min(1,offset));
+    if(kind==='breach'||kind==='dive'||kind==='glide'||kind==='drift'){
+      const alien=kind==='drift',water=kind==='breach';
+      const f=alien?207:water?132:484;
+      this._noise(t,burst?.95:.69,burst?.19:.113,'bandpass',burst?1680:f,1.37,
+        {pan,a:.07,freqEnd:burst?162:f*2.9});
+      for(const m of [1,1.5,2.024])this._osc('sine',f*m*(burst?1.65:1),t,.73,.059/m,
+        {pan,slideTo:f*m*(burst?.38:1.53)});
+      return;
+    }
     const steam=kind==='geyser', stone=kind==='rock';
     if(!burst) {
       this._noise(t,.56,.115,'bandpass',steam?920:184,1.4,{pan,a:.18,freqEnd:steam?3400:540});

@@ -146,7 +146,7 @@ export class Hud {
       if(el.courseArrow.textContent!==arrow)el.courseArrow.textContent=arrow;
       if(el.courseCount.textContent!==hint)el.courseCount.textContent=hint;
       el.course.classList.toggle('on-line',clear);
-      el.course.style.setProperty('--approach',clamp(1-warning.ahead/153,0,1).toFixed(3));
+      el.course.style.setProperty('--approach',clamp(1-warning.ahead/(a.shape.wild?182:153),0,1).toFixed(3));
       return;
     }
     if(this._course?.shape)el.course.classList.remove('hazard');
@@ -476,6 +476,7 @@ export class Hud {
     } else this._dlgQueue.push(line);
   }
   clearNotices() {
+    this.el.killPopups?.replaceChildren();
     clearTimeout(this._calloutT);
     this._alertT = this._bannerT = 0;
     for (const notice of [this.el.callout, this.el.waveBanner, this.el.alert]) notice.classList.add('hidden');

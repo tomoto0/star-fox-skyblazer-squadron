@@ -181,6 +181,7 @@ function undergrowth(g,start,count,pole,r,rand) {
 }
 
 export function tree(g, rng, x,y,z, h, wave) {
+  const first=g.kind.length;
   const pine = wave===6 || (wave!==22 && rng() < (wave===4?.43:.21));
   const lean = (rng()-.33)*h*(pine?.09:.28);
   const foliage = C(pine?0x103b31:0x144f36).lerp(C(wave===22?0x68a635:0x93a746),rng()*(pine?.34:.59));
@@ -277,6 +278,9 @@ export function tree(g, rng, x,y,z, h, wave) {
     }
     g.nearOnly(detail);
   }
+  // All branch tips share the trunk's wind phase, including the separate
+  // close-up triangles. Ground cover and roots have zero bend.
+  (g.trees??=[]).push({first,last:g.kind.length,x,y,z,h,pine});
 }
 
 // Root on a solid hummock rather than the tangent plane of the sloping cliff.

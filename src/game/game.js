@@ -4,7 +4,7 @@ import { incomingShot, closestSquared, intercepts, clipWorldShot, detonateCharge
 import { briefings, radio, lessons, lessonHint, lessonCue } from '../core/radio.mjs';
 import { FlightRadio } from '../core/flightRadio.mjs';
 import { DamageEffects } from '../refit/damageEffects.mjs';
-import { bossHulls, locateStrike, surface } from './breakup.mjs';
+import { locateStrike, surface } from './breakup.mjs';
 import { WaterMirror } from '../world/waterMirror.mjs';
 import { courseName } from '../world/course.mjs';
 import { killReward } from './balance.mjs';
@@ -657,6 +657,8 @@ export class Game {
   }
 
   _cancelEncounter() {
+    this._wreck?.destroy();
+    this._wreck=null;
     this.hazards.clear();
     this._pendingClear = null;
     if (this.rival.active) this.rival.end();
@@ -952,6 +954,11 @@ export class Game {
     });
   }
   _quitToTitle() {
+    if(this._pendingClear?.kind==='boss'){
+      this.particles.clear();
+      this.debris.clear();
+      audio.damage.reset();
+    }
     this._cancelEncounter();
     this.paused = false;
     if (this._waveClearTimer) { clearTimeout(this._waveClearTimer); this._waveClearTimer = null; this._waveClearFinish = null; }
@@ -2059,17 +2066,24 @@ export class Game {
     this.boss = null;
     this.addScore(1500);
     this.hud.hideBoss();
+    this.hud.clearNotices();
     audio.stopMusic();
-    const pos = b.pos().clone();
-    this.damageFX.collapse(b);
-    this.hud.flash(0.9, 200);
-    b.destroy();
+    // Keep the shell on screen until its core ruptures. It cannot aim,
+    // be hit, or award a second kill while the outboard charges fire.
+    this._wreck=b;
+    b.arsenal.destroy();
+    b.arsenal=null;
+    this.damageFX.collapse(b,()=>{
+      if(this._wreck!==b)return;
+      b.destroy();
+      this._wreck=null;
+    });
     this.proj.clearEnemyBullets();
     if (this.wave === FINAL_WAVE) {
-      fullGame: this._beginFinale(pos);
+      fullGame: this._beginFinale();
     } else {
       this.hud.say('BOWIE', 'Target down! Moving on.', 3);
-      this._pendingClear = { kind: "boss", remaining: 1.6 };
+      this._pendingClear = { kind: "boss", remaining: 3.05 };
     }
   }
 
@@ -2256,7 +2270,7 @@ export class Game {
   }
 
   /** Final-boss aftermath: allow the player to witness the collapse before the debrief. */
-  _beginFinale(pos) {
+  _beginFinale() {
     fullGame: {
       this.state = 'finale';
       this.sortie.discard();
@@ -2265,26 +2279,13 @@ export class Game {
       const current = () => this.stats === runStats && this.state === 'finale';
       this.timeScale = 0.42;
       this.wingmates.setVisible(true);
-      this.hud.flash(1, 260);
+      this.hud.flash(.24, 170);
       this.hud.clearDialogue();
       this.hud.say('BOWIE', 'Break clear!', .76);
       // Keep the three voices and their pauses inside the 4.7 s flyout.
       this.hud.say('VEGA', 'All clear!', .96);
       this.hud.say('NOVA', 'Rift closed.', .96);
       this.hud.say('KIT', 'We did it!', .85);
-      // Both outboard reactors vent first. Leave the radio clear for
-      // the squad's return calls and avoid a train of full-screen flashes.
-      for(const [t,side] of [[1.04,-1],[1.42,1],[2.01,0]]){
-        this.particles._after(t,()=>{
-          if(!current())return;
-          const x=pos.x+side*32, y=pos.y+(side?4:12), z=pos.z+12;
-          this.particles.combustion.ignite(x,y,z,side?16:23,.81,this.particles.budgetScale,
-            {charged:true,orbit:true,vx:side*23});
-          this.particles.ring(x,y,z,{radius:side?44:98,dur:.76,from:1,shell:true,color:0x70ecff,opacity:.4});
-          this.particles.ejecta.launch(x,y,z,2,16,142,.87,.45,0x72dbff,this.particles.budgetScale,0);
-          audio.damage.secondary(bossHulls[FINAL_WAVE],x-this.player.x,z-PLAYER_Z);
-        });
-      }
       setTimeout(() => { if (current()) this.hud.banner('ZENITH ARK DOWN', 'FORM UP FOR HOME'); }, 3460);
       setTimeout(() => { if (current()) this._victory(); }, 4700);
     }
@@ -2416,7 +2417,7 @@ export class Game {
 
     // Keep the defeated encounter isolated from its already-completed wave.
     const pending = this._pendingClear;
-    if (pending && this.state === 'playing' && (pending.remaining -= rawDt) <= 0) {
+    if (pending && this.state === 'playing' && (pending.remaining -= pending.kind==='boss' ? dt : rawDt) <= 0) {
       this._pendingClear = null;
       if (pending.kind === 'rival') this._rivalDefeated(pending.tier);
       else this._waveClear(1500);

@@ -6,6 +6,10 @@ export const cuts = {
   arc: [3705,352], roar: [4097,1963], spray: [6100,2788],
 };
 
+// Hull crack, fuel ignition and long reactor tail. Times are measured
+// against the decoded mono asset, in milliseconds.
+export const collapseCuts={fracture:[0,920],fuel:[1690,930],reactor:[3480,3620]};
+
 export function perspective(dx,depth) {
   const range=Math.hypot(dx,depth);
   const far=Math.max(0,Math.min(1,(range-38)/360));
@@ -33,7 +37,11 @@ export class DamageAudio {
     this.sources.clear();
   }
   async load() {
-    this.bank=await this.engine._fetchBuffer('./assets/audio/flight/damage-30.wav');
+    const read=name=>this.engine._fetchBuffer('./assets/audio/flight/'+name+'.wav');
+    await Promise.all([
+      read('damage-30').then(b=>{this.bank=b;}),
+      read('collapse-34').then(b=>{this.collapseBank=b;}),
+    ]);
   }
   _accept(group,interval) {
     const a=this.engine;
@@ -53,15 +61,20 @@ export class DamageAudio {
   }
   _cue(name,p,gain,rate=1,delay=0,side=0) {
     const a=this.engine,c=a.ctx;
-    if(!this.bank){
+    const boss=collapseCuts[name],bank=boss?this.collapseBank:this.bank;
+    if(!bank && boss){
+      this._cue(name==='reactor'?'roar':name==='fuel'?'slam':'tear',p,gain,rate,delay,side);
+      return;
+    }
+    if(!bank){
       const substitute=name==='roar'?'explosionBig':name==='slam'?'explosion':name==='arc'?'shield':'impact';
       a._playSample(substitute,gain*p.level*.65,rate*p.pitch,p.pan,p.delay+delay);
       return;
     }
     // Reserve four slots for the next large hull even under sustained fire.
-    if(this.sources.size>=(p.priority?24:20))return;
-    const [offset,length]=cuts[name],source=c.createBufferSource();
-    source.buffer=this.bank;
+    if(this.sources.size>=(boss?28:p.priority?24:20))return;
+    const [offset,length]=boss??cuts[name],source=c.createBufferSource();
+    source.buffer=bank;
     source.playbackRate.value=Math.max(.53,Math.min(2.04,p.pitch*rate));
     const air=c.createBiquadFilter();
     air.type='lowpass';
@@ -79,6 +92,21 @@ export class DamageAudio {
     this.sources.add(source);
     source.onended=()=>{this.sources.delete(source);source.disconnect();tail.disconnect();};
     source.start(p.when+delay,offset*.001,length*.001);
+  }
+  detonate(cue,hull,dx,z,step) {
+    if(!this._accept('boss-'+cue,.059))return;
+    const core=cue==='reactor';
+    const p=this._start(dx,z,.72+.32*hull.pitch,1);
+    p.priority=true;
+    p.level=Math.max(.66,p.level);
+    if(core){
+      p.pan*=.46;
+      this._cue(cue,p,1.06);
+      this.engine._osc('sine',82,p.when,.94,.36,{pan:p.pan,slideTo:27});
+    }else{
+      p.pan=Math.max(-.92,Math.min(.92,p.pan*1.45));
+      this._cue(cue,p,cue==='fuel'?.59:.71,.94+.14*Math.cos(step*2.7));
+    }
   }
   hit(hull,dx,z,level,critical,graze,ally=false,core=false) {
     if(!this._accept(ally?'support':'contact',ally?.126:.039))return;

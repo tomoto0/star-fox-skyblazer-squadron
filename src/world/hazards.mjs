@@ -1,4 +1,7 @@
 import * as T from 'three';
+import { cascade } from './fountain.mjs';
+import { crossing } from './migration.mjs';
+import { Visitor } from './wildlife.mjs';
 import { hazardContact,hazardPlan,hazardPose } from './hazardPath.mjs';
 
 const tau=2*Math.PI;
@@ -18,7 +21,7 @@ function jet(uniforms) {
         float a=atan(p.z,p.x);
         float rip=.06*sin(a*5.+p.y*12.-clock*9.)+.04*sin(a*9.-clock*7.-p.y*26.);
         float crown=smoothstep(.63,1.,p.y);
-        p.xz*=.81+rip+.16*abs(cos(p.y*11.-clock*5.))+.19*crown;
+        p.xz*=.87+rip+.16*abs(cos(p.y*11.-clock*5.))+.24*crown-.14*sin(3.14*p.y);
         p.xz+=.10*vec2(sin(clock*6.+p.y*8.),cos(clock*7.+p.y*7.))*p.y;
         p.y+=crown*(.043*sin(a*6.+clock*8.)+.058*cos(a*11.-clock*4.));
         edge=abs((normalMatrix*normal).z);
@@ -37,7 +40,8 @@ function jet(uniforms) {
         water+=smoothstep(.82,1.,sheet+.12*streak+.33*foam)*.73;
         vec3 lava=mix(vec3(.19,.003,.002),vec3(1.91,.54,.033),smoothstep(.34,.8,light));
         lava+=vec3(1.,.84,.31)*smoothstep(.82,1.12,light);
-        float alpha=(.53+.38*hot)*(.65+.38*sheet)*(1.-foam);
+        float breakup=smoothstep(.18,.64,sheet+.16*streak+.3-.5*st.y);
+        float alpha=(.54+.38*hot)*(.65+.38*sheet)*(1.-foam)*breakup;
         gl_FragColor=vec4(mix(water,lava,hot),alpha);
         #include <colorspace_fragment>
       }`
@@ -161,7 +165,8 @@ class Warning {
     const u=this.u={clock:{value:0},mode:{value:0},hot:{value:0},activeHeight:{value:0},hand:{value:1}};
     this.stream=jet(u);
     this.drops=spray(u);
-    this.root.add(this.stream,this.drops);
+    this.crown=cascade(u);
+    this.root.add(this.stream,this.drops,this.crown);
     this.boulder=add(stone,mineral(u));
     this.chips=new T.InstancedMesh(new T.DodecahedronGeometry(1,0),mineral(u),15);
     this.chips.geometry.setAttribute('color',new T.Float32BufferAttribute(
@@ -186,18 +191,27 @@ class Warning {
         gl_FragColor=vec4(1.,.18+.51*f,.1+.24*f,f);
       }`
     }));
+    this.visitor=new Visitor(this.root);
     this.pose={};this.hide();
   }
-  hide(){this.root.visible=false;this.event=null;}
+  hide(){this.visitor.hide();this.root.visible=false;this.event=null;}
+  contact(x0,y0,z0,x,y,z,pad){
+    if(!this.root.visible||!this.event)return false;
+    return this.event.shape.wild
+      ?this.visitor.contact(x0,y0,z0,x,y,z,pad)
+      :hazardContact(this.event,this.before,this.ahead,x0,y0,z0,x,y,z,pad);
+  }
   show(a){
     this.event=a;
     this.root.visible=true;
     this.root.name=a.shape.label;
-    this.u.mode.value=a.shape.jet?0:a.kind==='rock'?1:2;
-    this.u.hot.value=a.kind==='geyser'?0:1;
+    this.u.mode.value=a.shape.jet||a.motion==='breach'?0:a.kind==='rock'?1:2;
+    this.u.hot.value=a.kind==='geyser'||a.kind==='Marlin'?0:1;
     this.u.hand.value=a.side;
-    this.stream.visible=this.vent.visible=!!a.shape.jet;
-    this.boulder.visible=this.chips.visible=!a.shape.jet;
+    this.crown.visible=this.stream.visible=this.vent.visible=!!a.shape.jet;
+    this.boulder.visible=this.chips.visible=!a.shape.jet && !a.shape.wild;
+    this.drops.visible=!a.shape.wild;
+    if(a.shape.wild)this.visitor.show(a);
     this.tail.visible=a.kind==='meteor';
     this.base.material.color.setHex(a.shape.tint);
     this.marker.material.color.setHex(a.shape.tint);
@@ -213,7 +227,7 @@ class Warning {
     const a=this.event,p=hazardPose(a,d,this.pose);
     // Retire visuals only after the whole damaging radius is behind the
     // ship. Keeping the column until the camera crosses it blinds the pilot.
-    this.root.visible=d>=-22;
+    this.root.visible=d>=(a.shape.wild?-42:-22);
     this.root.position.z=p.z;
     this.u.clock.value=t;
     this.u.activeHeight.value=Math.max(4,p.y);
@@ -221,17 +235,36 @@ class Warning {
     this.marker.material.opacity=.88*Math.max(0,Math.min(1,(d-26)/64));
     for(const marker of [this.marker,this.other]){
       marker.position.set(a.x,a.shape.jet?a.y*.48:a.y,1);
-      marker.scale.set(size,a.shape.jet?a.y*.48:size,1);
-      marker.rotation.z=(marker===this.marker?0:Math.PI)+(a.shape.jet?0:t*1.8);
+      marker.scale.set(size,a.shape.jet?a.y*.48:a.shape.wild?a.height:size,1);
+      marker.rotation.z=(marker===this.marker?0:Math.PI)+(a.shape.jet||a.shape.wild?0:t*1.8);
     }
     this.base.position.set(a.x,1.2,0);
     this.base.scale.setScalar(a.radius*(1.18+.36*pulse));
     this.base.material.opacity=.39+.22*pulse;
     this.base.visible=a.kind!=='meteor';
+    if(a.shape.wild){
+      this.visitor.animate(a,p,t);
+      this.base.visible=a.motion==='breach'&&d>18;
+      // The launch plume trails the tail, including at low approach
+      // speeds after the first short-lived burst of foam has subsided.
+      if(a.motion==='breach'){
+        const wake=Math.max(0,Math.min(1,(117-d)/29,(d+8)/87));
+        this.drops.visible=wake>0;
+        this.u.activeHeight.value=(8+Math.max(0,p.y)*.63)*wake;
+        this.drops.position.set(p.x+a.side*(13+9*wake),.8,-6);
+      }
+      this.base.position.x=p.x;
+      this.base.scale.setScalar(a.scale*(11+3*pulse));
+      this.marker.material.opacity*=.71;
+      return;
+    }
     if (a.shape.jet) {
       this.stream.position.x=p.x;
       this.stream.scale.set(p.r,Math.max(.01,p.y),p.r);
       this.stream.visible=p.y>1;
+      this.crown.visible=p.y>3;
+      this.crown.position.copy(this.stream.position);
+      this.crown.scale.copy(this.stream.scale);
       this.drops.position.set(p.x,.75,0);
     } else {
       this.boulder.position.set(p.x,p.y,0);
@@ -261,9 +294,11 @@ export class HazardField {
   constructor(scene) {
     const stone=shard();
     this.slots=Array.from({length:3},()=>new Warning(scene,stone));
+    this.generation=0;
     this.clear();
   }
   clear(){
+    this.generation++;
     for (const slot of this.slots)slot.hide();
     this.imminent=false;
     this.warning=null;
@@ -285,9 +320,14 @@ export class HazardField {
     for(const chunk of terrain.chunks) {
       if(chunk.position.z< -250 || chunk.position.z>310) continue;
       const data=chunk.userData;
-      if(data.trapWave!==wave || data.trapZ!==data.virtualZ){
+      if(data.trapWave!==wave || data.trapZ!==data.virtualZ || data.trapGeneration!==this.generation){
         data.trapWave=wave;data.trapZ=data.virtualZ;
-        data.traps=hazardPlan(wave,Math.abs(data.virtualZ/300),data.portal);
+        data.trapGeneration=this.generation;
+        const n=Math.abs(data.virtualZ/300);
+        const visitor=crossing(wave,n,data.portal);
+        // Give the animal this entire clearing. Never stack a second
+        // hazard in its escape lane or interrupt a tunnel, fork or boss.
+        data.traps=visitor ? [visitor] : hazardPlan(wave,n,data.portal);
       }
       for(const a of data.traps){
         const d=a.s-chunk.position.z-20;
@@ -304,13 +344,31 @@ export class HazardField {
       const d=slot.ahead;
       slot.scroll=scroll;
       slot.draw(d,game.waveTimer);
-      if(d<153 && d> -22){
+      const wild=a.shape.wild,lead=wild?182:153;
+      if(d<lead && d>(wild?-42:-22)){
         this.imminent=true;
-        if(!this.warning||this.warning.ahead>d)this.warning=slot;
+        const inside=wild && terrain.courseAt?.(-20);
+        if(!inside && (!this.warning||this.warning.ahead>d))this.warning=slot;
       }
-      if(d<153 && !slot.signal){
+      if(d<lead && !slot.signal){
         slot.signal=true;
-        sound.hazard(a.kind,false,(a.x-player.x)/95);
+        sound.hazard(a.motion??a.kind,false,(a.x-player.x)/95);
+      }
+      if(wild){
+        const p=slot.pose;
+        if(!slot.fired && (a.motion==='breach'?p.y>=-7:d<104)){
+          slot.fired=true;
+          sound.hazard(a.motion,true,(p.x-player.x)/95);
+          if(a.motion==='breach'){
+            const hot=a.kind==='Caldera';
+            particles.ring(p.x,1,p.z,{horizontal:true,radius:39,dur:.86,color:a.shape.tint});
+            particles.emit(p.x,1,p.z,{count:52,life:1.16,speed:27,vy:31,gravity:-78,size:3.7,
+              color:hot?0xff913a:0xe2fcff,color2:hot?0xff5b19:0x6acdfe});
+            if(hot)particles.fireball(p.x,4,p.z,1.12,0xff913a);
+            else particles.splash(p.x,p.z);
+          }
+        }
+        continue;
       }
       if(d<93 && !slot.fired){
         slot.fired=true;
@@ -330,13 +388,14 @@ export class HazardField {
   // Don't let the approach to the next gate pull a wingman back across
   // an eruption. Pick the near side from the craft's actual flight path
   // and hold that side until its tail has cleared the danger plane.
-  evade(x,z,side,target) {
+  evade(x,z,side,target,inPassage=false) {
     for(const {event:a,ahead} of this.slots){
       if(!a)continue;
       const travel=ahead+20+z;
-      if(travel< -23 || travel>104)continue;
+      if(inPassage && a.shape.wild)continue;
+      if(travel< (a.shape.wild?-42:-23) || travel>(a.shape.wild?133:104))continue;
       const sign=Math.abs(x-a.x)>4 ? Math.sign(x-a.x) : side;
-      const clearance=a.radius+(a.kind==='meteor'?23:12);
+      const clearance=a.radius+(a.shape.wild?20:a.kind==='meteor'?23:12);
       if((target-a.x)*sign<clearance || (x-a.x)*sign<clearance)
         return a.x+sign*clearance;
     }
@@ -347,10 +406,11 @@ export class HazardField {
       const a=slot.event;
       if(!a)continue;
       const p=game.player;
-      if(!(slot.struck&1) && hazardContact(a,slot.before,slot.ahead,game._startX,game._startY,-20,p.x,p.y,-20)){
+      if(!(slot.struck&1) && slot.contact(game._startX,game._startY,-20,p.x,p.y,-20)){
         slot.struck|=1;
         const old=game.hp;
         game.damagePlayer(a.shape.damage,a.kind,{pan:Math.max(-1,Math.min(1,(a.x-p.x)/24))});
+        if(!slot.event)return; // A lethal hit clears the whole field.
         if(old>game.hp) {
           game.particles.impact(p.x,p.y,-20,'heavy',1.2);
           game.hud.callout(a.shape.label+'  −'+a.shape.damage,'!', '#ff9864');
@@ -359,7 +419,7 @@ export class HazardField {
       for(let i=0;i<game.wingmates.list.length;i++){
         const w=game.wingmates.list[i],b=w.previous,bit=2<<i;
         if(w.hidden>0 || (slot.struck&bit))continue;
-        if(hazardContact(a,slot.before,slot.ahead,b.x,b.y,b.z,w.x,w.y,w.z,2.5)){
+        if(slot.contact(b.x,b.y,b.z,w.x,w.y,w.z,2.5)){
           slot.struck|=bit;
           if(w.takeDamage(Math.ceil(a.shape.damage*.52),game,a.kind))game.particles.impact(w.x,w.y,w.z,'heavy',.79);
         }

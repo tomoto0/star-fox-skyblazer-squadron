@@ -88,33 +88,61 @@ export class DamageEffects {
       weak?core.light:0xffcd88,fx.budgetScale,-22,Math.sign(x-g.player.x)*.46);
   }
 
-  collapse(boss) {
-    const g=this.game,fx=g.particles, h=bossHulls[g.wave];
-    const p=boss.pos().clone(),orbit=surface(g.zone.id)==='orbit';
-    const ion=h.family==='capacitor';
-    // Snapshot actual sockets before the boss is disposed. Run all bursts
-    // on the simulation clock so pause and wave cleanup also apply here.
+  collapse(boss,release) {
+    const g=this.game,fx=g.particles,h=bossHulls[g.wave];
+    const p=boss.pos().clone(),floor=surface(g.zone.id),orbit=floor==='orbit';
+    const ion=orbit||h.family==='capacitor',budget=fx.budgetScale;
     const sockets=boss.weakpoints.map(w=>w.worldPos(new Vector3()))
       .sort((a,b)=>b.distanceToSquared(p)-a.distanceToSquared(p));
-    const count=Math.min(fx.budgetScale<.7?3:6,sockets.length);
-    this.destroy({hull:h,mesh:{position:p},radius:17,tier:'heavy'});
-    for(let i=0;i<count;i++){
-      const {x,y,z}=sockets[i];
-      const side=x<p.x?-1:1;
-      fx._after(.11+i*.123,()=>{
-        fx.combustion.ignite(x,y,z,11,.66,fx.budgetScale,{charged:ion,orbit,vx:side*19});
-        fx.ejecta.launch(x,y,z,ion?2:0,18,93,.66,.35,h.light,fx.budgetScale,orbit?0:-48,side*.62);
-        g.debris.burst(x,y,z,{hull:h,radius:6,count:4,scale:1.55,speed:1.24,side,surface:surface(g.zone.id)});
-        this.sound.secondary(h,x-g.player.x,z-this.playerZ);
-      });
+    // The serpent has a separate model for each coil. Start at the tail.
+    if(boss.segs)for(let i=2;i<boss.segs.length;i+=3){
+      sockets.unshift(boss.segs[i].getWorldPosition(new Vector3()));
     }
-    fx._after(.79,()=>{
-      fx.combustion.ignite(p.x,p.y,p.z,26,.86,fx.budgetScale,{charged:ion,orbit,stretch:1.36});
-      fx.ring(p.x,p.y,p.z,{radius:88,from:6,dur:.59,color:h.light,horizontal:true,opacity:.58});
-      fx.flash(p.x,p.y,p.z,2.1,h.light);
-      g._flashLight(p,h.light,184,310,6.2);
-      this.sound.kill(h,p.x-g.player.x,p.z-this.playerZ,true,false,orbit);
+    const reach=Math.min(39,Math.max(19,boss.bodyRadius||24));
+    const core=1.44,scale=.89+.16*h.power;
+    const sound=(cue,q,i)=>this.sound.detonate(cue,h,q.x-g.player.x,q.z-this.playerZ,i);
+    // Snapshots only. The particle queue owns all timing including pause,
+    // slow motion, and cancellation on a new sortie.
+    const burst=(t,q,r,i,late=false)=>fx._after(t,()=>{
+      const {x,y,z}=q,side=x<p.x?-1:1;
+      fx.combustion.ignite(x,y,z,r*scale,late?1.11:.82,budget*.78,
+        {charged:ion&&(i%2===0),orbit,vx:side*(late?38:13),vz:11,rise:.68});
+      fx.ejecta.launch(x,y,z,ion?2:0,21,108,.67,.46,h.light,budget,orbit?0:-48,side*.54);
+      fx.flash(x,y,z,r*.078,h.light);
+      g._flashLight(q,h.light,151,285,8);
+      if(!late || i%2===0)g.debris.burst(x,y,z,{hull:h,radius:7,count:4,scale:1.64,speed:1.38,side,surface:floor});
+      if(!late || i%2===0)sound(i%2?'fuel':'fracture',q,i);
+      g.shake=Math.min(1.45,g.shake+.56);
     });
+    const n=Math.min(budget<.65?4:7,sockets.length);
+    for(let i=0;i<n;i++)burst(.035+.67*i/Math.max(1,n-1),sockets[i],12+i*.96,i);
+    // Follow the structural members in towards the reactor.
+    for(let i=0;i<4;i++){
+      const f=(i%2?1:-1)*(1-i*.214)*reach;
+      const at=p.clone().add(new Vector3(f,reach*(i%2?.28:-.16),reach*.33));
+      burst(.78+.16*i,at,17+i*2.23,n+i);
+    }
+    fx._after(core,()=>{
+      release?.();
+      const {x,y,z}=p;
+      fx.combustion.ignite(x,y,z,48*scale,1.61,budget,{charged:ion,orbit,stretch:1.24,rise:.52});
+      fx.ring(x,y,z,{radius:144*scale,from:8,dur:1.15,color:h.light,horizontal:true,opacity:.81});
+      fx.ring(x,y,z,{radius:85*scale,from:6,dur:.85,color:h.heat,shell:true,opacity:.29});
+      fx.flash(x,y,z,3.35,h.light);
+      fx.ejecta.launch(x,y,z,0,76,161,.91,.87,h.light,budget,orbit?0:-51);
+      fx.ejecta.launch(x,y,z,ion?2:1,27,103,ion?1.3:5.4,1.34,h.heat,budget,orbit?0:-49,0,.29);
+      g.debris.burst(x,y,z,{hull:h,radius:21,count:18,scale:2.62,speed:1.97,surface:floor});
+      g._flashLight(p,h.light,357,425,3.8);
+      g.shake=2.03;g.camKick=1.64;
+      sound('reactor',p,0);
+    });
+    // Escaping pockets of fuel flare along an expanding, tilted ellipse.
+    const count=budget<.65?3:6;
+    for(let i=0;i<count;i++){
+      const a=i*2.4+.4,r=29+5*i;
+      const q=p.clone().add(new Vector3(r*Math.cos(a),r*(.37+.57*Math.sin(a)),r*.38*Math.sin(2*a)));
+      burst(core+.12+.75*i/count,q,20-i*.93,i,true);
+    }
   }
 
   destroy(e,ally=false) {

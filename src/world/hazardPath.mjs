@@ -1,5 +1,8 @@
+import { crossingPose, wildDirection } from './migration.mjs';
+
 // Hazard positions are keyed to distance, not the formation clock. Only
-// even sections contain a trap. An odd section is a gate, tunnel or fork.
+// even sections contain a geological trap. Wildlife also uses the open
+// third section of the final boss approach.
 // "ahead" is the distance between the encounter plane and the pilot.
 export const hazards={
   geyser: {label:'GEYSER', hint:'CLIMB OR BANK', radius:13, damage:12, tint:0x7bfffc, jet:true},
@@ -49,6 +52,7 @@ function smooth(n){const x=clamp(n);return x*x*(3-2*x);}
 // z remains local to the parent section. The cinder and rock follow
 // parabolas, crossing their marked point exactly at the encounter plane.
 export function hazardPose(a,ahead,out) {
+  if(a.shape.wild)return crossingPose(a,ahead,out);
   const {kind,x,y,radius,side}=a;
   out.x=x;out.y=y;out.r=radius;out.z=-20-ahead;
   if(a.shape.jet){
@@ -89,12 +93,14 @@ export function approachDirection(slot,player) {
   const x=player.x+(player.vx??0)*lead, y=player.y+(player.vy??0)*lead;
   const future=hazardDirection(a,x,y);
   if (future==='◎') return now;
+  if (a.shape.wild)return future;
   if (a.shape.jet && player.y>a.y+7) return '↑';
   return player.x>a.x?'→':'←';
 }
 
 // Allow for the lateral travel of a meteor across the contact interval.
 export function hazardDirection(a,x,y){
+  if(a.shape.wild)return wildDirection(a,x,y);
   const dx=x-a.x, dy=y-a.y;
   const width=a.radius+(a.kind==='meteor'?13:7);
   if(Math.abs(dx)>width)return '◎';

@@ -38,6 +38,14 @@ PORT=4173 node server.mjs
 
 `file://`から`index.html`を直接開く方式は、ES Modulesおよびアセット読み込みのためサポートしていません。動画の部分配信には付属の`server.mjs`を使用してください。`npm test`で戦闘バランス、衝突、3Dモデル、動画配信を検証できます。
 
+## Flight 34 · Wildlife crossings and boss breakups
+
+- Watch the approach marker and bank around breaching sailfish and lava wyrms. Change altitude to dodge a crestwing or a frostveil. Give the void eye room for its trailing tendrils. All five species are unarmed obstacles. They ignore weapons and locks and give no kill, item or score. Each encounter can damage each pilot once.
+- There are 43 crossings across the 26 routes. Ordinary stages have two and boss approaches have one. Flight speed controls the crossing time. Fins, wings and tentacles keep moving during braking. The same deformation drives the model and the swept contact points.
+- Terns flap and coast in loose formations. Wind bends tree trunks, branches and leaves from the roots up. Water and lava jets split into curved streams with droplets and drifting mist.
+- Boss weak points erupt in sequence. Hull charges converge on a reactor blast with two shock fronts and a final scatter of burning fuel. The three new sounds in `assets/audio/flight/collapse-34.wav` were generated with OpenAI Sound and mixed for the Web Audio effects bus.
+- Inspect the six models in `tools/wildlife.blend`. Run `blender -b -t 2 -P tools/wildlife.py` to regenerate the models, packed meshes and tentacle paths. Run `node --test tools/tests/flight34.mjs` to verify the crossings, animation data, sound cuts and destruction sequence.
+
 ## Flight 33 · Interceptors, ground armour and radar
 
 - Thirteen aircraft use shared hulls with individual moving parts. Wingtips hinge at the outer spars, lift fans spin inside stationary ducts and the sights flash independently. Close passes reveal extra seams and fasteners. The distant silhouettes retain their weapon cues.
