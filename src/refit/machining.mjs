@@ -90,7 +90,21 @@ export function machine(name,design){
   function pin(c,x,y,z,r,h=.27,n=8){
     pipe(c,[x,y,z],[x,y,z+h],r,n,r*.89);
   }
-  design({slab,box,pipe,cable,hoop,pin,skin,cover});
+  // Stamp an unindexed, vertex-painted Blender part into this rigid draw.
+  // Reverse reflected triangles before deriving the assembly normals.
+  function stamp(geometry,x,y,z,sx=1,sy=sx,sz=sx,rx=0,ry=0,rz=0){
+    const rot=new T.Quaternion().setFromEuler(new T.Euler(rx,ry,rz));
+    const mat=new T.Matrix4().compose(new V(x,y,z),rot,new V(sx,sy,sz));
+    const {position:p,color:c}=geometry.attributes,pt=new V();
+    const reverse=sx*sy*sz<0;
+    for(let i=0;i<p.count;i++){
+      const j=reverse ? i+2-2*(i%3) : i;
+      pt.fromBufferAttribute(p,j).applyMatrix4(mat);
+      xyz.push(pt.x,pt.y,pt.z);
+      rgb.push(c.getX(j),c.getY(j),c.getZ(j));
+    }
+  }
+  design({slab,box,pipe,cable,hoop,pin,skin,cover,stamp});
   const geo=new T.BufferGeometry();
   geo.setAttribute('position',new T.Float32BufferAttribute(xyz,3));
   geo.setAttribute('color',new T.Float32BufferAttribute(rgb,3));

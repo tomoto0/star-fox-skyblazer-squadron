@@ -13,11 +13,30 @@ const designs={
     nose:[[-.57,.004,.007,-.012],[-.44,.032,.026,0],[-.32,.064,.048,.003],[-.17,.102,.067,0]],
     stations:[[.049,-.21,.28,.018,.04],[.19,-.09,.24,0,.042],[.275,-.051,.126,.017,.025],[.434,-.19,.094,.026,.021],[.485,-.30,-.19,.061,.006]]},
   ray:{paint:0x37abc6,metal:0x417897,glass:0x9affdd,
-    nose:[[-.432,.032,.013,-.013],[-.40,.081,.033,-.012],[-.31,.162,.051,-.01],[-.17,.206,.063,0]],
-    stations:[[.04,-.28,.29,.004,.049],[.194,-.248,.23,.017,.044],[.325,-.16,.142,.04,.032],[.415,-.074,.137,.028,.023],[.526,.04,.22,-.03,.013],[.562,.16,.241,-.066,.006]]}
+    nose:[[-.432,.032,.013,-.013],[-.40,.081,.033,-.012],[-.31,.099,.051,-.01],[-.17,.135,.063,0]],
+    stations:[[.04,-.197,.29,.004,.049],[.194,-.172,.23,.017,.044],[.325,-.16,.142,.04,.032],[.415,-.074,.137,.028,.023],[.526,.04,.22,-.03,.013],[.562,.16,.241,-.066,.006]]}
 };
 
-export function interceptor(type,size,gradientMap) {
+// The outer stations are measured on the wing, so a moving tip can
+// mount on each real edge without a second, overlapping pair of wings.
+const variants={
+  fighter: ['drone',0xc03531,0x8b929d,0xffb963,[[.33,-.16,.22,.014,.047],[.442,.106,.248,.048,.022],[.512,.214,.34,.122,.009]]],
+  harrier: ['lancer',0xbd223c,0x615065,0xff9473,[[.316,-.218,.08,.02,.034],[.448,-.275,.045,.038,.02],[.476,-.433,-.201,.115,.008]]],
+  skytalon:['drone',0xed6626,0x564751,0xffdf81,[[.301,.01,.199,-.04,.037],[.432,.086,.137,.05,.023],[.51,-.086,.02,.16,.009]]],
+  strafer: ['ray',0xc65336,0x796177,0xffbf81,[[.347,-.087,.294,.036,.036],[.398,-.106,.157,.021,.024],[.548,-.098,-.015,.03,.011]]],
+  seeker:  ['drone',0x39bea3,0x44647a,0x82ffd5,[[.317,.043,.298,.003,.05],[.457,.219,.341,-.033,.028],[.512,.332,.421,-.087,.008]]],
+  sniper:  ['lancer',0x537ecd,0x41506d,0x90dcff,[[.246,-.218,.145,.012,.041],[.306,-.297,-.031,.021,.029],[.414,-.125,.014,.137,.009]]],
+  bomber:  ['ray',0xc3712d,0x687288,0xffb578,[[.303,-.187,.246,.027,.052],[.414,-.064,.284,.032,.048],[.503,.026,.25,.096,.023]]],
+  phantom: ['ray',0x8f6cde,0x47415e,0xa4b1ff,[[.308,-.21,.081,.058,.037],[.461,-.028,.113,.025,.024],[.541,.217,.299,-.077,.01]]],
+
+};
+for(const [id,[base,paint,metal,glass,outer]] of Object.entries(variants)){
+  const origin=designs[base];
+  designs[id]={paint,metal,glass,nose:origin.nose,stations:[...origin.stations.slice(0,2),...outer]};
+}
+export const wingDesign=type=>Object.hasOwn(designs,type)?designs[type]:null;
+
+export function interceptor(type,size) {
   const spec=designs[type], paint=new T.Color(spec.paint),metal=new T.Color(spec.metal);
   const dark=new T.Color(0x192333), seam=new T.Color(0x0b1420), silver=new T.Color(0xcad7dc);
   const lens=new T.Color(spec.glass), glass=new T.Color(0x123951);
@@ -53,11 +72,11 @@ export function interceptor(type,size,gradientMap) {
   }
   shell([...spec.nose,[-.067,.134,.101,0],[.045,.118,.089,0],[.194,.10,.066,-.006],
     [.29,.082,.05,0],[.34,.061,.032,0],[.375,.002,.003,0]],
-    (i,z)=>z<-.40?silver:z<-.22?paint:i%8===1?seam:i%4===0?dark:metal);
+    (i,z)=>z<-.40?silver:z<-.22?paint:i%12===1?seam:i%6===0?dark:metal,0,24);
   // Recessed cockpit, two sill beams and a curved segmented windscreen.
   shell([[-.285,.018,.012,.045],[-.196,.062,.038,.067],[-.092,.082,.061,.084],
     [-.02,.089,.065,.083],[.048,.074,.053,.08],[.113,.044,.016,.079],[.146,.003,.002,.07]],
-    (i,z)=>i>8||i===1||i===8?dark:z>.10?metal:i===3||i===6?lens:glass,0,16,1);
+    (i,z)=>i>16||i<=2||i>=15?dark:z>.10?metal:i===5||i===11?lens:glass,0,32,1);
   for(const side of [-1,1]) {
     // Three skin panels per rib. Raised spar caps and a tapered leading
     // edge wrap around the wing rather than floating above it.
@@ -75,6 +94,12 @@ export function interceptor(type,size,gradientMap) {
           face(P(a,j-1),P(a,j),P(b,j),P(b,j-1),material,sign===1?1.07:.75);
         }
       }
+    }
+    const end=spec.stations.at(-1);
+    for(let j=1;j<cuts.length;j++){
+      const a=cuts[j-1],b=cuts[j],h=heights[j-1],k=heights[j];
+      // A very narrow bevel at the two knife edges avoids zero-area faces.
+      face(rib(end,a,h,.00004),rib(end,b,k,.00004),rib(end,b,-k,-.00004),rib(end,a,-h,-.00004),metal);
     }
     // Service panels follow the wing taper, including the underside bevel.
     const inner=spec.stations[1],outer=spec.stations[2];
@@ -107,7 +132,7 @@ export function interceptor(type,size,gradientMap) {
       [.041,.071,.068,-.002],[.174,.073,.067,-.01],[.216,.069,.063,-.016],[.244,.071,.067,-.016],
       [.32,.056,.057,-.016],[.367,.053,.051,-.016],[.367,.044,.039,-.016]];
     shell(duct,(i,z)=>z<-.23?seam:z===-.217||z===.244?silver:z===-.146||z===.216?dark:
-      (i%8===3||i%8===4)?paint:metal,x,16);
+      (i%12===4||i%12===5||i%12===6)?paint:metal,x,24);
     for(let j=0;j<6;j++){
       const z=.006+j*.028;
       const a=x-.031,b=x+.031;
@@ -115,7 +140,7 @@ export function interceptor(type,size,gradientMap) {
       face([a,.063,z+.021],[b,.063,z+.021],[b,.069,z+.027],[a,.069,z+.027],silver);
     }
     // Canted, double-skinned tail planes with contrasting recognition marks.
-    const tip=type==='lancer'?.225:type==='ray'?.109:.159;
+    const tip=spec.nose===designs.lancer.nose ? .225 : spec.nose===designs.ray.nose ? .109 : .159;
     const fin=(h,v,s)=>[x+side*(.053*h+s*.009*(1-.8*h)),.018+tip*h,.043+.209*h+(.24-.159*h)*v];
     for (const sign of [-1,1]){
       let lo=0;

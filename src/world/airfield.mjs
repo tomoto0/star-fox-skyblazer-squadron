@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { gantries, opsWorks, serviceDrum, integrateWorks } from './utilityWorks.mjs';
+import { gantries, opsWorks, serviceDrum, integrateWorks, forkMount } from './utilityWorks.mjs';
 import { shell } from '../refit/polarFleet.mjs';
 import { radarDish, shieldBattery } from './relay.mjs';
 
@@ -126,6 +126,14 @@ function tower(name) {
         neon(stripe,s*4.24,15.22,0,.39,.32,.48);
       }
     }else if(name==='radar') {
+      for(let i=0;i<12;i++){
+        const a=i*Math.PI/6,x=Math.sin(a),z=Math.cos(a);
+        panel(i%3?iron:stripe,3.89*x,9.48,3.89*z,1.593,.217,1.77,0,0,a);
+        panel(silver,3.76*x,9.66,3.76*z,1.194,.223,1.31,0,0,a);
+        if(i%3===0)neon(lamp,4.36*x,9.834,4.36*z,.76,.162,.113,0,0,a);
+        for(const offset of [-.27,0,.27])panel(iron,(3.75+offset)*x,9.785,(3.75+offset)*z,.854,.075,.126,0,0,a);
+        panel(silver,1.592*x,10.85,1.592*z,.18,2.89,.221,0,0,a);
+      }
       drum(10.94,1.51,3.18,iron);drum(12.14,2.15,.61,silver);
       for(const s of sides){
         panel(iron,s*1.63,14.11,0,.6,4.14,.64);
@@ -145,7 +153,8 @@ function tower(name) {
     swivel.name='Relay azimuth';
     swivel.position.set(0,16.29,0);
     dish.scale.setScalar(1.57);
-    swivel.add(dish);
+    dish.position.y=5.15;
+    swivel.add(dish,forkMount());
     hub.add(swivel);
   }else if(!hot){
     const gun=shieldBattery();

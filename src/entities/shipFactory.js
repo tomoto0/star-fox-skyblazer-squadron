@@ -1,7 +1,9 @@
+import { scanBar } from '../world/relay.mjs';
+import { platform } from '../refit/battalion.mjs';
+import { clone as cloneRig } from 'three/addons/utils/SkeletonUtils.js';
 import { proximityMine } from '../refit/ordnance.mjs';
 import { flightKit, controlSurface, upperDeck, fuseSkin } from '../refit/flightkit.mjs';
-import { interceptor } from '../refit/interceptor.mjs';
-import { radarDish, perimeter } from '../world/relay.mjs';
+import { flightEnemy, isFighter } from '../refit/squadron.mjs';
 import { combatPlates } from '../refit/frontierFleet.mjs';
 import { buildThrusterPlume } from '../refit/plume.js';
 import { fitting } from '../refit/fittings.js';
@@ -14,11 +16,9 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { toonMat, toonGradient, dotTexture, loadDetailTexture, clamp, TAU } from '../core/util.js';
 
-/* ---- Real CC0 3D models for enemy types (Quaternius Ultimate Spaceships,
- * Quaternius Sci-Fi Essentials, Kenney Space/Pirate Kits, Sky Talon).
- * Loaded once, normalised (centred + scaled to `size`; fighters rotated nose to
- * -z; ground models rest their base at y=0), preserving authored textures and
- * vibrant materials so close-quarters combat looks sharp and detailed. ---- */
+// Imported support ships and the new interceptor frames share this cache.
+// Fighters are installed synchronously with their noses along local +Z,
+// matching Object3D.lookAt. Articulated ground units use fresh pivots.
 export const SHIP_MODELS = {};
 
 import barrelData from './barrelMesh.js';
@@ -34,37 +34,30 @@ const fleetGun = gunGeometry(barrelData.fleet);
 
 const MODEL_DEFS = {
   // Grunts & interceptors — distinctive tactical faction finishes & crisp silhouettes
-  drone:       { interceptor: true, size: 15.4, glow: 0xff8a4c, tint: 0x526488, role: 'agile' },
-  lancer:      { interceptor: true, size: 18.4, glow: 0xff5252, tint: 0xb83848, role: 'agile' },
-  ray:         { interceptor: true, size: 19.6, glow: 0x5ae8ff, tint: 0x3b7fa8, role: 'agile' },
-  // Elites — detailed Quaternius & Sci-Fi Essentials fighters (nose faces -z)
-  strafer:     { path: 'ships/striker',                size: 21.8, rotY: Math.PI, glow: 0xff7b4d, tint: 0xa44058, role: 'agile' },
-  seeker:      { path: 'ships/zenith',                 size: 20.8, rotY: Math.PI, glow: 0x72ffc8, tint: 0x326b7c, role: 'agile' },
-  sniper:      { path: 'ships/omen',                   size: 21.2, rotY: Math.PI, glow: 0x59c6ff, tint: 0x3b5882, role: 'tech' },
-  bomber:      { path: 'ships/dispatcher',             size: 25.5, rotY: Math.PI, glow: 0xff8533, tint: 0x5c4654, role: 'heavy' },
+  drone:       { size: 15.4, glow: 0xff8a4c, tint: 0x526488, role: 'agile' },
+  lancer:      { size: 18.4, glow: 0xff5252, tint: 0xb83848, role: 'agile' },
+  ray:         { size: 19.6, glow: 0x5ae8ff, tint: 0x3b7fa8, role: 'agile' },
+  // Flight 33 dynamics use the same mount sizes and team signals.
+  strafer:     { size: 21.8, glow: 0xff7b4d, tint: 0xa44058, role: 'agile' },
+  seeker:      { size: 20.8, glow: 0x72ffc8, tint: 0x326b7c, role: 'agile' },
+  sniper:      { size: 21.2, glow: 0x59c6ff, tint: 0x3b5882, role: 'tech' },
+  bomber:      { size: 25.5, glow: 0xff8533, tint: 0x5c4654, role: 'heavy' },
   skyraider:   { path: 'external/aero_airship',        size: 30.0, rotY: Math.PI, glow: 0xff9a4c, tint: 0x4c5870, role: 'heavy' },
-  relaydrone:  { path: 'external/scifi_drone',         size: 18.6, rotY: Math.PI, glow: 0xff45a8, tint: 0x623b7c, role: 'tech' },
+  relaydrone:  { size: 18.6, glow: 0xff45a8, tint: 0x623b7c, role: 'tech' },
   gunship:     { path: 'ships/executioner',            size: 28.0, rotY: Math.PI, glow: 0xff4930, tint: 0x743848, role: 'heavy' },
   carrier:     { path: 'ships/imperial',               size: 32.0, rotY: Math.PI, glow: 0xff9e4a, tint: 0x4b5c7a, role: 'heavy' },
   saucer:      { path: 'ships/pancake',                size: 23.0, rotY: Math.PI, glow: 0x80ffe4, tint: 0x5a748e, role: 'tech' },
   // Iconic procedural concept-art pod (articulated armoured petals + hot magenta core) & spiked mine
   pod:         { path: 'props/machine_wireless',       size: 16.8, glow: 0xff3d8f, procedural: true, role: 'tech' },
   mine:        { path: 'debris/crystals',              size: 12.2, glow: 0xff2848, procedural: true, role: 'mine' },
-  // Ground & surface units — big enough to read clearly from flight altitude
-  hovertank:   { path: 'props/craft_speederb',         size: 21.4, ground: true, tint: 0x4d6070 },
-  launcher:    { path: 'props/rocket_basea',           size: 19.2, ground: true, tint: 0x58664e },
-  // Expansion pack — Quaternius Sci-Fi Essentials + Ultimate Space Kit + Kenney Pirate Kit
-  scout:       { path: 'expansion/Enemy_EyeDrone',     ext: 'gltf', size: 21.2, rotY: Math.PI, glow: 0xff485e, tint: 0x524668, role: 'tech' },
-  fighter:     { path: 'expansion/Enemy_Flying',       ext: 'gltf', size: 25.4, rotY: Math.PI, glow: 0xff8638, tint: 0x8c3c44, role: 'agile' },
-  skytalon:    { path: 'external/sky_talon',           ext: 'glb',  size: 24.0, rotY: Math.PI, glow: 0xffbe4d, tint: 0xd94834, role: 'agile' },
-  harrier:     { path: 'ships/challenger',             size: 24.2, rotY: Math.PI, glow: 0xff4868, tint: 0x9c324a, role: 'agile' },
-  phantom:     { path: 'ships/spitfire',               size: 23.0, rotY: Math.PI, glow: 0x9d72ff, tint: 0x4e367a, role: 'tech' },
+  // Expansion aircraft, heavy walkers and ships
+  scout:       { size: 21.2, glow: 0xff485e, tint: 0x524668, role: 'tech' },
+  fighter:     { size: 25.4, glow: 0xff8638, tint: 0x8c3c44, role: 'agile' },
+  skytalon:    { size: 24.0, glow: 0xffbe4d, tint: 0xd94834, role: 'agile' },
+  harrier:     { size: 24.2, glow: 0xff4868, tint: 0x9c324a, role: 'agile' },
+  phantom:     { size: 23.0, glow: 0x9d72ff, tint: 0x4e367a, role: 'tech' },
   dreadwing:   { path: 'ships/insurgent',              size: 33.5, rotY: Math.PI, glow: 0xb082ff, procedural: true, role: 'heavy' },
-  quadtank:    { path: 'expansion/Enemy_QuadShell',    ext: 'gltf', size: 22.8, rotY: Math.PI, ground: true, tint: 0x5a5248 },
-  trilobite:   { path: 'expansion/Enemy_Trilobite',    ext: 'gltf', size: 23.6, rotY: Math.PI, ground: true, tint: 0x5c3c4c },
   mech:        { path: 'expansion/Enemy_Large',        ext: 'gltf', size: 28.5, rotY: Math.PI, ground: true, tint: 0x644852 },
-  cannon:      { path: 'expansion/cannon-mobile',      ext: 'glb',  size: 17.4, ground: true },
-  shorecannon: { path: 'expansion/cannon',             ext: 'glb',  size: 16.4, ground: true },
   gunboat:     { path: 'expansion/ship-large',         ext: 'glb',  size: 39.5, ground: true },
   frigate:     { path: 'expansion/ship-pirate-large',  ext: 'glb',  size: 49.5, ground: true },
 };
@@ -128,7 +121,7 @@ export function normalizeImportedMaterial(material, opts = {}) {
 {
   const loader = new GLTFLoader();
   for (const [type, def] of Object.entries(MODEL_DEFS)) {
-    if (def.procedural || def.interceptor) continue;
+    if (def.procedural || isFighter(type)) continue;
     const ext = def.ext || (def.path.startsWith('ships/') ? 'gltf' : 'glb');
     loader.load(`./assets/models/${def.path}.${ext}`, (gltf) => {
       const obj = gltf.scene;
@@ -686,18 +679,10 @@ function addCombatFrame(wrap, type, def) {
     visor.position.set(0, s * 0.205, -s * 0.175);
     frame.add(visor);
 
-    // Spinning dorsal AWACS radar dish atop the heavy warship bridge!
-    const radar = new THREE.Group();
-    radar.name = 'combatRadar';
-    radar.position.set(0, s * 0.275, -s * 0.08);
-    const mast = new THREE.Mesh(new THREE.CylinderGeometry(s * 0.012, s * 0.018, s * 0.07, 16), armorMat);
-    radar.add(mast);
-    const dish = new THREE.Mesh(new THREE.BoxGeometry(s * 0.14, s * 0.028, s * 0.022), hazardMat);
-    dish.position.y = s * 0.04;
-    radar.add(dish);
-    const dishTip = new THREE.Mesh(new THREE.BoxGeometry(s * 0.15, s * 0.012, s * 0.012), trimLit);
-    dishTip.position.y = s * 0.04;
-    radar.add(dishTip);
+    // Rotating slotted antenna seated on the bridge.
+    const radar = scanBar();
+    radar.scale.setScalar(s * .043);
+    radar.position.set(0, s * .234, -s * .08);
     frame.add(radar);
 
     for (const side of [-1, 1]) {
@@ -728,10 +713,7 @@ function addCombatFrame(wrap, type, def) {
     frame.add(reactorHalo);
   }
 
-  frame.userData.visual = { engineGlows, engineCollars, enginePlumes, warningLights, damageSmoke, accent };
   wrap.add(frame);
-  wrap.userData.combatFrame = frame;
-  wrap.userData.combatVisual = frame.userData.visual;
 }
 
 /**
@@ -762,18 +744,10 @@ function addGroundCombatFrame(wrap, type, def) {
   ring.position.set(0, sensorY, -s * 0.26);
   frame.add(ring);
 
-  // Rotating fire-control radar crossbar atop ground batteries & warships!
-  const radar = new THREE.Group();
-  radar.name = 'combatRadar';
-  radar.position.set(0, isNaval ? s * 0.54 : s * 0.62, s * 0.06);
-  const mast = new THREE.Mesh(new THREE.CylinderGeometry(s * 0.016, s * 0.024, s * 0.14, 16), darkMat);
-  radar.add(mast);
-  const bar = new THREE.Mesh(new THREE.BoxGeometry(s * 0.22, s * 0.032, s * 0.026), hazardMat);
-  bar.position.y = s * 0.06;
-  radar.add(bar);
-  const strip = new THREE.Mesh(new THREE.BoxGeometry(s * 0.23, s * 0.014, s * 0.016), litMat);
-  strip.position.y = s * 0.06;
-  radar.add(strip);
+  // Match the stalk to the deck of the imported hull.
+  const radar = scanBar();
+  radar.scale.setScalar(s * .068);
+  radar.position.set(0, isNaval ? s * .47 : s * .55, s * .06);
   frame.add(radar);
 
   const weaponGlows = [];
@@ -793,10 +767,7 @@ function addGroundCombatFrame(wrap, type, def) {
     warningLights.push(w);
   }
 
-  frame.userData.visual = { engineGlows: [], engineCollars: [], enginePlumes: [], warningLights, weaponGlows, accent };
   wrap.add(frame);
-  wrap.userData.combatFrame = frame;
-  wrap.userData.combatVisual = frame.userData.visual;
 }
 
 /* ============ PLAYER ARWING & SQUADRON VARIANTS (Hero / Hunter / Escort / Ace / Rival) ============ */
@@ -1778,109 +1749,11 @@ export function buildFlak() {
 }
 
 /** AEGIS AA BATTERY — broad strategic fixed anti-air base */
-export function buildAABattery() {
-  const g = new THREE.Group();
-  const armour = toonMat(0x4a505a, { map: shipArmorTex, flat: true, emissive: 0x141820, emissiveIntensity: 0.35 });
-  const armourLight = toonMat(0x6b747d, { map: shipArmorTex, flat: true, emissive: 0x1a2028, emissiveIntensity: 0.30 });
-  const dark = toonMat(0x222832, { map: shipArmorTex, flat: true });
-  const warning = toonMat(0x2a1d1c, { emissive: 0xff6438, emissiveIntensity: 1.35, flat: true });
-  const sensorMat = toonMat(0x17212a, { emissive: 0xff9a46, emissiveIntensity: 1.65, flat: true });
+export function buildAABattery() { return platform('aabattery'); }
+export function buildHovertank() { return platform('hovertank'); }
 
-  const foundation = new THREE.Mesh(new THREE.CylinderGeometry(9.2, 11.6, 3.3, 8), dark);
-  foundation.position.y = 1.65; g.add(foundation, perimeter());
-  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(7.8, 9.5, 2.9, 8), armour);
-  plinth.position.y = 4.45; g.add(plinth);
-  const deck = new THREE.Mesh(new THREE.CylinderGeometry(6.6, 7.9, 1.35, 10), armourLight);
-  deck.position.y = 6.45; g.add(deck);
-  for (let i = 0; i < 8; i++) {
-    const a = i / 8 * TAU;
-    const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.50, 0.50, 0.35, 6), warning);
-    bolt.rotation.x = Math.PI / 2; bolt.position.set(Math.cos(a) * 8.5, 3.4, Math.sin(a) * 8.5); g.add(bolt);
-  }
+export function buildLauncher() { return platform('launcher'); }
 
-  const head = new THREE.Group(); head.position.y = 6.95; g.add(head);
-  const housing = taperBox(7.6, 2.8, 8.8, 3.2, 7.2, 0x4a505a, { map: shipArmorTex, topPinch: 0.85 });
-  housing.position.y = 1.7; head.add(housing);
-  const yoke = new THREE.Mesh(new THREE.CylinderGeometry(2.9, 3.5, 1.8, 10), dark);
-  yoke.position.y = 3.25; head.add(yoke);
-  const sensor = new THREE.Mesh(new THREE.SphereGeometry(1.7, 10, 7), sensorMat);
-  sensor.scale.set(1.0, 0.76, 0.58); sensor.position.set(0, 4.1, -3.5); head.add(sensor);
-  const sensorHalo = new THREE.Mesh(new THREE.TorusGeometry(2.1, 0.19, 5, 12), warning);
-  sensorHalo.rotation.x = Math.PI / 2; sensorHalo.position.set(0, 4.1, -3.65); head.add(sensorHalo);
-
-  for (const side of [-1, 1]) {
-    const mount = new THREE.Mesh(new THREE.BoxGeometry(1.9, 2.2, 4.2), armourLight);
-    mount.position.set(side * 2.85, 3.1, -1.0); head.add(mount);
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.58, 9.8, 7), dark);
-    barrel.rotation.x = Math.PI * 0.68; barrel.position.set(side * 2.85, 5.5, -4.45); head.add(barrel);
-    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.68, 0.72, 7), warning);
-    collar.rotation.x = Math.PI * 0.68; collar.position.set(side * 2.85, 6.15, -5.65); head.add(collar);
-  }
-  const muzzle = new THREE.Group(); muzzle.position.set(0, 8.2, -7.8); head.add(muzzle);
-
-  const radar = new THREE.Group(); radar.position.set(0, 5.0, 1.55); head.add(radar);
-  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.44, 5.7, 7), armourLight);
-  mast.position.y = 2.85; radar.add(mast);
-  const dish = radarDish();
-  dish.position.y = 5.7;
-  dish.scale.setScalar(.91);
-  radar.add(dish);
-
-  for (const side of [-1, 1]) {
-    const cell = new THREE.Mesh(new THREE.BoxGeometry(3.1, 4.3, 3.8), dark);
-    cell.position.set(side * 6.9, 5.55, 1.2); g.add(cell);
-    for (let i = 0; i < 3; i++) {
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.54, 0.54, 0.36, 6), warning);
-      cap.rotation.x = Math.PI / 2; cap.position.set(side * 6.9 + (i - 1) * 0.84, 6.45, -0.75); g.add(cap);
-    }
-  }
-  const glow = glowSprite(0xff7a42, 3.8); glow.position.set(0, 10.9, -3.6); head.add(glow);
-  g.userData.glow = glow; g.userData.head = head; g.userData.radar = radar;
-  g.userData.sensorMat = sensorMat; g.userData.muzzle = muzzle;
-  return g;
-}
-
-export function buildHovertank() {
-  const g = new THREE.Group();
-  const skirt = taperBox(7.2, 1.2, 8.2, 1.3, 9.8, 0x242e38, { map: shipArmorTex, topPinch: 0.92 });
-  skirt.position.y = 2.1; g.add(skirt);
-  const hull = taperBox(6.2, 2.0, 7.2, 2.3, 9.2, 0x42505c, { map: shipArmorTex, topPinch: 0.82 });
-  hull.position.y = 3.35; g.add(hull);
-  for (const sx of [1, -1]) for (const sz of [-3, 3]) {
-    const th = glowSprite(0x59c6ff, 2.6); th.position.set(sx * 2.9, 1.3, sz); g.add(th);
-  }
-  const turret = new THREE.Group(); turret.position.set(0, 4.85, 0); g.add(turret);
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(2.15, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), toonMat(0x52626e, { map: shipArmorTex, flat: true })); turret.add(dome);
-  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.50, 5.2, 16), toonMat(0x1a2026)); barrel.rotation.x = Math.PI / 2; barrel.position.z = -2.6; turret.add(barrel);
-  const eye = glowSprite(0xff6a3e, 2.8); eye.position.set(0, 0.65, -1.0); turret.add(eye);
-  g.userData.glow = eye; g.userData.turret = turret;
-  g.userData.meshScale = 1.20;
-  const shieldBand = shield(10, 2.04);
-  shieldBand.rotation.x = -Math.PI / 2;
-  shieldBand.position.y = 0.2;
-  turret.add(shieldBand);
-  return g;
-}
-
-export function buildLauncher() {
-  const g = new THREE.Group();
-  const base = taperBox(4.8, 2.3, 5.8, 2.6, 6.6, 0x485440, { map: shipArmorTex }); base.position.y = 1.25; g.add(base);
-  const rack = new THREE.Group(); rack.position.set(0, 2.95, 0.6); rack.rotation.x = -0.7; g.add(rack);
-  rack.add(box(4.8, 2.5, 3.6, 0x323c2d, { map: shipArmorTex, flat: true }));
-  for (const sx of [1, -1]) for (const sy of [0.82, -0.82]) {
-    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.50, 0.50, 3.8, 7), toonMat(0x242c20));
-    tube.rotation.x = Math.PI / 2; tube.position.set(sx * 1.25, sy, -0.95); rack.add(tube);
-    const tip = glowSprite(0xff7a3a, 1.65); tip.position.set(sx * 1.25, sy, -2.85); rack.add(tip);
-  }
-  const glow = glowSprite(0xffa030, 2.6); glow.position.set(0, 3.3, 0.6); g.add(glow);
-  g.userData.glow = glow; g.userData.rack = rack;
-  g.userData.meshScale = 1.20;
-  return g;
-}
-
-/* ============ HARD-SURFACE SCULPTING PRIMITIVES & MECHANICAL SUB-ASSEMBLIES ============ */
-
-/** True chamfered polygonal 3D airfoil / armor plate extruded along Z and centered at z = 0. */
 function extrudeBevel(pts, depth, mat, opts = {}) {
   const shape = new THREE.Shape();
   shape.moveTo(pts[0][0], pts[0][1]);
@@ -2698,6 +2571,7 @@ export function buildScorpion() {
 function cacheTemplate(type,wrap) {
   wrap.traverse(o=>{
     if (o.geometry) o.geometry.userData.shared=true;
+    if (o.isSkinnedMesh) wrap.userData.hasSkeleton=true;
     if (o.material) {
       for (const mat of (Array.isArray(o.material)?o.material:[o.material])) mat.userData.shared=true;
     }
@@ -2705,11 +2579,14 @@ function cacheTemplate(type,wrap) {
   SHIP_MODELS[type]=wrap;
 }
 
+// Skinned imports must bind to the bones of the spawned instance.
+export function spawnHull(type){
+  const model=SHIP_MODELS[type];
+  return model.userData.hasSkeleton ? cloneRig(model) : model.clone(true);
+}
+
 // Install after the armour maps and mount materials have been initialised.
 for (const [type,def] of Object.entries(MODEL_DEFS)) {
-  if (!def.interceptor) continue;
-  const group=new THREE.Group();
-  group.add(interceptor(type,def.size,toonGradient()));
-  addCombatFrame(group,type,def);
-  cacheTemplate(type,group);
+  if (!isFighter(type)) continue;
+  cacheTemplate(type,flightEnemy(type,def,glowSprite));
 }

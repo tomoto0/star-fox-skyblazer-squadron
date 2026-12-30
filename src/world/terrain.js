@@ -2,7 +2,7 @@ import { lavaGLSL } from './volcano.mjs';
 import { formation, weathering, stoneFinish, reliefMap } from './bedrock.mjs';
 import { ringPierOffset, rimSegments } from '../game/contact.mjs';
 import { serviceDrum } from './utilityWorks.mjs';
-import { radarDish, controlBlock, shieldBattery } from './relay.mjs';
+import { radarDish, controlBlock, shieldBattery, scanBar, turnArray } from './relay.mjs';
 import { makeCourse, sectionType, courseContact, advanceCourse, animateCourse, markScrape, flightLine } from './course.mjs';
 import { skyNoise } from './skyMeshes.mjs';
 import { meadow, cataract, skerries } from './ecology.mjs';
@@ -3579,10 +3579,9 @@ export class Terrain {
     cabin.position.set(0, bridgeY + 7.2, 0); g.add(cabin);
     const cabinRoof = new THREE.Mesh(new THREE.BoxGeometry(26, 1.4, 10.6), darkMat);
     cabinRoof.position.set(0, bridgeY + 11.4, 0); g.add(cabinRoof);
-    const radar = new THREE.Group();
-    radar.position.set(0, bridgeY + 14.4, 0);
-    radar.add(new THREE.Mesh(new THREE.BoxGeometry(10.5, 1.6, 0.8), armorMat));
-    radar.add(new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.55, 1.0), glowMat));
+    const radar = scanBar();
+    radar.scale.set(3,1.45,1.95);
+    radar.position.set(0, bridgeY + 12.09, 0);
     g.add(radar);
     this.rotors.push({ chunk, obj: radar, speed: 0.9 });
 
@@ -3782,7 +3781,8 @@ export class Terrain {
     }
     if (animateAmbient && this.rotors.length) {
       for (const r of this.rotors) {
-        if (r.chunk.visible && r.obj) r.obj.rotation.y += ambientDt * r.speed;
+        if (!r.chunk.visible || !r.obj) continue;
+        turnArray(r.obj, ambientDt * r.speed);
       }
     }
     for (const mark of this.impactMarks) {

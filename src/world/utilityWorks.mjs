@@ -1,3 +1,4 @@
+import { assembly, casting } from '../refit/workshop.mjs';
 import { machine } from '../refit/machining.mjs';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -86,22 +87,47 @@ export function opsWorks(){
 // lugs at the rim. The assembly rotates about the existing azimuth axis.
 export function dishRig(){
   return machine('Parabolic array feed and drive',m=>{
-    m.hoop(iron,0,0,-.46,1.09,.25,.29,24);
-    m.hoop(steel,0,0,-.19,1.76,.11,.12,32);
-    for(let j=0;j<12;j++){
-      const a=j*tau/12,dx=Math.cos(a),dy=Math.sin(a);
-      const hub=[dx*.77,dy*.77,-.66];
-      const rim=[dx*2.91,dy*2.91,.89];
-      m.pipe(j%3?steel:chrome,hub,rim,.062,6);
-      m.pipe(iron,[1.71*dx,1.71*dy,-.21],rim,.063,6);
-      m.pipe(steel,[1.71*dx,1.71*dy,-.21],[dx*1.57,dy*1.57,.32],.042,6);
-      if(j%3===0)m.pipe(iron,rim,[0,0,2.17],.039,6);
-      m.box(j%3?chrome:ochre,dx*2.94,dy*2.94,1,.27,.17,.24,a);
-      m.pin(shadow,dx*2.94,dy*2.94,1.12,.047,.074,6);
+    m.stamp(casting('Receiver'),0,0,2.175);
+    m.hoop(iron,0,0,-.46,1.09,.25,.29,32);
+    m.hoop(steel,0,0,-.19,1.76,.11,.12,48);
+    m.hoop(iron,0,0,.921,3.003,.079,.139,96);
+    m.hoop(chrome,0,0,.996,3.024,.055,.054,96);
+    const at=(a,r,z)=>[r*Math.cos(a),r*Math.sin(a),z];
+    for(let j=0;j<24;j++){
+      const a=j*tau/24,b=a+tau/24;
+      const rim=at(a,2.988,.932),seat=at(a,1.72,-.185);
+      m.pipe(iron,at(a,.653,-.471),rim,.048,6);
+      m.pipe(steel,at(a,.917,-.515),seat,.066,6);
+      m.pipe(j%2?iron:steel,seat,rim,.048,6);
+      m.pipe(iron,seat,at(b,2.42,.403),.037,5);
+      m.pipe(steel,at(b,2.42,.403),at(b,2.42,.639),.039,5);
+      if(j%6===0){
+        m.pipe(iron,rim,at(a,.269,2.095),.041,7);
+        m.pipe(steel,at(a,2.995,.928),at(a,2.537,1.119),.061,8);
+        m.pipe(chrome,at(a,2.578,1.106),at(a,.261,2.093),.019,6);
+      }
+      m.box(j%3?chrome:ochre,rim[0],rim[1],.965,.233,.141,.142,a);
+      m.pin(shadow,rim[0],rim[1],1.031,.041,.046,6);
     }
     for(const s of [-1,1]){
       m.cable(bronze,[[s*.63,0,-.68],[s*1.49,-.45,-.64],[s*1.48,-.87,-.31],[s*1.04,-1.16,.25]],.064);
       m.pipe(iron,[s*.54,0,-.71],[s*1.91,0,-.71],.27,12);
+      m.stamp(casting('Hub'),s*1.912,0,-.71,.409,.409,.423,0,s*Math.PI/2);
+    }
+  });
+}
+
+export function forkMount(){
+  return assembly('Elevation yoke',ochre,steel,({pipe,drum,box,fit,cable})=>{
+    drum(iron,0,.325,0,2.241,.723,24,1.892);
+    drum(ochre,0,.754,0,1.928,.136);
+    for(const s of [-1,1]){
+      const seat=[s*2.953,4.654,-1.004];
+      pipe(steel,[s*.82,.468,0],seat,.584,8,.358);
+      pipe(iron,[s*1.471,.379,-.155],[s*3.12,4.562,-1.062],.318,8,.274);
+      fit('Hub',s*3.179,4.667,-1,.667,.667,.92,0,s*Math.PI/2);
+      box(ochre,s*2.181,3.22,-.764,.623,.532,.764,-s*.56);
+      cable(shadow,[[s*1.13,.584,.451],[s*2.328,2.02,-.088],[s*2.952,4.203,-.871]],.114);
     }
   });
 }

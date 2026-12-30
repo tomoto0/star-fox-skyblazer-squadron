@@ -1,3 +1,4 @@
+import { platform } from '../refit/battalion.mjs';
 import { hulls } from '../game/breakup.mjs';
 import { pursuitDepth } from '../game/drive.mjs';
 import { DRIFT, burstRoom } from '../game/ordnance.mjs';
@@ -11,8 +12,8 @@ import { buildSkate, buildWeaver } from '../refit/polarFleet.mjs';
 import { DECK_HEIGHT, emplacement } from '../refit/emplacement.mjs';
 import { refineEnemy } from '../refit/armor.js';
 import * as THREE from 'three';
-import { buildDrone, buildLancer, buildPod, buildTurret, buildMine, buildRay, buildGunship, buildSeeker, buildSniper, buildStrafer, buildBomber, buildFlak, buildAABattery, buildHovertank, buildLauncher, buildSaucer, buildCarrier, buildSiegeCarrier, buildBreacher, buildValkyrie, buildVanguard, buildKraken, buildSilo, buildWyrm, buildScorpion, SHIP_MODELS } from './shipFactory.js';
-import { rand, pick, clamp, damp, TAU, _v1, _v2, dotTexture, toonGradient } from '../core/util.js';
+import { buildDrone, buildLancer, buildPod, buildMine, buildRay, buildGunship, buildSeeker, buildSniper, buildStrafer, buildBomber, buildAABattery, buildHovertank, buildLauncher, buildSaucer, buildCarrier, buildSiegeCarrier, buildBreacher, buildValkyrie, buildVanguard, buildKraken, buildSilo, buildWyrm, buildScorpion, spawnHull, SHIP_MODELS } from './shipFactory.js';
+import { rand, pick, clamp, damp, TAU, _v1, _v2, dotTexture } from '../core/util.js';
 import { PLAYER_Z } from './player.js';
 import { audio } from '../core/audio.js';
 
@@ -78,14 +79,15 @@ fullGame: Object.assign(STATS,{
 });
 
 const BUILDERS = {
-  drone: buildDrone, lancer: buildLancer, pod: buildPod, turret: () => emplacement(false,toonGradient()), mine: buildMine, ray: buildRay,
+  drone: buildDrone, lancer: buildLancer, pod: buildPod, turret: () => emplacement(false), mine: buildMine, ray: buildRay,
   gunship: buildGunship, seeker: buildSeeker, sniper: buildSniper,
-  strafer: buildStrafer, bomber: buildBomber, flak: () => emplacement(true,toonGradient()), aabattery: buildAABattery, hovertank: buildHovertank, launcher: buildLauncher,
+  strafer: buildStrafer, bomber: buildBomber, flak: () => emplacement(true), aabattery: buildAABattery, hovertank: buildHovertank, launcher: buildLauncher,
   saucer: buildSaucer, carrier: buildCarrier,
   skyraider: buildCarrier, relaydrone: buildDrone,
   scout: buildDrone, fighter: buildStrafer, skytalon: buildStrafer, harrier: buildLancer, phantom: buildSeeker, dreadwing: buildSiegeCarrier,
-  quadtank: buildHovertank, trilobite: buildFlak,
-  cannon: buildFlak, shorecannon: buildTurret, gunboat: buildCarrier, frigate: buildCarrier, mech: buildLauncher,
+  quadtank: () => platform('quadtank'), trilobite: () => platform('trilobite'),
+  cannon: () => platform('cannon'), shorecannon: () => platform('shorecannon'),
+  gunboat: buildCarrier, frigate: buildCarrier, mech: buildLauncher,
   siegecarrier: buildSiegeCarrier,
   breacher: buildBreacher, valkyrie: buildValkyrie, vanguard: buildVanguard,
   kraken: buildKraken, silo: buildSilo, wyrm: buildWyrm, scorpion: buildScorpion,
@@ -199,9 +201,13 @@ export class Enemies {
   /** immediately spawn one enemy */
   spawn(type, opts = {}) {
     const st = STATS[type];
-    const mesh = SHIP_MODELS[type] ? SHIP_MODELS[type].clone(true) : BUILDERS[type]();
+    const mesh = SHIP_MODELS[type] ? spawnHull(type) : BUILDERS[type]();
     mesh.userData.refined = refineEnemy(mesh);
-    mesh.traverse((o) => o.layers.enable(1));
+    const rotors=[];
+    mesh.traverse((o) => {
+      o.layers.enable(1);
+      if (o.name==='Lift rotor') rotors.push(o);
+    });
     this.scene.add(mesh);
 
     const w = this.difficultyWave;
@@ -216,7 +222,7 @@ export class Enemies {
       : 1.20;
     const hitRadius = st.r * (0.5 + 0.5 * sizeMul);
     const e = {
-      type, mesh, alive: true, dying: false,
+      type, mesh, rotors, alive: true, dying: false,
       run:opts.run ?? null,
       tier: st.tier ?? 'small',
       hp: hpVal, maxHp: hpVal,
@@ -318,7 +324,7 @@ export class Enemies {
     if (type === 'silo' && mesh.userData.hatch) {
       mesh.userData.hatch.position.y = (0.2 - mesh.position.y) / (e.baseScale || 1);
     }
-    if (mesh.userData.gunnery) {
+    if (type === 'turret' || type === 'flak') {
       // Original spawn heights were waterline offsets. Centre the target
       // marker, laser and ram volumes on the swivel instead of the footing.
       mesh.position.y=e.y0=Math.max(0,e.y0-2)+DECK_HEIGHT*e.baseScale;
@@ -334,7 +340,14 @@ export class Enemies {
         wingL: null, wingR: null, damageSmoke: null,
       };
       frame.traverse((n) => {
-        if (n.name === 'combatEngineGlow') visual.engineGlows.push(n);
+        // Thruster opacity, sight charge and damage strobes are per pilot.
+        // Keep rigid geometry and non-animated materials shared.
+        if (mesh.userData.fighter && (n.isSprite || n.name === 'combatSensorRing')) {
+          n.material = n.material.clone();
+          n.material.userData.shared = false;
+        }
+        if (n.name === 'Near-field fittings') visual.detail=n;
+        else if (n.name === 'combatEngineGlow') visual.engineGlows.push(n);
         else if (n.name === 'combatEngineCollar') visual.engineCollars.push(n);
         else if (n.name === 'combatEnginePlume') visual.enginePlumes.push(n);
         else if (n.name === 'combatWarningLight') visual.warningLights.push(n);
@@ -1393,35 +1406,22 @@ export class Enemies {
           break;
         }
         case 'aabattery': {
-          const head = e.mesh.userData.head;
-          const radar = e.mesh.userData.radar;
-          const sensorMat = e.mesh.userData.sensorMat;
-          _v1.copy(this._targetPosition(e, player, _v1)).sub(p);
-          if (head) {
-            head.rotation.y = damp(head.rotation.y, Math.atan2(_v1.x, _v1.z) + Math.PI, 3.2, dt);
-            const pitch = clamp(Math.atan2(_v1.y, Math.hypot(_v1.x, _v1.z)) * 0.42, -0.26, 0.28);
-            head.rotation.x = damp(head.rotation.x, pitch, 2.8, dt);
-          }
-          if (radar) radar.rotation.y += dt * (1.35 + (e.fireCd < 0.48 ? 3.8 : 0));
-          if (sensorMat?.emissive) sensorMat.emissiveIntensity = e.fireCd < 0.48 ? 2.35 : 1.25 + Math.sin(e.age * 3.2) * 0.16;
           e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -290 && p.z < -30) {
             e.fireCd = rand(2.4, 3.3);
-            const muzzle = e.mesh.userData.muzzle;
-            const origin = muzzle ? muzzle.getWorldPosition(_v2).clone() : p.clone().add(new THREE.Vector3(0, 9, -5));
             const atk = e.attackIdx++ % 3;
             if (atk === 0) {
               const shots = this.difficultyWave >= 8 ? 3 : 2;
               for (let k = 0; k < shots; k++) {
-                if (k === 0) this._aimedShot(e, player, proj, 'flak', 1.4, origin);
-                else this._scheduleShot(k * 0.19, () => e.alive && !e.dying && this._aimedShot(e, player, proj, 'flak', 1.4, origin));
+                if (k === 0) this._aimedShot(e, player, proj, 'flak', 1.4);
+                else this._scheduleShot(k * 0.19, () => e.alive && !e.dying && this._aimedShot(e, player, proj, 'flak', 1.4));
               }
             } else if (atk === 1) {
               // Twin airburst anti-air cluster shells!
-              this._fireFan(e, player, proj, 'cluster', 2, 22, 0, origin);
+              this._fireFan(e, player, proj, 'cluster', 2, 22, 0);
             } else {
               // Side-cell SAM curving swarm missile launch!
-              this._fireSwarmFan(e, player, proj, 3, 32, origin);
+              this._fireSwarmFan(e, player, proj, 3, 32);
             }
           }
           break;
@@ -1433,14 +1433,12 @@ export class Enemies {
           p.x = e.x0 + burst * (e.amp + 12);
           p.y = e.y0 + Math.sin(e.age * 3.4) * 0.65;
           e.mesh.rotation.z = clamp((prevX - p.x) * 1.4, -0.24, 0.24);
-          const turret = e.mesh.userData.turret;
-          if (turret) { _v1.set(player.x, player.y, PLAYER_Z).sub(p); turret.rotation.y = damp(turret.rotation.y, Math.atan2(_v1.x, _v1.z) + Math.PI, 5, dt); }
           e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -280 && p.z < -28) {
             e.fireCd = rand(1.75, 2.45);
             const atk = e.attackIdx++ % 3;
             if (atk === 0) {
-              for (let k = -1; k <= 1; k += 2) { _v1.set(player.x + k * 18, player.y, PLAYER_Z).sub(p); proj.fireEnemy(p.clone(), _v1.clone(), 'heavy'); }
+              this._fireTankPair(gun, player, proj);
             } else if (atk === 1) {
               // Parabolic hover-artillery mortar pair!
               this._fireMortarSalvo(e, player, proj, 2);
@@ -1452,27 +1450,24 @@ export class Enemies {
           break;
         }
         case 'launcher': {
-          const rack = e.mesh.userData.rack;
-          if (rack) rack.rotation.z = Math.sin(e.age * 1.5) * 0.12;
           e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -280 && p.z < -28) {
             e.fireCd = rand(2.7, 3.6);
             const atk = e.attackIdx++ % 3;
-            const origin = new THREE.Vector3(p.x, p.y + 3.5, p.z);
             if (atk === 0) {
               const missiles = this.difficultyWave >= 8 ? 3 : 2;
               for (let k = 0; k < missiles; k++) this._scheduleShot(k * 0.22, () => {
                 if (!e.alive || e.dying) return;
-                _v2.set(p.x + rand(-2, 2), p.y + 3, p.z);
-                _v1.set(player.x, player.y, PLAYER_Z).sub(_v2);
-                proj.fireEnemy(_v2.clone(), _v1.clone(), 'missile');
+                const port = gun.sight();
+                _v1.set(player.x, player.y, PLAYER_Z).sub(port);
+                if (proj.fireEnemy(port, _v1, 'missile')) gun.recoil();
               });
             } else if (atk === 1) {
               // 4-pod Macross curving swarm fan!
-              this._fireSwarmFan(e, player, proj, 4, 34, origin);
+              this._fireSwarmFan(e, player, proj, 4, 34);
             } else {
               // Twin violet pursuit seeker orbs!
-              this._fireFan(e, player, proj, 'pursuit', 2, 34, 8, origin);
+              this._fireFan(e, player, proj, 'pursuit', 2, 34, 8);
             }
           }
           break;
@@ -1799,14 +1794,12 @@ export class Enemies {
           p.x = e.x0 + Math.sin(e.age * 0.62 + e.phase) * (e.amp + 10);
           p.y = e.y0 + Math.sin(e.age * 2.8) * 0.55;
           e.mesh.rotation.z = clamp((prevX - p.x) * 1.1, -0.18, 0.18);
-          _v1.set(player.x, player.y, PLAYER_Z).sub(p);
-          e.mesh.rotation.y = damp(e.mesh.rotation.y, Math.atan2(_v1.x, _v1.z) + Math.PI, 2.4, dt);
           e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -280 && p.z < -28) {
             e.fireCd = rand(1.9, 2.75);
             const atk = e.attackIdx++ % 3;
             if (atk === 0) {
-              for (let k = -1; k <= 1; k += 2) { _v2.set(player.x + k * 18, player.y, PLAYER_Z).sub(p); proj.fireEnemy(p.clone(), _v2.clone(), 'heavy'); }
+              this._fireTankPair(gun, player, proj);
             } else if (atk === 1) {
               this._fireMortarSalvo(e, player, proj, 3);
             } else {
@@ -1819,8 +1812,6 @@ export class Enemies {
         case 'trilobite':
         case 'cannon':
         case 'shorecannon': {
-          _v1.set(player.x, player.y, PLAYER_Z).sub(p);
-          e.mesh.rotation.y = damp(e.mesh.rotation.y, Math.atan2(_v1.x, _v1.z) + Math.PI, 2.6, dt);
           e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -280 && p.z < -28) {
             const heavy = e.type === 'trilobite';
@@ -2909,6 +2900,14 @@ export class Enemies {
       : out.set(player.x, player.y, PLAYER_Z);
   }
 
+  _fireTankPair(gun, player, proj) {
+    for (let k = -1; k <= 1; k += 2) {
+      const port = gun.sight();
+      _v1.set(player.x + k * 18, player.y, PLAYER_Z).sub(port);
+      if (proj.fireEnemy(port, _v1, 'heavy')) gun.recoil();
+    }
+  }
+
   _aimedShot(e, player, proj, type = 'orb', leadMul = 1, origin = null, extra = null) {
     const gun=e.mesh.userData.gunnery;
     const p = origin ?? gun?.sight() ?? e.mesh.position;
@@ -3028,14 +3027,16 @@ export class Enemies {
 
   /** Macross-style outward-curving micro-missile `swarm` fan! */
   _fireSwarmFan(e, player, proj, count = 3, spreadX = 32, origin = null) {
-    const p = origin ?? e.mesh.position;
+    const gun=e.mesh.userData.gunnery;
+    const p = origin ?? gun?.sight() ?? e.mesh.position;
     if (!burstRoom(PLAYER_Z-p.z,BULLET.swarm.speed,this._drift)) return;
     const half = (count - 1) * 0.5;
     for (let k = 0; k < count; k++) {
       const off = count === 1 ? 0 : (k - half);
-      _v2.set(p.x + off * 3.5, p.y + Math.abs(off) * 1.6, p.z);
+      if (gun) _v2.copy(gun.sight());
+      else _v2.set(p.x + off * 3.5, p.y + Math.abs(off) * 1.6, p.z);
       _v1.set(player.x + off * spreadX, player.y + 10 + Math.abs(off) * 5, PLAYER_Z).sub(_v2);
-      proj.fireEnemy(_v2.clone(), _v1.clone(), 'swarm');
+      if (proj.fireEnemy(_v2, _v1, 'swarm')) gun?.recoil();
     }
   }
 
@@ -3053,11 +3054,18 @@ export class Enemies {
       }
     }
 
+    for (const fan of e.rotors) {
+      fan.rotation.z += Math.sign(fan.position.x) * (18 + 5 * Math.abs(e.mesh.rotation.z)) * dt;
+    }
     const v = e.visual;
     if (!v) return;
     const damage = clamp(1 - e.hp / Math.max(1, e.maxHp), 0, 1);
     const flaring = e.rollBurst > 0 || e.evadeT > 0 || !e.lingering;
     const thrust = (flaring ? 1.12 : 0.90) + Math.sin(t * 24 + e.phase) * 0.12 + damage * 0.14;
+    if (v.detail) {
+      const range=game?._qualityIndex===2 ? 122 : 193;
+      v.detail.visible=e.mesh.position.z > -(range + (v.detail.visible?12:0));
+    }
     for (const glow of v.engineGlows) {
       const base = glow.userData.baseScale ?? (glow.userData.baseScale = glow.scale.x);
       glow.scale.setScalar(base * thrust);
@@ -3149,7 +3157,7 @@ export class Enemies {
           if (n.userData._em === undefined) {
             n.userData._em = n.material.emissive.getHex();
             n.userData._emi = n.material.emissiveIntensity;
-            n.material = n.material.clone();
+            if (n.material.userData.shared || !e.mesh.userData.fighter) n.material = n.material.clone();
             n.material.userData = { ...(n.material.userData || {}), shared: false, _clonedMat: true };
           }
           // Keep the markings and canopy visible under bloom. The impact
@@ -3220,6 +3228,7 @@ export class Enemies {
     this.scene.remove(e.mesh);
     // Dispose per-enemy cloned hit-flash materials, marker materials & procedural geometry (preserves shared GLB templates!)
     e.mesh.traverse((n) => {
+      if (n.isSkinnedMesh && e.mesh.userData.hasSkeleton) n.skeleton?.dispose();
       if (n.geometry && !n.geometry.userData?.shared) n.geometry.dispose?.();
       if (n.material) {
         const mats = Array.isArray(n.material) ? n.material : [n.material];

@@ -12,7 +12,7 @@
 |---|---|
 | 戦闘 | 通常射撃、チャージ／ロックオン、スマートボム、バレルロール、ブースト、ブレーキ、弱点を持つボス戦。 |
 | 僚機 | VEGA、NOVA、KITが独自の飛行・交戦AIで支援し、敵に狙われると救援対象になる。 |
-| 敵 | 空中ドローン、戦闘機、CC0航空機素材を統合したSky Talon、地上砲台、戦車、水上艦、ボスを収録。 |
+| 敵 | 空中ドローン、戦闘機、可動翼端を備えたSky Talon、地上砲台、戦車、水上艦、ボスを収録。 |
 | 対空基地 | **Aegis AA Interceptor Base** がユーザー機と僚機を追尾し、発光センサーと回転レーダーで攻撃予兆を示す。 |
 | 景観 | 水上の天然アーチ、段状の峡谷、柱状節理、氷塔、小惑星帯など。噴出口や落石の予告を読み、上下左右に回避する。 |
 | 演出 | Waveバナー、無線会話、コンボ、ポートレートHUD、撃墜VFX、BGM、効果音、ローカルランキング。 |
@@ -37,6 +37,13 @@ PORT=4173 node server.mjs
 ```
 
 `file://`から`index.html`を直接開く方式は、ES Modulesおよびアセット読み込みのためサポートしていません。動画の部分配信には付属の`server.mjs`を使用してください。`npm test`で戦闘バランス、衝突、3Dモデル、動画配信を検証できます。
+
+## Flight 33 · Interceptors, ground armour and radar
+
+- Thirteen aircraft use shared hulls with individual moving parts. Wingtips hinge at the outer spars, lift fans spin inside stationary ducts and the sights flash independently. Close passes reveal extra seams and fasteners. The distant silhouettes retain their weapon cues.
+- Seven ground vehicles and two fixed batteries have modelled turrets, optics, recoil slides and muzzle sockets. Shot origins follow the guns, including when a tank banks. The existing hit radii, health and damage values are unchanged.
+- Base radars have 72 curved panels, rear braces and a feed at the focus. The elevation pivots move with the reflector while the base stays fixed.
+- Open `tools/battalion.blend` to inspect ten individual parts. Run `blender -b -t 2 -P tools/battalion.py` to regenerate the Blender file and `src/refit/battalionData.mjs`. The game loads these meshes directly without Blender. Run `node --test tools/tests/flight33.mjs` to check geometry, shared buffers, aiming, recoil and radar movement.
 
 ## Flight 32 · Airframes, field supplies and guided rounds
 

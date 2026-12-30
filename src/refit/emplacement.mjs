@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { assembly } from './workshop.mjs';
 import { gunTube } from './artillery.mjs';
 
 const steel=0x596e85, edge=0xb8cbd2, dark=0x243143, coal=0x131e30, brass=0xd58538;
@@ -35,19 +36,60 @@ function bake(key,build) {
 // The elevation axis is also the combat pivot. Mounts extend down to
 // the shore, not upwards from an invisible target under the water.
 export const DECK_HEIGHT=5.45;
-export function emplacement(flak, gradientMap=null) {
+export function emplacement(flak) {
   const unit=new THREE.Group(), swivel=new THREE.Group(), cradle=new THREE.Group();
   const slide=new THREE.Group();
   unit.name=flak?'Quad flak platform':'Twin shore battery';
   unit.add(swivel);
   swivel.add(cradle);
   cradle.add(slide);
-  const skin=new THREE.MeshToonMaterial({vertexColors:true,gradientMap});
   const paint=flak?0xb65a29:0x396d94;
   const width=flak?3.05:1.84;
   const count=flak?4:2;
-  const addMesh=(parent,geo,mat=skin)=>{
-    const mesh=new THREE.Mesh(geo,mat);
+  // Keep the existing five draws and all four local pivot frames.
+  const addMesh=(parent,geo,mat=null)=>{
+    const part=parent===unit?'Plinth':parent===swivel?'Traverse':parent===cradle?'Cradle':'Barrels';
+    const mesh=mat ? new THREE.Mesh(geo,mat) : assembly(part+count,paint,steel,m=>{
+      m.stamp(geo,0,0,0);
+      const {fit,pipe,cable,box,drum,hoop}=m;
+      if(parent===unit){
+        for(let j=0;j<16;j++){
+          const a=j*Math.PI/8,u=Math.cos(a),v=Math.sin(a);
+          pipe(dark,[4.35*u,-2.62,4.35*v],[6.36*u,-4.29,6.36*v],.12,7);
+          drum(edge,5.71*u,-3.66,5.71*v,.166,.238,6);
+          if(j%2)continue;
+          const path=[];
+          for(let i=0;i<=4;i++){
+            const t=a+.14+.124*i;
+            path.push([6.614*Math.cos(t),-4.54,6.614*Math.sin(t)]);
+          }
+          cable(brass,path,.093,6);
+        }
+      }else if(parent===swivel){
+        for(const s of [-1,1]){
+          const x=s*(width+1.94);
+          fit('Hub',x,0,0,1.123,1.123,.88,0,s*Math.PI/2);
+          cable(brass,[[x,-.32,-.31],[x,-1.31,-1.29],[.88*x,-1.53,-1.96],[s*2,-1.75,-2.23]],.092);
+          pipe(edge,[x,-1.23,-1.02],[x,-.74,1.41],.146);
+        }
+      }else if(parent===cradle){
+        fit('Optic',0,.623,2.56,.741,.738,.678);
+        for(const s of [-1,1]){
+          const x=s*width;
+          fit('Louvre',x,flak?2.08:1.608,-.392,1.418,1.07,1.438);
+          for(const d of [-1,1]){
+            box(d<0?paint:edge,x+d*.63,.172,-2.82,.451,flak?2.88:1.846,.144);
+            pipe(brass,[x+d*.826,.57,2.09],[x+d*.535,.44,3.13],.099);
+          }
+        }
+      }else{
+        for(let i=0;i<count;i++){
+          const x=(i%2?1:-1)*width,y=flak?(i<2?-.68:.87):.1;
+          fit('Muzzle',x,y,6.357,1.141,1.141,1.167);
+          for(let j=0;j<3;j++)hoop(j===1?brass:edge,x,y,3.32+j*.269,.517,.118,.119,16);
+        }
+      }
+    });
     parent.add(mesh);
     return mesh;
   };
@@ -99,9 +141,7 @@ export function emplacement(flak, gradientMap=null) {
   addMesh(slide,bake('bores'+count,(add)=>{
     for (let i=0;i<count;i++) {
       const x=(i%2?1:-1)*width,y=flak?(i<2?-.68:.87):.1;
-      add(gunTube(4.94,1.48),x,y,1.94,dark);
-      add(new THREE.CylinderGeometry(.57,.57,.32,18),x,y,5.98,edge,Math.PI/2);
-      add(new THREE.TorusGeometry(.452,.082,6,20),x,y,6.87,brass);
+      add(gunTube(3.61,1.42),x,y,1.94,dark);
     }
   }));
   const light=new THREE.MeshBasicMaterial({vertexColors:true,toneMapped:false});
@@ -110,10 +150,11 @@ export function emplacement(flak, gradientMap=null) {
       const x=(i%2?1:-1)*width,y=flak?(i<2?-.68:.87):.1;
       add(new THREE.TorusGeometry(.39,.069,6,20),x,y,6.9,0xff7525);
     }
-    box(0,.66,2.83,1.4,.42,.15,0xff5227,.07);
+    box(0,.66,2.837,.314,.284,.063,0xffab58,.044);
   }),light);
   for(let i=0;i<count;i++) {
     const port=new THREE.Object3D();
+    port.name='Muzzle';
     port.position.set((i%2?1:-1)*width,flak?(i<2?-.68:.87):.1,7.07);
     slide.add(port);
     ports.push(port);

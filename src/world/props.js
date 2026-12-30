@@ -1,3 +1,4 @@
+import { scanBar, turnArray } from './relay.mjs';
 import { facility as modelFacility, batchSite } from './airfield.mjs';
 import { hardware } from '../refit/hardware.js';
 import * as THREE from 'three';
@@ -394,12 +395,9 @@ function buildFacilityServiceLayer(referenceSize, zoneId, name) {
   // Animated compact tracking radar rotor mounted on rear pylon
   const rMast = new THREE.Mesh(new THREE.CylinderGeometry(s * 0.06, s * 0.09, s * 1.05, 6), steel);
   rMast.position.set(s * 0.48, s * 0.72, -s * 0.74); g.add(rMast);
-  const rotor = new THREE.Group();
-  rotor.position.set(s * 0.48, s * 1.28, -s * 0.74);
-  const rBar = new THREE.Mesh(new THREE.BoxGeometry(s * 0.68, s * 0.18, s * 0.08), paint);
-  rotor.add(rBar);
-  const rLens = new THREE.Mesh(new THREE.BoxGeometry(s * 0.54, s * 0.06, s * 0.10), signal);
-  rotor.add(rLens);
+  const rotor = scanBar();
+  rotor.position.set(s * .48, s * 1.012, -s * .74);
+  rotor.scale.set(s * .202, s * .179, s * .234);
   g.add(rotor);
   rotors.push(rotor);
 
@@ -1049,7 +1047,7 @@ export class Props {
       if (s.holder.visible) {
         if (s.spin) s.holder.rotation.y += s.spin * dt;
         if (s.rotors?.length) {
-          for (let r = 0; r < s.rotors.length; r++) s.rotors[r].rotation.y += dt * 1.15;
+          for (let r = 0; r < s.rotors.length; r++) turnArray(s.rotors[r], dt * 1.15);
         }
       }
       if (s.z > FRONT) { s.z -= N_PROP * SPACING; this._rollProp(s); }

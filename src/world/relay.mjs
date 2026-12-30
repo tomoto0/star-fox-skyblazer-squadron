@@ -1,3 +1,4 @@
+import { assembly } from '../refit/workshop.mjs';
 import * as T from 'three';
 import { dishRig, relayDeck, integrateWorks } from './utilityWorks.mjs';
 import { shell } from '../refit/polarFleet.mjs';
@@ -7,24 +8,64 @@ const red=0xb73c29, amber=0xff8c2a, white=0xb5faff;
 const tau=Math.PI*2;
 const sides=[-1,1];
 
+// A low-profile rotating passive scan bar, including its tapered stalk.
+export function scanBar(){
+  const bar=assembly('Slotted search antenna',0xdd7137,alloy,({pipe,box,fit})=>{
+    pipe(recess,[0,-.102,0],[0,1.691,0],.257,10,.148);
+    pipe(ceramic,[0,.172,0],[0,.462,0],.331,12,.29);
+    box(steel,0,1.63,0,3.419,.747,.453);
+    for(let i=-5;i<=5;i++){
+      box(i%5===0?amber:ceramic,i*.285,1.65,.232,.188,.486,.11);
+      box(steel,i*.285,1.65,-.231,.116,.59,.127);
+    }
+    fit('Hub',0,1.634,-.34,.379,.379,.384,0,Math.PI);
+  });
+  bar.name='combatRadar';
+  return bar;
+}
+
+
+// Elevation sweeps independently around the bearing axis on large towers.
+// The short search bars and stationary base hardware do not nod.
+export function turnArray(mount,step){
+  mount.rotation.y+=step;
+  if(mount.name==='Relay azimuth'){
+    const dish=mount.getObjectByName('Tracking array');
+    if(dish)dish.rotation.x=-.46+.125*Math.sin(2*mount.rotation.y);
+  }
+}
+
 // One reusable parabolic reflector. Coordinates are measured from the
 // mounting pivot, with the receiving horn at the focus of the paraboloid.
 let reflector;
 function bowl() {
   if (!reflector) {
-    const geometry=new T.RingGeometry(.24,3,96,17);
-    const p=geometry.attributes.position, colors=[], c=new T.Color();
-    for (let i=0;i<p.count;i++) {
-      const x=p.getX(i), y=p.getY(i), r2=x*x+y*y;
-      p.setZ(i,r2/9);
-      const a=Math.atan2(y,x);
-      const seam=i%97, band=Math.floor(i/97);
-      c.setHex(r2>8.34 || band%6===0 ? steel : seam%8===0 ? alloy : ceramic);
-      c.multiplyScalar(.84+.082*Math.cos(a*6)+.076*Math.sin(r2*2.58));
-      colors.push(c.r,c.g,c.b);
+    // A shallow groove separates each of the seventy-two panels. Keep
+    // the optical surface on z = (x² + y²)/9, even at the cut edges.
+    const geometry=new T.BufferGeometry(),vertices=[],colors=[],indices=[];
+    const normal=[],c=new T.Color();
+    for(let panel=0;panel<24;panel++)for(let tier=0;tier<3;tier++){
+      const base=vertices.length/3;
+      const start=[.228,1.24,2.214][tier],end=[1.219,2.191,2.969][tier];
+      for(let j=0;j<=6;j++)for(let k=0;k<=6;k++){
+        const a=tau*(panel+.012+.976*k/6)/24,r=start+(end-start)*j/6;
+        const x=r*Math.cos(a),y=r*Math.sin(a);
+        vertices.push(x,y,r*r/9);
+        const v=new T.Vector3(-2*x,-2*y,9).normalize();
+        normal.push(v.x,v.y,v.z);
+        c.setHex(tier===2 && panel%6===0 ? 0xd56b39 : panel%3===1 ? 0x98aebc : 0xc4cdce);
+        const shade=(j===0||k===0 ? .62 : 1)*(.93+.06*Math.sin(4*a+tier));
+        colors.push(c.r*shade,c.g*shade,c.b*shade);
+        if(k && j){
+          const n=base+7*j+k;
+          indices.push(n-8,n-1,n,n-8,n,n-7);
+        }
+      }
     }
+    geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+    geometry.setAttribute('normal',new T.Float32BufferAttribute(normal,3));
     geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
-    geometry.computeVertexNormals();
+    geometry.setIndex(indices);
     const mat=new T.MeshStandardMaterial({vertexColors:true,metalness:.53,roughness:.33,side:T.DoubleSide});
     mat.userData.shared=geometry.userData.shared=true;
     reflector=new T.Mesh(geometry,mat);
@@ -35,38 +76,14 @@ function bowl() {
 
 export function radarDish() {
   const dish=shell('Tracking array',({port,trim,panel,neon})=>{
-    port(steel,0,0,-.36,.91,.79);
-    port(recess,0,0,.4,.33,1.62);
-    trim(alloy,0,0,.97,2.98,.58);
-    trim(recess,0,0,.24,1.66,.48);
-    for(let i=0;i<12;i++) {
-      const a=tau*i/12, x=-Math.sin(a), y=Math.cos(a);
-      panel(steel,x*1.52,y*1.52,.34,.119,2.99,.13,a,.32);
-      if(i%4===0) {
-        panel(recess,1.23*x,1.23*y,1.47,.092,2.89,.102,a,-.55);
-        neon(amber,x*2.99,y*2.99,1.06,.16,.18,.12,a);
-      }
-    }
-    // Back-to-back triangular bracing between concentric stiffeners.
-    for(let i=0;i<24;i++){
-      const a=tau*i/24,x=-Math.sin(a),y=Math.cos(a);
-      panel(alloy,x*2.24,y*2.24,.405,.068,1.58,.082,a,.46);
-      panel(steel,x*2.78,y*2.78,.73,.107,.43,.17,a,.52);
-      panel(ceramic,x*2.98,y*2.98,1.11,.102,.12,.14,a);
-      const b=a+tau/48;
-      panel(steel,-Math.sin(b)*2.1,Math.cos(b)*2.1,.319,.061,1.71,.069,
-        b+(i%2?.34:-.34),.44);
-    }
-    trim(steel,0,0,.46,2.33,.38);
+    port(steel,0,0,-.36,.915,.79);
+    port(recess,0,0,-.04,.326,.413);
     trim(alloy,0,0,-.57,.87,.55);
-    for(const s of sides){
-      panel(steel,s*1.23,0,-.55,1.22,.32,.49);
-      panel(alloy,s*1.76,.04,-.42,.47,.73,.71);
-      panel(red,s*1.77,.04,-.01,.34,.31,.18);
+    for(let i=0;i<12;i++){
+      const a=tau*i/12;
+      if(i%3===0)neon(amber,3.024*Math.cos(a),3.024*Math.sin(a),1.027,.117,.163,.098,a);
     }
-    port(steel,0,0,2.19,.35,.65);
-    for(let j=0;j<4;j++)port(j%2?steel:alloy,0,0,1.93+.156*j,.38-j*.016,.067);
-    port(white,0,0,2.54,.235,.09,true);
+    neon(white,0,0,2.665,.093,.093,.093);
   });
   integrateWorks(dish,dishRig());
   dish.add(bowl());
@@ -130,7 +147,7 @@ export function controlBlock() {
 }
 
 export function shieldBattery() {
-  return shell('Battery casemate',({panel,port,trim,neon})=>{
+  const block=shell('Battery casemate',({panel,port,trim,neon})=>{
     panel(steel,0,0,0,6.68,3.37,4.68);
     panel(recess,0,.23,2.33,5.19,2.24,.48);
     panel(ceramic,0,1.68,0,6.44,.52,5.1);
@@ -146,6 +163,17 @@ export function shieldBattery() {
     }
     for(let i=-2;i<=2;i++)panel(steel,i*.56,1.98,-1.17,.32,.21,1.41);
   });
+  integrateWorks(block,assembly('Bunker shields',red,alloy,({fit,box,pipe})=>{
+    for(const s of sides){
+      fit('Muzzle',s*1.17,.23,6.31,1.2);
+      fit('Louvre',s*1.92,1.989,-.31,1.42,.7,1.35);
+      fit('Hub',s*3.32,0,0,1.21,1.21,.91,0,s*Math.PI/2);
+      pipe(steel,[s*2.61,.87,2.16],[s*1.31,.38,4.72],.135);
+      box(red,s*2.75,.26,-2.21,.226,2.36,.72);
+    }
+    fit('Optic',0,1.231,2.326,.665);
+  }));
+  return block;
 }
 
 // Static AA foundations stay independent of the servo, muzzle and target sensor.
