@@ -1,0 +1,110 @@
+import * as T from 'three';
+import { reliefMap } from './bedrock.mjs';
+
+// Each emitter lives in the coordinates of its scrolling chunk. Draw the
+// projected cross-sections of three overlapping ellipsoids in a single pass.
+const count=120;
+export class Vapour {
+  constructor(scene,clock){
+    const g=new T.PlaneGeometry(2,2);
+    const m=new T.ShaderMaterial({
+      transparent:true,depthWrite:false,side:T.FrontSide,
+      uniforms:{clock,mineral:reliefMap},
+      vertexShader:`
+        uniform float clock;
+        varying vec2 local;
+        varying vec3 sampleP;
+        varying float density,kind;
+        void main(){
+          vec4 centre=modelViewMatrix*vec4(instanceMatrix[3].xyz,1.);
+          vec3 params=instanceMatrix[0].xyz;
+          float seed=params.z;
+          kind=instanceMatrix[1].x;
+          float travel=fract(seed+clock*(kind>1.5?.128:.25));
+          float radius=params.x*(.61+.62*travel);
+          float h=params.y*(.57+.68*travel);
+          if (kind>1.5) {
+            float wind=kind-2.;
+            centre.xy+=vec2(.31*sin(seed*8.)+.45*travel*wind,travel-.17)*vec2(radius,h);
+          } else centre.xy+=vec2(.83*sin(8.*seed)+travel*travel,.72*travel)*vec2(radius,h);
+          density=smoothstep(.0,.21,travel)*(1.-smoothstep(.64,1.,travel));
+          density*=smoothstep(27.,64.,-centre.z)*(1.-smoothstep(370.,910.,-centre.z));
+          local=position.xy;
+          sampleP=vec3(local,seed*8.+travel*.71);
+          centre.xy+=local*vec2(radius,h);
+          gl_Position=projectionMatrix*centre;
+        }`,
+      fragmentShader:`
+        uniform sampler2D mineral;
+        uniform float clock;
+        varying vec2 local;
+        varying vec3 sampleP;
+        varying float density,kind;
+        void main(){
+          float rr=dot(local,local);
+          if(rr>=1.) discard;
+          float path=sqrt(1.-rr);
+          vec2 uv=sampleP.xy*vec2(.153,.19)+sampleP.z*vec2(.21,-.36);
+          uv+=clock*vec2(.018,-.043);
+          vec4 core=texture2D(mineral,uv);
+          vec4 front=texture2D(mineral,uv*2.7+core.r*.07+vec2(.14,-.035)*path);
+          float w=.56*core.r+.32*front.r+.12*front.b;
+          float alpha=smoothstep(.21,.75,w+.17*path)*path*path*density;
+          float sunlight=.67+.27*front.r+.12*local.y;
+          vec3 tint=mix(vec3(.38,.71,.86),vec3(.96,1.13,1.16),sunlight);
+          if(kind>.5){
+            tint=mix(vec3(.046,.033,.048),vec3(.51,.31,.22),sunlight*w);
+            tint+=vec3(.76,.097,.009)*pow(1.-.5*(local.y+1.),3.);
+          }
+          if(kind>1.5){
+            float height=kind-2.;
+            // Vary optical depth along soft lobes. Warp two advected octaves
+            // and use their gradient for light on wind-facing curls.
+            vec2 coords=uv*.65+vec2(.16,-.11)*front.r;
+            vec4 roil=texture2D(mineral,coords+.008*clock);
+            vec4 rim=texture2D(mineral,coords+vec2(.012,.026)+.008*clock);
+            float volume=.40*core.r+.24*front.r+.24*roil.r+.12*front.b;
+            float mass=volume+.31*path-.20*rr;
+            float edgeLight=clamp(.32+1.67*(rim.r-roil.r)+.45*local.y+.5*volume,0.,1.);
+            float heat=(1.-smoothstep(.02,.46,height))*(.55-.41*local.y);
+            tint=mix(vec3(.021,.017,.031),vec3(.35,.205,.175),edgeLight*.77);
+            tint+=vec3(.66,.065,.007)*heat*heat;
+            tint+=vec3(.38,.14,.039)*pow(edgeLight,4.)*(1.-path*.68);
+            alpha=density*smoothstep(.38,.77,mass)*path*(1.38-.58*height);
+          }
+          gl_FragColor=vec4(tint,clamp(alpha*(kind>.5?.74:.58),0.,1.));
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`
+    });
+    const mesh=this.mesh=new T.InstancedMesh(g,m,count);
+    mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    mesh.count=0;
+    mesh.frustumCulled=false;
+    mesh.renderOrder=1;
+    mesh.name='Spindrift and volcanic aerosol';
+    scene.add(mesh);
+  }
+  update(chunks,quality) {
+    const mesh=this.mesh, a=mesh.instanceMatrix.array;
+    let n=0;
+    const layers=quality===0?4:quality===1?3:quality===2?2:0;
+    if(layers) for(const chunk of chunks) {
+      if(!chunk.visible)continue;
+      for(const [x,y,z,width,height,kind] of chunk.userData.vapour||[]) {
+        const depth=chunk.position.z+z;
+        if(depth>2 || depth< -910)continue;
+        for(let j=0;j<layers && n<count;j++){
+          // This shader uses only translation and two custom attribute columns.
+          const i=n++*16;
+          a[i]=width;a[i+1]=height;a[i+2]=j/layers+Math.sin(z*3.+x);
+          a[i+4]=kind;
+          a[i+12]=x+.37*width*Math.cos(4*j);a[i+13]=y;a[i+14]=depth+width*.34*Math.sin(4*j);
+        }
+      }
+    }
+    mesh.count=n;
+    mesh.visible=n>0;
+    if(n)mesh.instanceMatrix.needsUpdate=true;
+  }
+}

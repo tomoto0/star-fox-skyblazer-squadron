@@ -41,7 +41,10 @@ export function waveMaterial() {
         if (globe) {
           float rim = 1. - abs(dot(normalize(n), normalize(eye)));
           float filaments = sin(point.y * 42. + sin(point.x * 16. + age * 8.) * 3. - age * 17.);
-          intensity = pow(rim, 3.) * (.84 + .36 * filaments) + .023;
+          float turbulence=sin(dot(point,vec3(13.,19.,8.))+age*13.+filaments*1.8);
+          float membrane=ridge(rim-.72-.039*turbulence,.027,max(.016,fwidth(rim)));
+          intensity = pow(rim, 3.) * (.76 + .36 * filaments+.14*turbulence) + .023;
+          intensity+=membrane*.41*(1.-age);
           col = mix(vec3(1., .38, .09), tint, smoothstep(.15, .64, age + .3 * rim));
         } else {
           float r = length(point.xy);
@@ -51,7 +54,8 @@ export function waveMaterial() {
           float front = ridge(r - .96 + .012 * arc, .022, aa);
           float echo = ridge(r - .84 + .13 * age - .02 * arc, .014, aa);
           float mist = smoothstep(.64, .95, r) * (1. - smoothstep(.95, 1.01, r));
-          intensity = 1.42 * front + .72 * echo * arc + .43 * mist;
+          float foam=.5+.5*sin(31.*a+.83*sin(77.*a)+age*7.3);
+          intensity = 1.36 * front + .77 * echo * arc + (.14+.34*foam) * mist;
           col = mix(tint, vec3(1.), .24 * front);
         }
         gl_FragColor = vec4(col, power * intensity);

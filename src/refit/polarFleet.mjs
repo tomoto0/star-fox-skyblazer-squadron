@@ -1,11 +1,12 @@
 import * as THREE from 'three';
+import { FlightAlloy } from './alloy.mjs';
 import parts from './polarParts.mjs';
 
 const ink=0x132136, gun=0x36506c, pearl=0xe2f1ed, alloy=0x84afc2;
 const rose=0xcd244d, wine=0x701f49, amber=0xff952b, heat=0xff542e, mint=0x36ffee;
 const both=[-1,1], tau=Math.PI*2;
 const prototypes=new Map(), hardware=new Map();
-const paint=new THREE.MeshStandardMaterial({vertexColors:true,metalness:.36,roughness:.36,emissive:0x090c19});
+const paint=new FlightAlloy();
 const lamp=new THREE.MeshBasicMaterial({vertexColors:true,toneMapped:false});
 paint.userData.shared=lamp.userData.shared=true;
 

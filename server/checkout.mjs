@@ -44,7 +44,7 @@ export async function checkout(db, stripe, origin, pilot, { currency, consent })
     return checkout(db,stripe,origin,pilot,{currency,consent});
   }
   const session = await stripe.checkout.sessions.create({
-    mode:'payment', client_reference_id:pilot.id,
+    mode:'payment', locale:'en', client_reference_id:pilot.id,
     integration_identifier:'skyblazer_mqxkplta',
     metadata:{sku:SKU, userId:pilot.id, orderId:order.id},
     adaptive_pricing:{enabled:false},

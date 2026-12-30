@@ -126,23 +126,29 @@ export function cumulus(uniforms) {
         vec2 wind=pos*4.8+vec2(.043*drift,0.);
         float roll=cloudField(wind);
         float tuft=cloudField(wind*3.9+roll*2.);
-        float depth=roll*.63+tuft*.37;
+        // Shading follows the cloud interior rather than the triangles on
+        // the marching-cubes surface. March two short steps toward the sun.
+        vec2 lightStep=(S.xy+vec2(.025,.33))*.68;
+        float cover=noise2(wind*.7+lightStep)*.63+noise2(wind*1.48+lightStep*2.)*.37;
+        float depth=roll*.53+tuft*.28+.19*cover;
         float height=local.y+.45*(depth-.51);
-        float light=smoothstep(-.55,.61,dot(N,S)*.32+height+.19+.43*(tuft-.48));
+        float light=smoothstep(-.51,.59,dot(N,S)*.14+height+.16+.28*(tuft-.48)+.51*(.48-cover));
         vec3 shade=mix(sky,horizon,.37)*.48+vec3(.046,.04,.066);
         vec3 col=mix(shade,tint*1.13,light);
         float scatter=smoothstep(-.35,.9,dot(V,-S));
-        float silver=pow(edge,2.)*scatter*(.12+.22*tuft);
+        float silver=pow(edge,2.)*scatter*(.13+.29*tuft);
         col+=glow*(silver+smoothstep(.13,.57,height)*.28);
-        col*=.64+.65*depth;
+        col*=.81+.32*depth;
         float wisps=cloudField(wind*7.2+tuft*1.14);
-        float opacity=smoothstep(.15,.68,depth+.18-.41*edge+.42*(wisps-.5));
+        float optical=max(0.,depth+.12-.55*edge+.44*(wisps-.5));
+        float opacity=(1.-exp(-3.18*optical))*smoothstep(.02,.39,optical);
         float scallop=smoothstep(.24,.85,tuft+.27*(wisps-.5));
         float lining=pow(edge,2.6)*smoothstep(-.42,.43,dot(S,N)+.45*depth);
-        col*=.74+.23*wisps+.23*scallop;
-        col+=mix(tint,glow,.36)*lining*(.24+.52*wisps);
+        col*=.84+.14*wisps+.15*scallop;
+        col+=mix(tint,glow,.36)*lining*(.16+.45*wisps);
         col=mix(col,shade,.23*(1.-light)*(1.-scallop));
-        float mist=smoothstep(600.,1740.,length(viewDir));
+        float mist=smoothstep(500.,1700.,length(viewDir));
+        col=mix(col,mix(horizon,tint,.65),.12+.24*mist);
         gl_FragColor=vec4(mix(col,horizon,.28*mist),min(.89,alpha*1.33)*(1.-.26*mist)*opacity);
         ${output}
       }`,
@@ -187,7 +193,7 @@ export function gasGiant(uniforms) {
   const planet = new THREE.Color(0xd8a8c6), belt = new THREE.Color(0xffd2a0);
   const radius = 198;
   const climate={value:0}, phase={value:0};
-  const world = new THREE.Mesh(new THREE.SphereGeometry(radius,96,56),
+  const world = new THREE.Mesh(new THREE.SphereGeometry(radius,144,88),
     new THREE.ShaderMaterial({
       uniforms: { tint:{value:planet}, light:uniforms.uSunGlow, sky:uniforms.uMid, climate, phase, time:uniforms.uDrift },
       transparent:true, depthWrite:false,
@@ -272,11 +278,18 @@ export function gasGiant(uniforms) {
             float whorl=cloudField(spiral*52.+fog*.71);
             float shade=cloudField(spiral*vec2(17.,31.)+bands*2.37+vec2(.022*time+.31,-.17));
             caps*=1.-.39*smoothstep(.42,.76,shade);
-            gas=mix(caps,vec3(.84,.94,1.)*(.58+.72*whorl),clouds);
+            // High cirrus shears ahead of the storm deck. The displaced
+            // shadow follows the same circulation, including the terminator.
+            vec2 jet=spiral*vec2(38.,96.)+vec2(time*.051,bands*7.1)+whorl*1.9;
+            float anvil=noise2(jet)*.58+noise2(jet*2.41)*.42;
+            float frost=smoothstep(.57,.79,anvil*.46+fog*.39+.27*whorl);
+            caps*=.79+.21*(1.-clouds*anvil);
+            gas=mix(caps,vec3(.84,.94,1.)*(.48+.69*whorl+.31*anvil),clouds);
+            gas=mix(gas,vec3(.83,.89,1.04),.5*frost);
             if(climate<1.5) {
               float coast=smoothstep(.06,.76,shelf+.19*ridges);
-              float towns=hash21(floor(map*248.));
-              fires=vec3(2.3,1.22,.41)*coast*smoothstep(.79,1.,towns)*(1.-clouds)*(1.-sun);
+              float towns=hash21(floor(map*356.));
+              fires=vec3(1.43,.69,.23)*coast*smoothstep(.875,1.,towns)*(1.-clouds)*(1.-sun)*smoothstep(.33,.69,ridges);
               // Warm shallows, cloud-shadow parallax and high-altitude haze.
               gas+=vec3(.045,.25,.22)*coast*(1.-land)*(1.-clouds);
               gas+=vec3(.16,.27,.41)*pow(whorl,3.)*(.48+.52*clouds);
@@ -304,10 +317,15 @@ export function gasGiant(uniforms) {
             float shadow=smoothstep(1.14,1.33,radius)*(1.-smoothstep(1.81,1.925,radius));
             shadow*=.37+.63*smoothstep(.009,.033,abs(radius-1.71));
             if(t>0.)gas*=1.-.56*shadow;
-            sun=.07+.93*sun;
+            float stormBelt=noise2(vec2(p.x*49.+p.z*21.,y*202.+filaments*3.4));
+            gas*=.84+.23*stormBelt+.096*filaments;
+            sun=.05+.95*sun;
           }
           vec3 night=sky*.057+vec3(.009,.022,.042);
-          vec3 surface=mix(night,gas,sun)+fires;
+          float pathLength=1./max(.12,abs(dot(n,V))+.067);
+          vec3 transmission=exp(-vec3(.016,.032,.055)*pathLength);
+          vec3 surface=mix(night,gas*transmission,sun)+fires;
+          surface+=vec3(.57,.75,1.)*(1.-transmission)*(.13+.82*sun);
           float dusk=smoothstep(-.52,.3,cosine);
           vec3 air=climate<.5 ? vec3(.73,.59,.49) : vec3(.21,.54,.98);
           float twilight=exp(-abs(cosine+.013)*14.);

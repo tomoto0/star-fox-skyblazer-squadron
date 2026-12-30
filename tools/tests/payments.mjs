@@ -27,6 +27,7 @@ test('MySQL, account restore, Checkout and signed event delivery', async t=>{
   // cookies, distribution and the public HTTP routes run unmodified.
   stripe.checkout.sessions.create=async (options,{idempotencyKey:key})=>{
     assert.equal(options.mode,'payment');
+    assert.equal(options.locale,'en');
     assert.equal(options.metadata.userId,options.client_reference_id);
     assert.equal(options.metadata.orderId,key);
     assert.equal(options.adaptive_pricing.enabled,false);

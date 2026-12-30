@@ -1,5 +1,11 @@
 /* WebAudio: generated per-scene BGM, CC0 layered SFX, and procedural fallbacks. */
 
+import { voiceDb } from './voiceLevels.mjs';
+
+export function speechLevel(id){
+  return 10**((voiceDb[id]??0)/20);
+}
+
 const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
 
 const TRACKS = {
@@ -156,7 +162,15 @@ export class AudioEngine {
     this.comp = c.createDynamicsCompressor();
     this.comp.threshold.value = -14; this.comp.ratio.value = 6;
     this.master.connect(this.comp).connect(c.destination);
-    this.sfxBus = c.createGain(); this.sfxBus.gain.value = 0.9; this.sfxBus.connect(this.master);
+    this.sfxBus = c.createGain(); this.sfxBus.gain.value = 0.9;
+    // Open a narrow gap for consonants, retaining low cockpit rumble and
+    // warning cues. Music and dialogue have their own paths to the master.
+    this.presence = c.createBiquadFilter();
+    this.presence.type='peaking';
+    this.presence.frequency.value=2350;
+    this.presence.Q.value=.78;
+    this.presence.gain.value=0;
+    this.sfxBus.connect(this.presence).connect(this.master);
     this.musicBus = c.createGain(); this.musicBus.gain.value = 0.62;
     // Transparent lowpass on music bus that dips briefly on heavy cockpit impacts (concussion feel!)
     this.musicShockFilter = c.createBiquadFilter();
@@ -335,14 +349,20 @@ export class AudioEngine {
     const source=play.source=c.createBufferSource();
     source.buffer=buffer;
     const level=c.createGain();
-    level.gain.value=1.35;
+    // Short gain ramps prevent clicks when a paused clip resumes mid-word.
+    const start=c.currentTime, levelGain=speechLevel(line.cue.id);
+    level.gain.setValueAtTime(.0001,start);
+    level.gain.linearRampToValueAtTime(levelGain,start+Math.min(.009,(buffer.duration-offset)/3));
+    level.gain.setValueAtTime(levelGain,start+Math.max((buffer.duration-offset)*.7,buffer.duration-offset-.018));
+    level.gain.linearRampToValueAtTime(.0001,start+buffer.duration-offset);
     source.connect(level).connect(this.master);
     play.start=c.currentTime;
     line.dur=Math.max(line.dur,line.elapsed+buffer.duration-offset+.08);
     const gain=this.radioDuck.gain;
     gain.cancelScheduledValues(play.start);
     gain.setTargetAtTime(.38,play.start,.025);
-    this.sfxBus.gain.setTargetAtTime(.56,play.start,.025);
+    this.sfxBus.gain.setTargetAtTime(.48,play.start,.022);
+    this.presence.gain.setTargetAtTime(-3.8,play.start,.021);
     source.onended=()=>{
       source.disconnect();
       level.disconnect();
@@ -370,7 +390,8 @@ export class AudioEngine {
     const now=this.ctx.currentTime;
     this.radioDuck.gain.cancelScheduledValues(now);
     this.radioDuck.gain.setTargetAtTime(1,now,.075);
-    this.sfxBus.gain.setTargetAtTime(.9,now,.075);
+    this.sfxBus.gain.setTargetAtTime(.9,now,.091);
+    this.presence.gain.setTargetAtTime(0,now,.084);
   }
 
   async _loadExternalAudio() {
@@ -739,19 +760,32 @@ export class AudioEngine {
     this._noise(t, 0.065, 0.17, 'bandpass', 2500, 1.9);
     this._osc('triangle', 1040, t, 0.06, 0.13, { slideTo: 480 });
   }
-  explosion(big = false) {
+  explosion(big = false, offset=0, distance=0) {
     if (!this.ctx || !this.enabled) return;
-    const t = this.ctx.currentTime;
-    const jit = 0.94 + Math.random() * 0.12;
-    this._playSample(big ? 'explosionBig' : 'explosion', big ? 0.54 : 0.30, (big ? 0.86 : 1.04) * jit);
-    // Crisp initial crack transient + rolling blast body + sub-bass chest thump
-    this._noise(t, big ? 0.12 : 0.07, big ? 0.42 : 0.26, 'bandpass', 2200, 1.2);
-    this._noise(t, big ? 1.0 : 0.48, big ? 0.56 : 0.32, 'lowpass', big ? 920 : 1450);
-    this._osc('sine', big ? 118 : 162, t, big ? 0.72 : 0.40, big ? 0.56 : 0.36, { slideTo: 34 });
+    const t=this.ctx.currentTime;
+    const jit=.94+Math.random()*.12;
+    // Chain kills can arrive in the same audio quantum. A heavy strike
+    // always gets the first heavy slot even if a drone fired the first cue.
+    if (t>=(this._blastReset??0)) {
+      this._blastReset=t+.082;
+      this._blastCount=0;
+      this._heavyBlast=false;
+    }
+    if (this._blastCount>=3 && (!big || this._heavyBlast)) return;
+    const range=Math.max(0,Math.min(1,(distance-55)/390));
+    const level=(1-range*.53)/(1+this._blastCount++*.59);
+    if (big) this._heavyBlast=true;
+    const pan=Math.max(-.78,Math.min(.78,offset/Math.max(93,distance*.64)));
+    const onset=t+.041*range;
+    this._playSample(big?'explosionBig':'explosion',(big?.54:.30)*level,
+      (big?.86:1.04)*jit,pan,onset-t);
+    this._noise(onset,big?.12:.07,(big?.43:.26)*level,'bandpass',2600-1370*range,1.2,{pan,freqEnd:770});
+    this._noise(onset,big?1:.48,(big?.54:.32)*level,'lowpass',(big?980:1460)-530*range,1,{pan});
+    this._osc('sine',big?118:162,onset,big?.72:.4,(big?.56:.36)*level,{slideTo:34});
     if (big) {
-      this._osc('sine', 72, t + 0.04, 1.05, 0.46, { slideTo: 22 });
-      this._noise(t + 0.07, 0.65, 0.32, 'lowpass', 500);
-      this._noise(t + 0.20, 0.48, 0.16, 'highpass', 2500);
+      this._osc('sine',72,onset+.04,1.05,.46*level,{slideTo:22});
+      this._noise(onset+.07,.65,.32*level,'lowpass',500,1,{pan});
+      this._noise(onset+.20,.48,.16*level,'highpass',2500,1,{pan:-.32*pan});
     }
   }
   /**

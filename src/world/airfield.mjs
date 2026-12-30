@@ -194,6 +194,40 @@ export function coastalStation(variant) {
   root.name='Offshore approach station';
   root.userData.noCollide=true;
   const deck=shell('Flight deck',({panel,neon,stamp})=>{
+    // A recessed service level, armoured coolant runs and a trussed
+    // recovery crane on the seaward side. Bake into the two deck buffers.
+    for(const s of sides){
+      panel(dark,0,-6.7,s*25.1,76,.74,5.18);
+      panel(silver,0,-5.17,s*27.28,76,.23,.19);
+      for(let k=0;k<3;k++){
+        const y=-4.4-k*.74;
+        stamp('barrel',k===1?stripe:iron,0,y,s*24.88,.37,.37,74,0,0,Math.PI/2);
+      }
+      for(let k=-6;k<=6;k++){
+        const x=k*6;
+        panel(iron,x,-5.02,s*25.3,.41,3.31,3.15);
+        panel(silver,x,-5.85,s*27.3,.18,1.62,.18);
+        panel(k%2?dark:iron,x,-12.92,s*25.14,.49,14.1,.67,s*.41);
+        if(k%2===0)neon(lamp,x,-3.74,s*27.11,1.18,.29,.25);
+      }
+    }
+    for(const dx of [-1,1]){
+      const x=28+dx*3.5;
+      panel(iron,x,13.9,18,.86,17.2,1.11);
+      panel(iron,x,12.3,15.6,.75,14.6,.87,0,.31);
+      panel(stripe,x,17,18,1.13,2.82,1.32);
+      for(let j=0;j<8;j++)panel(silver,x,8.14+j*1.75,18.62,.92,.18,.14);
+    }
+    panel(shadow,28,21.41,18,10,2.84,4.1);
+    panel(stripe,28,23.2,18,10.81,.69,4.64);
+    for(const x of [27,29]){
+      for(const y of [23.6,26.7])panel(paint,x,y,22,.34,.29,37.2);
+      for(let j=0;j<12;j++)panel(j%2?stripe:silver,x,25.16,5.3+j*3.03,.23,4.24,.23,0,j%2?.77:-.77);
+      panel(iron,x,20.38,35,.14,6.5,.15);
+    }
+    panel(iron,28,24.68,6,5.11,5.73,6);
+    panel(stripe,28,17.32,35,3.91,1.57,2.44);
+    neon(lamp,28,26.7,40.58,2.5,.5,.61);
     panel(dark,0,0,0,82,7,49);
     panel(iron,0,4,0,85,1.8,52);
     panel(silver,0,5,0,84,.57,51);

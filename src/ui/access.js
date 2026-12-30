@@ -213,9 +213,9 @@ export class FlightAccess {
   auth(register=false,message='') {
     const heading = register ? 'Create your pilot ID' : 'Sign in to fly';
     this.draw(this.atGate?'WAVE 12 COMPLETE  /  FULL GAME':'PILOT ACCOUNT',heading,`
-      <p>${this.atGate ? 'Wave 13 starts the paid campaign. Sign in or create an account to save your flight before checkout.'
+      <p>${this.atGate ? 'You cleared Wave 12. Sign in or create an account to save your flight and unlock Waves 13–26 with a one-time purchase.'
         : 'Save your progress and restore your full game on any device.'}</p>
-      <form id="access-auth">
+      <form id="access-auth" novalidate>
         <label>Username<input autocomplete="username" name="username" autocapitalize="none" spellcheck="false" pattern="[a-zA-Z0-9_\\-]{3,24}" maxlength="24" required placeholder="${register?'3–24 letters, numbers, _ or -':'Pilot username'}"></label>
         <label>Password<input type="password" autocomplete="${register?'new':'current'}-password" name="password" minlength="12" maxlength="128" required placeholder="${register?'At least 12 characters':'Your password'}"></label>
         <button class="flight-primary" type="submit">${register?'Create account':'Sign in'} <span>→</span></button>
@@ -226,6 +226,15 @@ export class FlightAccess {
     $('access-switch').onclick = () => this.auth(!register);
     $('access-auth').onsubmit = event => {
       event.preventDefault();
+      const {username,password} = event.target.elements;
+      if (!username.validity.valid || username.value.length < 3) {
+        $('access-message').textContent = 'Enter a username with 3–24 letters, numbers, underscores or hyphens.';
+        return username.focus();
+      }
+      if (!password.validity.valid || password.value.length < 12) {
+        $('access-message').textContent = 'Enter a password with 12–128 characters.';
+        return password.focus();
+      }
       const data = Object.fromEntries(new FormData(event.target));
       this.run(async()=>{
         await request(register?'register':'login',data);
@@ -262,8 +271,8 @@ export class FlightAccess {
   offer(message='') {
     if (this.account.pilot?.unlocked) return location.replace('/?resume=1');
     this.draw('ONE-TIME PURCHASE  /  NO SUBSCRIPTION','Unlock Waves 13–26',`
-      <p>The full game starts here. Pay once to unlock every remaining wave for <strong id="pilot-name"></strong>. Sign in with the same account on any device to restore your purchase and continue from your checkpoint.</p>
-      <form id="access-order">
+      <p>You’ve finished the free campaign. One payment unlocks all 14 remaining waves for <strong id="pilot-name"></strong>. Sign in with the same account on any device to restore your purchase and continue from your checkpoint.</p>
+      <form id="access-order" novalidate>
         <fieldset><legend>Choose your currency</legend>
           <div class="flight-prices">${Object.entries(prices).map(([code,label])=>`
             <label><input type="radio" name="currency" value="${code}" ${this.currency===code?'checked':''}><span>${code.toUpperCase()}<b>${label}</b></span></label>`).join('')}</div>
@@ -279,9 +288,16 @@ export class FlightAccess {
       $('access-pay').textContent = 'Unlock full game  ·  '+prices[this.currency]+'   →';
     };
     price();
-    order.onchange = price;
+    order.onchange = () => {
+      price();
+      if (order.elements.consent.checked && this.account.checkout) $('access-message').textContent = '';
+    };
     order.onsubmit = event => {
       event.preventDefault();
+      if (!order.elements.consent.checked) {
+        $('access-message').textContent = 'Confirm immediate access and the refund terms before you continue.';
+        return order.elements.consent.focus();
+      }
       this.run(async()=>{
         const result = await request('checkout',{pilotId:this.account.pilot.id,currency:this.currency,consent:order.elements.consent.checked});
         if (result.unlocked) location.replace('/?resume=1');

@@ -447,7 +447,7 @@ function addCombatFrame(wrap, type, def) {
   // Forward targeting ring + armored optical rangefinder brackets (glows brightly right before firing).
   const ring = new THREE.Mesh(
     new THREE.TorusGeometry(s * 0.135 * scale, s * 0.015 * scale, 10, 56),
-    toonMat(dark, { emissive: accent, emissiveIntensity: 0.95, flat: true })
+    new THREE.MeshStandardMaterial({color:0x63768a,roughness:.31,metalness:.58,emissive:accent,emissiveIntensity:.57})
   );
   ring.name = 'combatSensorRing';
   ring.position.z = -s * 0.39;
@@ -473,7 +473,7 @@ function addCombatFrame(wrap, type, def) {
   if (!isHeavy) {
     const canopy = new THREE.Mesh(
       new THREE.SphereGeometry(s * 0.072 * scale, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.54),
-      toonMat(0x101c2e, { emissive: accent, emissiveIntensity: 1.35, flat: true })
+      new THREE.MeshStandardMaterial({color:0x182a45,emissive:accent,emissiveIntensity:.19,metalness:.61,roughness:.14,envMapIntensity:1.27})
     );
     canopy.scale.set(1.0, 0.72, 2.05);
     canopy.position.set(0, s * 0.105 * scale, -s * 0.14);

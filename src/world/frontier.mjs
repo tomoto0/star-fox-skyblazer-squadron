@@ -1,10 +1,11 @@
+import { waterBindings, mirrorGLSL } from './waterMirror.mjs';
 import { sprigAtlas } from './sprigs.mjs';
 import { coastalStation } from './airfield.mjs';
 import { formation, weathering, mineralGLSL, reliefMap } from './bedrock.mjs';
 import * as T from 'three';
 import { hazardPlan } from './hazardPath.mjs';
 import { meadow, scatter, cataract, riverShelf } from './ecology.mjs';
-import { stratovolcano, lavaGLSL } from './volcano.mjs';
+import { stratovolcano, clinkerField, lavaGLSL } from './volcano.mjs';
 
 const TAU=2*Math.PI;
 const C=n=>new T.Color(n);
@@ -24,7 +25,7 @@ function template(type) {
 
 // Static cliff faces, individual leaves and far scenery share one
 // indexed mesh per section. Kind 1 = foliage, 2 = falling water, 3 = lava,
-// 4 = self-lit detail, 5 = pitted orbital iron, 6 = whitewater, 7 = volcanic ash. Positions are local to avoid swimming textures.
+// 4 = self-lit detail, 5 = pitted orbital iron, 6 = whitewater, 7 = volcanic ash, 8 = scoria. Positions are local to avoid swimming textures.
 export class Landscape {
   constructor(seed) {
     this.rand=scatter(seed);this.detail=scatter(seed^0x7849ab);this.xyz=[];this.rgb=[];this.kind=[];this.index=[];this.local=[];this.detailRuns=[];
@@ -151,6 +152,7 @@ export class Landscape {
   }
   finish(group,material) {
     if(!this.index.length)return;
+    if(this.vapour?.length)(group.userData.vapour??=[]).push(...this.vapour);
     const g=new T.BufferGeometry();
     for(const [name,data,n] of [['position',this.xyz,3],['color',this.rgb,3],['kind',this.kind,1],['nature',this.local,2]])
       g.setAttribute(name,new T.Float32BufferAttribute(data,n));
@@ -201,7 +203,7 @@ export function vistaMaterial(clock) {
         pos=position;c=color;n=normal;type=kind;coord=nature;
         if(kind==1. && nature.x> -6.) {
           float gust=.27*sin(.09*pos.z+clock*1.4+pos.x*.06);
-          pos.x+=gust*sin(.24*pos.y+clock);
+          pos.x+=gust*sin(.24*pos.y+clock)*(.36+.64*clamp(nature.y,0.,1.));
           if(nature.x<=-3.)pos.y+=.5*gust*nature.y*sin(clock*3.+pos.z);
         }
         if(kind==2.){
@@ -224,6 +226,9 @@ export function vistaMaterial(clock) {
           pos.x+=t*(36.*nature.y+9.);
           pos.y+=t*(1.-t)*(76.+222.*nature.x)-4.;
           pos.z+=cos(nature.x*81.68)*t*36.;
+        }
+        if(kind==8.) {
+          pos.y+=.13*sin(clock*1.29+nature.x+pos.z*.18);
         }
         if(kind==7.) {
           pos.x+=5.6*sin(.031*pos.y+clock*.46+pos.z*.012);
@@ -276,15 +281,22 @@ export function vistaMaterial(clock) {
             float mask=channel<.5 ? clusters.r : channel<1.5 ? clusters.g : clusters.b;
             float fade=smoothstep(35.,200.,gl_FragCoord.z/gl_FragCoord.w);
             if(mask<mix(.23,.095,fade)) discard;
-            col=c*(.37+sun*.57)*(.52+1.24*mask+.18*fade)+vec3(.049,.076,.008)*fleck;
+            float trans=pow(clamp(-N.y*.5+.5,0.,1.),2.)*mask;
+            float sunspot=smoothstep(.36,.76,leaf.r+.23*(fine-.45));
+            col=c*(.27+sun*.46)*(.46+1.21*mask+.08*fade)*(.72+.51*sunspot);
+            col+=vec3(.064,.091,.014)*trans*sunspot+vec3(.013,.023,.003)*fleck;
           } else if(coord.x< -12.) {
             vec4 turf=texture2D(mineral,pos.xz*.14+leaf.rb*.07);
-            col=c*(.52+.63*turf.r+.64*turf.b)*(.65+sun*.46);
+            float clump=smoothstep(.23,.71,turf.b+.12*(turf.a-.5));
+            float roots=grain(pos.xz*.26+vec2(leaf.r,turf.r));
+            col=c*(.24+.71*turf.r+.43*clump)*(.58+sun*.46);
+            col=mix(col,vec3(.095,.061,.032)*(.48+.67*turf.b),.78*smoothstep(.59,.86,roots));
+            col+=vec3(.047,.067,.014)*clump*sun;
           } else if(coord.x< -10.) {
             vec2 plane=vec2(pos.x*.77+pos.z*.59,pos.y+.28*pos.x-.17*pos.z);
             vec4 clusters=texture2D(mineral,plane*.19);
             if(clusters.b+.27*clusters.a+.19*d<.62) discard;
-            col=c*(.32+.62*sun)*(.35+clusters.b+.53*fleck);
+            col=c*(.28+.59*sun)*(.31+clusters.b+.29*fleck);
           } else if(coord.x< -8.) {
             vec4 wood=texture2D(mineral,vec2(pos.x+.72*pos.z+.083*b,pos.y*.091)*.28);
             float furrow=smoothstep(.21,.61,wood.r+.12*wood.a);
@@ -296,7 +308,7 @@ export function vistaMaterial(clock) {
             float vein=abs(coord.x+4.);
             float rib=1.-smoothstep(.018,.11+fwidth(vein),vein);
             float thread=.5+.5*sin(55.*coord.y-16.*vein);
-            col+=c*(rib*.46+.16*thread);
+            col=c*(.43+sun*.46+rib*.31+.15*thread+fleck*.14);
           }
         }
         if(type>1.5 && type<3.5){
@@ -320,8 +332,13 @@ export function vistaMaterial(clock) {
             float fizz=smoothstep(.31,.72,lace.b+.08*coord.y);
             if(abs(coord.x)>.66+.37*lace.r+.22*(streak-.5)) discard;
             float foam=smoothstep(.38,.98,.31*braid+.31*flow+.28*streak+.26*fizz);
-            col=mix(vec3(.036,.29,.41),vec3(.95,1.16,1.23),foam);
-            col*=.74+.38*c.b;
+            col=mix(vec3(.018,.18,.29),vec3(.82,1.04,1.12),foam);
+            vec4 plume=texture2D(mineral,vec2(pos.z*.27+braid*.09,stream.y*.094));
+            float streamers=smoothstep(.23,.78,plume.r*.63+lace.b*.37);
+            float fringe=abs(coord.x)*.24+.22*coord.y;
+            if(streamers+.3*streak<fringe-.04)discard;
+            col*=.38+.23*c.b+.41*streamers;
+            col+=vec3(.11,.21,.28)*smoothstep(.51,.82,streak)*streamers;
             col+=vec3(.16,.24,.27)*(1.-smoothstep(1.,19.,pos.y));
             col+=vec3(.22,.28,.28)*pow(lace.r,3.)*coord.y;
             float white=smoothstep(.34,1.,coord.y+.21*lace.g+.19*(flow-.5));
@@ -360,7 +377,13 @@ export function vistaMaterial(clock) {
             col=mix(vec3(.036,.26,.32),vec3(.89,1.12,1.2),smoothstep(.33,.89,mist.b*.73+fine*.56));
           }
         }
-        if(type>6.5){
+        if(type>7.5){
+          vec4 crust=texture2D(mineral,pos.xz*.126);
+          float embers=smoothstep(.49,.73,crust.r+.29*crust.b);
+          float fire=coord.y*(.41+.42*embers+.17*sin(clock*2.1+coord.x));
+          col=vec3(.037,.027,.038)*(.23+diff)*(.15+crust.r+.72*fine);
+          col+=mix(vec3(.39,.024,.001),vec3(1.16,.18,.017),embers)*fire*fire;
+        }else if(type>6.5){
           float plume=grain(uv*.27-vec2(.28,.93)*clock)+.44*grain(uv*.86-.84*clock);
           float ash=grain(uv*.91+warp-clock*.64);
           vec4 billow=texture2D(mineral,uv*.16-clock*vec2(.029,.106));
@@ -382,7 +405,7 @@ export function vistaMaterial(clock) {
 
 export function frontierFloor(zone,clock) {
   const m=new T.ShaderMaterial({
-    uniforms:{clock,tint:{value:C(zone.fog.color)},mineral:reliefMap},
+    uniforms:{clock,...waterBindings(),tint:{value:C(zone.fog.color)},mineral:reliefMap},
     defines:{LAND:zone.id==='jade'?1:zone.id==='mesa'?2:3},
     vertexShader:`
       varying vec2 coord; varying vec3 eye; uniform float clock;
@@ -399,6 +422,7 @@ export function frontierFloor(zone,clock) {
       ${noise}
       varying vec3 eye; uniform vec3 tint; uniform float clock;uniform sampler2D mineral;
       ${lavaGLSL}
+      ${mirrorGLSL}
       varying vec2 coord;
       void main() {
         vec2 q=coord*.068;
@@ -407,17 +431,21 @@ export function frontierFloor(zone,clock) {
         vec3 col;
         #if LAND==1
           float r=grain(vec2(q.x,q.y*2.+clock*.69)+b*3.+.45*d);
-          float l=grain(vec2(q.x*2.1,q.y*8.-clock*1.7)+2.*r+1.2*d);
+          float l=grain(vec2(q.x*2.1,q.y*6.-clock*1.7)+2.*r+1.2*d);
+          vec4 rip=texture2D(mineral,q*vec2(.51,.96)+.047*r+clock*vec2(.012,.11));
           vec3 N=normalize(vec3((r-.5)*.42,1.,(l-.5)*.36+.07*sin(q.y*1.2+clock)));
+          N=normalize(N+vec3(rip.r-.5,.0,rip.b-.5)*.32);
           vec3 V=normalize(eye), R=reflect(-V,N);
           float fresnel=.028+.97*pow(1.-max(0.,dot(V,N)),5.);
           vec3 canopy=mix(vec3(.016,.083,.049),vec3(.5,.9,.95),smoothstep(.14,.49,abs(R.y)+.2*d));
           float shoal=smoothstep(55.,176.,abs(coord.x))*.26;
           col=mix(vec3(.002,.048,.109),vec3(.016,.53,.44),b*.4+r*.24+d*.19+shoal);
           col=mix(col,canopy,fresnel*(.6+.19*d));
-          col*=.86+.27*grain(q*vec2(5.,11.)+r);
+          col*=.52+.24*grain(q*vec2(5.,11.)+r);
+          col=banksInWater(col,cameraPosition-eye,N,fresnel,rip.b,.03);
+          col+=vec3(.013,.068,.073)*smoothstep(.53,.79,rip.b)*r;
           col+=vec3(1.,.97,.83)*pow(max(0.,dot(R,normalize(vec3(.26,.27,-1.)))),97.);
-          col+=vec3(.54,.97,.94)*smoothstep(.67,.91,l*.52+r*.31+d*.17)*.64;
+          col+=vec3(.54,.97,.94)*smoothstep(.67,.91,l*.52+r*.31+d*.17)*.41*rip.r;
           float bank=smoothstep(66.,145.,abs(coord.x)+19.*(d-.51)+8.*r);
           float occlusion=smoothstep(.32,.89,.61*b+.28*d+.31*l);
           col=mix(col,col*vec3(.18,.45,.33)+vec3(.014,.065,.06),bank*(.57+.39*occlusion));
@@ -447,8 +475,8 @@ export function frontierFloor(zone,clock) {
           col=mix(vec3(.024,.008,.023),vec3(.21,.033,.023),d);
           col*=.28+.79*crust.x+.29*grain(q*13.);
           col=meltField(q*.84,clock,col);
-          col+=vec3(.84,.039,.003)*exp(-seam*9.)*(.14+melt);
-          col+=mix(vec3(.89,.025,.001),vec3(1.91,.68,.026),heat)*(1.-smoothstep(.007,.094,seam));
+          col+=vec3(.54,.031,.002)*exp(-seam*9.)*(.09+melt);
+          col+=mix(vec3(.89,.025,.001),vec3(1.91,.68,.026),heat)*(1.-smoothstep(.004,.062,seam))*(.45+.82*melt);
         #endif
         col=mix(col,tint,smoothstep(90.,980.,gl_FragCoord.z/gl_FragCoord.w));
         gl_FragColor=vec4(col,1.);
@@ -464,6 +492,7 @@ export function buildFrontier(chunk,zone,ordinal,wave,collide,material,floor) {
   const g=new Landscape(ordinal*1927+wave*473);
   const rand=g.rand;
   const layout=scatter(ordinal*1927+wave*473);
+  if(wave===24)clinkerField(g,scatter(371+ordinal*97),0);
   if(wave===24 && ordinal%4===1) {
     stratovolcano(g,g.detail,ordinal%8===1 ? -356:356,-193,196,235,wave);
   }
@@ -564,6 +593,7 @@ export function distantLandmarks(chunk,zone,ordinal,wave,material) {
     meadow(g,g.detail,x,h-.6,z,r*.63,wave,7);
     cataract(g,g.detail,x-s*r*.45,h+2,z,s,r*.53,r*.61);
   } else if(zone.id==='ember'){
+    clinkerField(g,scatter(822+ordinal*41),-1);
     if(ordinal%4===1){
       const h=168+(wave%5)*14;
       stratovolcano(g,g.detail,s*324,-181,191,h,wave);

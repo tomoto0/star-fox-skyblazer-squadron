@@ -47,14 +47,39 @@ export function stratovolcano(g, rng, x,z,r,h,wave) {
     }
     previous=start;
   }
-  const core=g.add(x,h*.71,z,hot,0);
+  // Successive, overlapping cross-sections widen as the wind carries ash
+  // away. The smoke is transparent, so the mountains can show through gaps.
+  for(let i=0;i<9;i++){
+    const t=i/8;
+    (g.vapour??=[]).push([x+r*t*t*.64,h*(.95+.68*t),z+r*.076*Math.sin(t*7),
+      r*(.146+.223*t),h*(.167+.166*t),2+t]);
+  }
+  // Recessed crater. Each bench follows the exact breached rim and
+  // slopes into the incandescent rock pool, including the last seam.
+  const crest=previous;
+  for(const [inset,depth,paint] of [[.85,.017,clinker],[.79,.097,dark],[.67,.196,vent],[.57,.216,hot]]){
+    const start=g.kind.length;
+    for(let i=0;i<sides;i++){
+      const j=3*(crest+i), scallop=.027*Math.sin(i*1.16+depth);
+      const slant=1.-inset;
+      const y=g.xyz[j+1]*(1.-slant)+slant*h*.82-depth*h;
+      g.add(x+(g.xyz[j]-x)*(inset+scallop),y,z+(g.xyz[j+2]-z)*(inset+scallop),paint,
+        depth>.19?4:0,.8+.31*Math.sin(i*1.93));
+    }
+    for(let i=0;i<sides;i++){
+      const k=(i+1)%sides;
+      g.index.push(previous+i,start+i,start+k,previous+i,start+k,previous+k);
+    }
+    previous=start;
+  }
+  const core=g.add(x,h*.61,z,hot,4);
   for(let i=0;i<sides;i++){
     const b=previous+i,c=previous+(i+1)%sides;
     g.index.push(b,c,core);
   }
-  // Animated, lobed ash column with a glowing throat and wind shear.
-  for(let i=0;i<17;i++) {
-    const t=i/16,w=r*(.047+.196*t);
+  // Keep only a hot, dense throat at the vent, visible even on Lite.
+  for(let i=0;i<5;i++) {
+    const t=i/24,w=r*(.036+.14*t);
     const plume=new Color(0xe86c3c).lerp(new Color(0x4f3945),Math.min(t*4.8,1));
     g.put('boulder',x+r*t*t*.57+w*.58*Math.cos(i*2.4),h*(.91+t*.72),
       z+w*.56*Math.sin(i*2.4),w*1.22,w,w,plume,7,.28,i*.88);
@@ -79,6 +104,39 @@ export function stratovolcano(g, rng, x,z,r,h,wave) {
   }
 }
 
+// Multi-tiered rafts of scoria. Their top remains below the flight floor
+// and their skirts penetrate the lava even as the fractured crust rocks.
+export function clinkerField(g,rand,level) {
+  const start=g.index.length;
+  for(let j=0;j<23;j++){
+    const cx=(j%2?1:-1)*(42+145*rand()),cz=-18-264*rand();
+    for(let i=0;i<3;i++){
+      const a=rand()*TAU;
+      const x=cx+i*6*Math.cos(a),z=cz+i*5*Math.sin(a);
+      const r=(4.1+6*rand())/(1+i*.67), n=7+Math.floor(5*rand());
+      const spin=rand()*TAU;
+      const phase=rand()*TAU;
+      const base=g.kind.length;
+      for(let row=0;row<3;row++){
+        for(let k=0;k<n;k++){
+          const u=spin+TAU*k/n;
+          const d=r*(.89+.15*Math.cos(3*u)+.08*Math.sin(7*u+spin))*[.99,1,.74][row];
+          const y=level+(row===0?-2:row===1?.01:.18+.05*r*(.65+.31*Math.sin(4*u)));
+          g.add(x+d*Math.cos(u),y,z+d*Math.sin(u)*1.34,row===1?vent:dark,
+            8,row===1?.68:1,phase,row===1?1:0);
+          if(row) {
+            const b=base+row*n+k,c=base+row*n+(k+1)%n;
+            g.index.push(b-n,b,c,c,c-n,b-n);
+          }
+        }
+      }
+      const top=g.add(x,level+.24+.086*r,z,clinker,8,.39,phase,0);
+      for(let k=0;k<n;k++)g.index.push(base+2*n+k,top,base+2*n+(k+1)%n);
+    }
+  }
+  g.nearOnly(start);
+}
+
 // Cooling plates ride the stream. Two advection speeds split the hotter
 // centre from its crust. Both ground shaders pass continuous rail coordinates.
 export const lavaGLSL=`
@@ -94,10 +152,17 @@ vec3 meltField(vec2 p,float time,vec3 basalt) {
   float border=1.-smoothstep(.005,.06,folds.g);
   float heat=clamp(.13+.61*molten+.44*lava+.48*border*molten+.23*(beads.r-.5),0.,1.);
   float vents=smoothstep(.76,.93,heat);
-  vec3 cooling=basalt*(.42+.92*plates.b+.22*beads.a);
+  vec4 rope=texture2D(mineral,back*vec2(.31,1.22)+folds.r*.14+current*2.4);
+  float wrinkle=1.-smoothstep(.025,.114,abs(rope.r-.46+.16*(beads.b-.5)));
+  float cinder=smoothstep(.34,.72,.63*plates.b+.37*rope.b);
+  vec3 cooling=basalt*(.29+.68*plates.b+.29*beads.a+.34*wrinkle);
+  cooling=mix(cooling,vec3(.043,.039,.055)*(.45+.78*wrinkle),.7*cinder);
+  heat=clamp(heat+.24*(rope.r-.51)-.21*cinder,0.,1.);
   cooling+=vec3(.084,.028,.027)*smoothstep(.37,.71,beads.b)*plates.r;
   vec3 glow=mix(vec3(.51,.021,.002),vec3(1.62,.21,.006),smoothstep(.42,.93,heat));
   glow+=vec3(.73,.67,.09)*vents*smoothstep(.25,.68,beads.b);
-  return mix(cooling,glow,clamp(molten*.68*lava+.43*border*lava*lava+.25*vents,0.,1.));
+  float moving=smoothstep(.49,.72,broad.r+plates.r*.17)*(1.-.63*cinder);
+  glow+=vec3(1.03,.33,.008)*wrinkle*moving;
+  return mix(cooling,glow,clamp(molten*.61*lava+.4*border*lava*lava+.2*vents+.5*moving,0.,1.));
 }
 `;

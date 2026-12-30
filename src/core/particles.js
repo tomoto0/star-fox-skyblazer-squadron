@@ -432,6 +432,20 @@ export class Particles {
 
   /** Zone-specific material response layered over the common fireball. */
   zoneResidue(x, y, z, zoneId = 'dune', big = false) {
+    // Ice spall, canopy spray and orbital debris should never emit sand.
+    fullGame: {
+      if (zoneId==='belt'||zoneId==='syzygy'||zoneId==='ice') {
+        const cold=zoneId==='ice';
+        const palette=strata[zoneId];
+        this.fragments.burst(x,y,z,palette,big?1.46:.85,false);
+        this.emit(x,y,z,{count:big?26:14,speed:big?38:19,color:palette.core,color2:palette.edge,
+          life:cold?.83:1.12,size:big?3.21:1.97,gravity:palette.gravity,drag:cold?1.2:.12,spread:2.1});
+        if(cold)this.smoke(x,y+1,z,big?1.37:.67,0x9ad1eb);
+        return;
+      }
+      if(zoneId==='jade')zoneId='sea';
+      if(zoneId==='rift')zoneId='ember';
+    }
     const s = big ? 1.35 : 0.72;
     if (zoneId === 'sea') {
       this.emit(x, y, z, { count: big ? 26 : 12, speed: 22 * s, vy: 13 * s, color: 0xd7f6ff, color2: 0x67b9e6, life: 0.75, size: 2.6 * s, gravity: -28, drag: 1.05, spread: 2.4 });

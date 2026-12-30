@@ -231,7 +231,7 @@ export class Sky {
             // Wind stretches the upper cirrus over the lower cloud banks.
             vec2 p=vec2(atan(dir.x,-dir.z),h);
             float dark=1.-smoothstep(.035,.31,dot(uTop,vec3(.21,.72,.07)));
-            float night=smoothstep(.04,.39,h)*dark*mix(.16,1.,smoothstep(.64,.98,dark));
+            float night=smoothstep(.04,.39,h)*dark*mix(.067,1.,smoothstep(.86,.995,dark));
             col+=(starlight(p,58.,.94)+starlight(p,134.,.943)*.63)*night;
             if(uAurora>.1) {
               float dust=cloudField(p*vec2(6.,24.)+.57);
@@ -348,7 +348,7 @@ export class Sky {
       uSnowLine: { value: 0.72 },
     };
     const makeMountainLayer = ({ r, h, yPos, segs, f1, f2, f3, seed, notchWidth, notchDepth, opacity, haze, renderOrder }) => {
-      const geo = new THREE.CylinderGeometry(r, r - 76, h, segs*3, 13, true);
+      const geo = new THREE.CylinderGeometry(r, r - 76, h, segs*4, 20, true);
       const pos = geo.attributes.position;
       const elev = new Float32Array(pos.count);
       const ridge = (t) => 1.0 - Math.abs(Math.sin(t));
@@ -372,8 +372,14 @@ export class Sky {
         const shelf=yn*(1-yn);
         const spine=a*37+seed+.65*Math.sin(9*a+yn*3.);
         const ribs=ridge(spine)+.43*ridge(1.97*spine+yn)+.18*ridge(7*spine);
-        const sculptedY = -h*.5 + yn*h*profile+shelf*h*.22*(ribs-.5);
-        const spur = -(1-yn)*(65*p2+44*Math.sin(a*f2+yn*3.1)) - 139*ribs*(shelf+.15);
+        // Sloping watersheds meet at a broken crest. Smaller gullies fade
+        // toward the foot, where adjacent ranges overlap.
+        const gully=a*57+1.35*Math.sin(a*7+seed)+yn*.81;
+        const spurlets=ridge(gully*2+seed)+.46*ridge(gully*4.0+yn*1.81);
+        const cleft=Math.pow(ridge(gully),5);
+        const sculptedY = -h*.5 + yn*h*profile+shelf*h*.22*(ribs-.5)
+          + h*yn*yn*(.072*(spurlets-.58)-.093*cleft);
+        const spur = -(1-yn)*(65*p2+44*Math.sin(a*f2+yn*3.1)) - 139*ribs*(shelf+.15) - 24*yn*(spurlets-cleft);
         const lenXZ = Math.hypot(x, z) || 1;
         pos.setX(i, x + (x / lenXZ) * spur);
         pos.setZ(i, z + (z / lenXZ) * spur);
@@ -429,7 +435,7 @@ export class Sky {
             vec3 L = normalize(uSunDir);
             // Crisp cel-painterly ridge lighting + backlit sunset rim glow near the sun!
             float ndl = dot(N, normalize(vec3(L.x+.69,.38,.07))) * 0.5 + 0.5;
-            float sunStep = smoothstep(0.32, 0.68, ndl);
+            float sunStep = smoothstep(0.21, 0.82, ndl);
             float backlit = pow(max(dot(normalize(vDir), L), 0.0), 5.0);
             // Subtle geological horizontal strata & vertical gully veins across mountain slopes
             float strata = sin(vRelY * 0.14 + sin(vAngle * 18.0) * 1.6) * 0.5 + 0.5;
@@ -439,17 +445,22 @@ export class Sky {
             float flutes=cloudField(map+vElev);
             float erosion=cloudField(map*vec2(4.2,2.3)+flutes*2.);
             float vein=smoothstep(.31,.69,erosion*.77+flutes*.23);
-            rockCol *= .59 + strata*.07+gully*.065+flutes*.35+vein*.36;
+            vec2 scar=vec2(map.x*11.+.52*map.y+flutes*1.71,map.y*3.1);
+            float ravine=cloudField(scar+erosion*.83);
+            float spurLight=smoothstep(.31,.72,ravine+.27*(erosion-.46));
+            rockCol *= .46 + strata*.05+gully*.038+flutes*.32+vein*.31+spurLight*.36;
             // Warm directional sunlight & atmospheric shadow contrast
             float skylight=smoothstep(.22,.81,sunStep*.66+.34*vein);
             rockCol = mix(rockCol * vec3(.32,.48,.63), rockCol * .92 + uSunColor*.14, skylight);
             rockCol += uSunColor*backlit*(.09+.19*smoothstep(.48,.99,vElev));
             // Altitude snow peaks / sunlit sandstone crowns / glowing volcanic ridge crests
-            float snowLine=vElev+.32*(flutes-.51)+.26*(erosion-.5)+.14*N.y;
+            float snowLine=vElev+.17*(spurLight-.56)+.32*(flutes-.51)+.26*(erosion-.5)+.14*N.y;
             float snowMask=smoothstep(uSnowLine+.095,uSnowLine+.29,snowLine)*smoothstep(40.,112.,vRelY);
             snowMask*=.32+.68*smoothstep(.31,.63,vein+.41*N.y);
             vec3 ice=mix(uPeak*vec3(.11,.23,.36),mix(uPeak,uSunColor,.19),skylight);
-            rockCol = mix(rockCol,ice,snowMask*(.68+.32*erosion));
+            rockCol = mix(rockCol,ice,snowMask*(.63+.22*erosion+.15*spurLight));
+            float ribbon=exp(-.0034*pow(abs(vRelY-79.-38.*flutes),2.));
+            rockCol=mix(rockCol,uHorizon,.13*ribbon*erosion);
             // Atmospheric aerial perspective + misty valley base anchored right at horizon y=0..80
             float valleyMist = 1.0 - smoothstep(-8.0, 82.0, vRelY);
             vec3 col = mix(rockCol, uHorizon, clamp(uHaze*.48 + valleyMist*.73, 0.0, 0.94));

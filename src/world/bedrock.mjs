@@ -125,24 +125,39 @@ vec3 bedColour(vec3 albedo,vec3 p,vec3 normal,float wet,float heat,float depth){
   float lip=smoothstep(.05,.12,m.g)*(1.-smoothstep(.12,.26,m.g));
   float ao=.61+.38*seam+.16*lip;
   float lamina=smoothstep(.20,.84,grit.r+.21*(grit.a-.5));
+  // A shallow relief gradient, evaluated on the same continuous bedding as
+  // the albedo. Clamp at grazing angles where the footprint spans a ledge.
+  vec2 bedUV=vec2(slope.x*.058,strata*.21);
+  vec2 delta=vec2(.0024,.0);
+  vec4 along=texture2D(mineral,bedUV+delta);
+  vec4 up=texture2D(mineral,bedUV+delta.yx);
+  vec2 ridges=vec2(grit.r-along.r,grit.r-up.r);
+  ridges+=.45*vec2(grit.b-along.b,grit.b-up.b);
+  float relief=clamp(dot(vec2(-1.6,2.2),ridges),-.35,.31);
+  float fracture=1.-smoothstep(.022,.086,erosion.g+.044*(m.b-.5));
+  ao*=1.+relief*(1.-smoothstep(55.,295.,depth))-.29*fracture;
   float wear=(.49+.49*m.r+.32*m.b+.24*lamina+.096*grit.b)*ao;
   vec3 col=albedo*mix(vec3(.81,.85,.91),vec3(1.16,1.075,.95),age)*wear;
   col+=vec3(.077,.062,.045)*smoothstep(.65,.89,m.b)*seam;
   float shore=1.-smoothstep(1.,8.,p.y+2.2*(m.r-.5));
   float moss=smoothstep(.5,.75,.55*erosion.r+.29*m.r+.18*grit.b+.21*normal.y);
-  vec3 turf=mix(vec3(.027,.09,.025),vec3(.31,.46,.075),lamina)*(.56+.74*m.r)*ao;
+  vec3 turf=mix(vec3(.027,.09,.025),vec3(.153,.27,.046),lamina)*(.56+.74*m.r)*ao;
   // Fine deposits sit on the damp side of fissures. Use a second scale
   // for granular lichen, a darker cushion and exposed calcite stringers.
   vec4 crust=texture2D(mineral,vec2(slope.x*.16,strata*.19)+erosion.gb*.31);
   float joint=abs(erosion.g-.06+.069*(crust.r-.5));
   float vein=(1.-smoothstep(.002,.017,joint)) * smoothstep(.31,.72,grit.b);
-  col+=vec3(.18,.16,.134)*vein*ao;
+  col+=vec3(.071,.064,.053)*vein*ao;
+  vec3 slate=mix(vec3(.064,.066,.087),vec3(.33,.284,.232),age);
+  float rubble=smoothstep(.38,.72,.57*erosion.b+.28*m.r+.27*lamina);
+  col=mix(col,slate*wear,heat*(.12+.28*rubble));
+  col+=heat*vec3(.29,.041,.002)*exp(-max(p.y,0.)*.104)*(.21+age);
   float colony=smoothstep(.49,.59,crust.r+.23*(crust.b-.4)+.18*(crust.a-.5));
   float fringe=smoothstep(.07,.32,moss)*(1.-smoothstep(.38,.94,moss))*colony;
   turf*=.65+.47*crust.b+.46*colony;
   float moisture=wet*(1.-shore);
-  col=mix(col,mix(vec3(.023,.055,.014),turf,.45+.51*colony),moisture*moss*.91);
-  col=mix(col,vec3(.35,.39,.12)*(.57+.87*crust.a)*ao,fringe*moisture*.69);
+  col=mix(col,mix(vec3(.023,.055,.014),turf,.45+.51*colony),moisture*moss*.79);
+  col=mix(col,vec3(.168,.21,.059)*(.57+.87*crust.a)*ao,fringe*moisture*.69);
   col=mix(col,col*vec3(.41,.53,.64)+.025*vec3(.4,.83,1.),shore*wet);
   col+=heat*vec3(.73,.097,.012)*(1.-seam)*smoothstep(.49,.8,erosion.b)*(.38+shore);
   return mix(albedo,col,1.-smoothstep(180.,720.,depth));

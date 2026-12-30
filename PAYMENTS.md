@@ -1,39 +1,54 @@
-# Skyblazer の買い切り版を公開する手順
+# Skyblazer Squadron · Full game access
 
-## Manus のサーバー設定
+## What players buy
 
-この実装は Node.js と MySQL 互換のデータベースを使います。公開先で利用できる接続形式、TLS設定、実行環境を確認してください。Manus Storage の動画用資格情報とDBの接続情報は別です。
+Waves 1–12 are free, including the Wave 12 boss. Once you win, the game saves your flight before the next upgrade. Sign in or create a pilot account, choose a currency and pay once to unlock Waves 13–26. There is no subscription.
 
-1. 公開先のサーバー専用の環境変数に `PUBLIC_ORIGIN`（末尾のスラッシュを含めない正規のHTTPSオリジン）、`DATABASE_URL`、`STRIPE_SECRET_KEY`、`STRIPE_WEBHOOK_SECRET` を設定します。テスト環境と本番のDB、APIキー、署名シークレットは分けます。接続先の指示に従って暗号化と証明書検証を有効にしてください。
-2. Node.js 20.19以上で `npm ci` を実行し、初回に `npm run db:migrate` を実行します。`server/schema.sql` は既存のテーブルを削除しません。マイグレーション後は運用用のDBユーザーの権限を必要最小限に絞れます。
-3. `npm start` を起動し、HTTPSの公開先から全パスをこのプロセスへ渡します。`PORT` はホストの設定を使います。`PUBLIC_ORIGIN` が空のローカル環境では `127.0.0.1:8747` が既定です。ブラウザの実際のオリジンと一致させてください。
-4. CDNやホストからリポジトリをそのまま配信しないでください。旧版で配信していた `/src/` と動画、音声、HTMLのキャッシュを削除し、`/api/*` と限定素材では共有キャッシュを無効にします。リバースプロキシでCookie、Origin、Range、Stripe-Signatureとリクエストの元のバイト列を維持します。
+| Currency | One-time price |
+|---|---:|
+| USD | US$5 |
+| JPY | ¥500 |
+| EUR | €4 |
+| GBP | £4 |
 
-## Stripe Checkout
+Your purchase is linked to your account. On another device, select **SIGN IN** on the title screen and use the same username and password to restore access and your latest checkpoint. After a defeat, your next flight starts at Wave 1. You keep full access.
 
-Stripeでサーバーの `/api/stripe/webhook` を送信先にし、以下のイベントを選択します。署名シークレットはこの送信先のものを使います。
+Before you pay, you must confirm that you want immediate access once payment is confirmed and acknowledge that your right to cancel ends when delivery begins. Digital sales are final and non-refundable, except where required by law.
 
-| イベント | 処理 |
+## Configure Manus
+
+The server uses Node.js and a MySQL-compatible database. Confirm the runtime, connection format and TLS requirements with the host. Manus Storage credentials for video playback are separate from the database credentials.
+
+1. Set `PUBLIC_ORIGIN` to the exact public HTTPS origin without a trailing slash. Store `DATABASE_URL`, `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` in server-side secrets. Separate test and live databases, keys and signing secrets. Enable TLS with certificate verification as required by the database provider.
+2. Use Node.js 20.19 or newer. Run `npm ci` and `npm run db:migrate` on initial setup. The schema leaves existing tables in place. Use a least-privilege database user for the application after migration.
+3. Start the server with `npm start`. Route all paths to this process over HTTPS. The host supplies `PORT`. For local development without `PUBLIC_ORIGIN` the default is `http://127.0.0.1:8747`. Use the same origin in the browser.
+4. Keep the repository outside the public document root. Purge old cached copies of `/src/`, video, audio and HTML. Disable shared caching of `/api/*` and restricted assets. Forward cookies, Origin, Range, Stripe-Signature and the original request bytes through the reverse proxy.
+
+## Connect Stripe Checkout
+
+Register `/api/stripe/webhook` on the public server as the Stripe endpoint. Use its signing secret and subscribe to these events.
+
+| Event | Server action |
 |---|---|
-| `checkout.session.completed` | `payment_status` が `paid` なら購入確定、未払いなら確認待ち |
-| `checkout.session.async_payment_succeeded` | 遅延決済が支払済みになった場合に購入確定 |
-| `checkout.session.async_payment_failed` | 未確定の注文を失敗扱いにし、再注文を許可 |
-| `checkout.session.expired` | 未確定の注文を期限切れにし、再注文を許可 |
+| `checkout.session.completed` | Grant access when `payment_status` is `paid`. Otherwise wait for payment. |
+| `checkout.session.async_payment_succeeded` | Grant access after confirming delayed payment. |
+| `checkout.session.async_payment_failed` | Mark an unsettled order as failed and allow another attempt. |
+| `checkout.session.expired` | Expire an unsettled order and allow another attempt. |
 
-購入者の識別にはログインセッションを使います。通貨はユーザーが選び、単価は `server/checkout.mjs` が決めます。`mode=payment` で数量1の一括払いです。決済後に遷移する `/?checkout=return` と `/?checkout=cancel` に解放権限はありません。
+The signed-in session identifies the buyer. Players choose their currency. The server sets the price in `server/checkout.mjs`. Checkout uses `locale=en`, `mode=payment` and quantity one. Neither `/?checkout=return` nor `/?checkout=cancel` grants access.
 
-署名を検証してから、環境、注文ID、Session ID、ユーザーID、SKU、金額、通貨、状態を照合します。イベントIDの登録、注文の確定、ユーザーへの権利付与を同一トランザクションで行います。同じ通知や順序の入れ替わった通知で二重付与したり確定済みの権利を消したりしません。確認待ちが長引いた場合はStripeのイベント配信履歴と `sky_orders` を照合し、未達のイベントを再送してください。
+The server verifies the signature and checks the environment, order ID, session ID, user ID, SKU, amount, currency and payment state. It records the event ID, settles the order and grants access in one transaction. Repeated or out-of-order notifications cannot duplicate or reverse a settled purchase. For a long delay, compare the Stripe event delivery history with `sky_orders` and resend any missing notifications.
 
-参考にしたStripeの公式資料は[決済後の処理](https://docs.stripe.com/checkout/fulfillment)と[Webhookの署名検証](https://docs.stripe.com/webhooks/signature)です。
+See Stripe’s guides to [Checkout fulfillment](https://docs.stripe.com/checkout/fulfillment), [signature verification](https://docs.stripe.com/webhooks/signature) and [Checkout Session parameters](https://docs.stripe.com/api/checkout/sessions/create).
 
-## 保存と配信
+## Saves and content delivery
 
-- `sky_pilots` はユーザー名、個別ソルトを使ったscryptハッシュ、購入フラグ、最新の中断記録と更新番号を保持します。セッションの有効期限は30日です。`sky_sessions` にはCookieの値をハッシュ化して保存します。HTTPSではSecure、HttpOnly、SameSite=Laxを適用します。
-- `/api/play.js` はセッション別に無料版または購入版を返します。`fullGame:` のラベルを付けたブロックは無料版から除外され、`serverOnly:` の出現スクリプトはどちらの配信ファイルにも入りません。Wave 13〜26の開始時に `/api/waves/{番号}` で購入状態を再検証します。通常のゲームコードに課金解除のデバッグ設定はありません。
-- ゲームサーバーの制限は、公開Git履歴や利用者が取得済みのファイルには及びません。ソースや素材を秘匿する場合は配布元と履歴も含めた管理が必要です。自機の操作や得点計算はブラウザで行い、サーバーでは購入権とセーブの形式を検証します。
+- `sky_pilots` stores a username, an individually salted scrypt hash, full game access, the latest checkpoint and a revision number. Sessions last 30 days. `sky_sessions` stores a hash of the cookie value. HTTPS sessions use Secure, HttpOnly and SameSite=Lax.
+- `/api/play.js` serves the appropriate game bundle for the session. The free version excludes code marked `fullGame:`. Both bundles exclude `serverOnly:` encounter scripts. The server checks access again at `/api/waves/{number}` when starting each wave from 13 through 26.
+- Server access controls cover game delivery. Manage public Git history and previously distributed assets separately. Flight controls and scoring run in the browser. The server checks access and validates checkpoint data.
 
-## リリース前の確認
+## Before release
 
-- `npm test` はゲーム、無料配信、未認証時の拒否を検証します。テスト専用の別DBを `SKY_TEST_DATABASE_URL` に指定して `npm run test:payments` を実行すると、テスト用のアカウントと注文を作成します。Stripeの外部通信だけをローカルに置き換え、公式SDKで署名を検証します。
-- Stripeのテストモードで4通貨、キャンセル、支払い失敗、署名付き通知、再送、別端末でのサインイン、購入済みでのWave 13再開、動画の206応答を確認してください。本番の注文とは分離します。
-- マルチインスタンスでの運用時は、入口にも共通の認証レート制限を用意してください。現状の制限はプロセス単位です。パスワード再発行、問い合わせ先、販売条件、税、返金やチャージバックの事務手順を販売地域に応じて整備してください。即時提供への同意と法令上必要な例外を含む返金不可の案内を表示します。購入権の自動取り消しは行いません。
+- Run `npm test`. Set `SKY_TEST_DATABASE_URL` to a separate test database before running `npm run test:payments`. The latter creates test accounts and orders, mocks Stripe network calls and verifies signatures with the official SDK.
+- In Stripe test mode, verify all four currencies, English Checkout, cancellation, payment failure, signed events, retries, cross-device restoration, Wave 13 entry and HTTP 206 movie playback. Keep test orders separate from live orders.
+- For multiple server instances, configure shared sign-in rate limits at the gateway. Application limits are per process. Establish password recovery, support, terms of sale, tax, refund and dispute procedures for each sales region. Access is not revoked automatically.

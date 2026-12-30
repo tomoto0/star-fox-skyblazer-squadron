@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { reliefMap } from '../world/bedrock.mjs';
 
 // A fluted, tapered plasma envelope. Local -Z is the leading edge.
 // Lighting follows the actual helical ridges as the projectile spins.
@@ -32,6 +33,8 @@ export function plasmaMaterial() {
         n = normalMatrix*normal;
         coords=uv;
         vec3 p=position;
+        float node=sin(uv.y*24.-phase*1.8);
+        p.xy*=1.+.087*node*sin(uv.y*3.14159);
         vec4 mv=modelViewMatrix*vec4(p,1.);
         eye=-mv.xyz;
         gl_Position=projectionMatrix*mv;
@@ -48,7 +51,11 @@ export function plasmaMaterial() {
         float speed=.5+.5*cos(18.*front-phase);
         vec3 col=tint*(1.35+pulse*1.8+speed*.6)+vec3(pulse*speed*.69);
         float alpha=(.08+.26*edge+.36*pulse)*smoothstep(.02,.60,front);
-        gl_FragColor=vec4(col,alpha);
+        float helix=pow(.5+.5*cos(coords.x*12.56637+front*17.+phase*1.4),12.);
+        float tip=smoothstep(.81,.985,front);
+        float core=pow(max(0.,1.-edge),3.)*smoothstep(.32,.82,front);
+        col+=vec3(.81,.93,1.)*(.57*helix+tip+.84*core);
+        gl_FragColor=vec4(col,alpha*(.69+.45*speed)+.21*core+.11*helix*front);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -63,7 +70,7 @@ export class BlastVolume extends THREE.InstancedMesh {
     const phases = new THREE.InstancedBufferAttribute(new Float32Array(capacity*9*2),2);
     g.setAttribute('lifeSeed',phases.setUsage(THREE.DynamicDrawUsage));
     const mat = new THREE.ShaderMaterial({
-      transparent:true, depthWrite:false,
+      transparent:true, depthWrite:false, uniforms:{smokeMap:reliefMap},
       vertexShader:`
         attribute vec2 lifeSeed;
         varying vec3 flow, n, eye;
@@ -80,6 +87,7 @@ export class BlastVolume extends THREE.InstancedMesh {
           gl_Position=projectionMatrix*mv;
         }`,
       fragmentShader:`
+        uniform sampler2D smokeMap;
         varying vec3 flow, n, eye;
         varying float age;
         void main() {
@@ -90,13 +98,22 @@ export class BlastVolume extends THREE.InstancedMesh {
           float curl=sin(7.2*p.x+sin(p.z*11.))*sin(8.8*p.y+2.3*swirl);
           float heat=.92-age*1.35+.51*swirl+.14*curl+.22*facing;
           float crack=1.-smoothstep(.02,.13,abs(swirl-.17*curl));
-          heat+=crack*.23*smoothstep(.08,.36,age);
+          vec2 st=vec2(p.x+.45*p.z,p.y-.32*p.z);
+          vec4 fold=texture2D(smokeMap,st*.092+age*vec2(.16,-.3));
+          vec4 soot=texture2D(smokeMap,st*.39+vec2(fold.r,fold.b)*.18);
+          float pockets=fold.r*.58+soot.b*.42;
+          heat+=crack*.23*smoothstep(.08,.36,age)+.81*(pockets-.52);
+          heat-=smoothstep(.38,.83,age)*.22;
           vec3 ash=mix(vec3(.036,.025,.042),vec3(.26,.17,.154),.45+.44*n.y);
           vec3 col=mix(ash,vec3(1.5,.125,.014),smoothstep(.12,.48,heat));
           col=mix(col,vec3(3.4,1.1,.035),smoothstep(.48,.80,heat));
           col=mix(col,vec3(4.1,2.2,.81),smoothstep(.94,1.38,heat));
           float coverage=smoothstep(.0,.52,facing+.25*swirl)*(1.-smoothstep(.42,.98,age+.22*swirl));
-          gl_FragColor=vec4(col,.86*coverage*smoothstep(5.,34.,eye.z));
+          float sparks=smoothstep(.75,.97,soot.b)*smoothstep(.42,.77,age);
+          col+=vec3(2.2,.47,.015)*sparks;
+          col*=.56+.84*fold.r+.29*soot.r;
+          coverage*=smoothstep(.04,.48,pockets+.14*heat-.11*age);
+          gl_FragColor=vec4(col,.84*coverage*smoothstep(5.,34.,eye.z));
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,

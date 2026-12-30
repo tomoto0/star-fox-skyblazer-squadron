@@ -43,7 +43,11 @@ export class ChargeWake extends THREE.Mesh {
           float core=exp(-17.*d*d-8.*t);
           float fog=(1.-smoothstep(0.,.86+.12*ripple,d))*pow(1.-t,2.);
           vec3 c=mix(tint,vec3(.65,.72,.83),smoothstep(.03,.43,t));
-          gl_FragColor=vec4(c+vec3(.9,.72,.42)*core,core*.8+fog*(.43+ripple*.47));
+          float plumeShock=pow(.5+.5*cos(91.*t-phase*1.47),6.)*exp(-9.*t);
+          float swirl=.5+.5*sin(56.*t+2.93*x+sin(39.*t-x)-phase*1.29);
+          float filament=exp(-67.*pow(abs(x+.27*ripple+.19*sin(t*21.+phase)),2.));
+          c+=vec3(.58,.74,1.)*plumeShock+.18*filament;
+          gl_FragColor=vec4(c+vec3(.9,.72,.42)*core,core*.78+fog*(.23+.24*swirl+.26*filament));
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,

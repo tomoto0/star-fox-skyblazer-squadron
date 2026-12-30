@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { machineGallery, geology, flowMaterial, finalGallery } from './passageDetail.mjs';
 import { bulkheads, outcrops } from './inlays.mjs';
 import { polarGallery } from './polar.mjs';
+import { revetment, sill } from './portals.mjs';
 import { bevel, bluffWidth } from './course.mjs';
 
 // Build each surface in a single buffer. Only the moving lock assemblies and
@@ -415,6 +416,7 @@ export function buildCourse(course,rock,stoneMaterial,armorTexture=null) {
   const glow=cutaway(new THREE.MeshBasicMaterial({vertexColors:true,toneMapped:false}),clock);
   const flow=new Surface();
   flow.breakers=[];
+  flow.vapour=root.userData.vapour=[];
   for (const p of course.sections) {
     const body=new Surface(), lights=new Surface();
     p.group=new THREE.Group();
@@ -426,9 +428,11 @@ export function buildCourse(course,rock,stoneMaterial,armorTexture=null) {
     if (p.metal) {
       machineGallery(course,p,body,lights);
       bulkheads(p,body,lights,contour,course.wave);
+      revetment(p,body,lights,contour,course.wave);
     } else {
       geology(course,p,body,lights,flow,rock);
       outcrops(course,p,body,lights,rock);
+      if(!p.open) sill(p,body,contour,rock,course.wave);
     }
     fullGame: if (course.wave>=17 && course.wave<=21) polarGallery(course,p,body,lights,contour);
     else if (course.wave>=14 && course.wave<=16) finalGallery(course,p,body,lights,contour);

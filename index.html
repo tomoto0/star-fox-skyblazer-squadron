@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ja">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -11,8 +11,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#101936">
 <!-- SOCIAL_META: server.mjs injects absolute OGP and X Card tags for every HTML response. -->
-<link rel="stylesheet" href="./css/style.css?v=flight-28">
-<link rel="stylesheet" href="./css/access.css?v=flight-28">
+<link rel="stylesheet" href="./css/style.css?v=flight-29">
+<link rel="stylesheet" href="./css/access.css?v=flight-29">
 </head>
 <body>
 <div id="app">
@@ -175,7 +175,7 @@
       </div>
       <div id="title-unlock" class="hidden">AFTERBURNER+ UNLOCKED &nbsp;·&nbsp; PRESS <b>Q</b> FOR SIGNAL ARCHIVE</div>
       <div class="title-actions">
-        <button type="button" id="access-button" aria-haspopup="dialog" aria-controls="access-panel">SIGN IN</button>
+        <button type="button" id="access-button" lang="en" aria-haspopup="dialog" aria-controls="access-panel">SIGN IN</button>
         <button type="button" id="title-ranking-button" aria-haspopup="dialog" aria-controls="leaderboard-screen">
           <span class="title-ranking-mark">✦</span><span>PILOT RANKINGS</span><small>TOP 30 &nbsp;·&nbsp; R</small>
         </button>
@@ -389,6 +389,6 @@
 </div>
 <dialog id="access-panel" lang="en" aria-labelledby="access-title"></dialog>
 <div id="wave-loading" lang="en" role="status" hidden>CONNECTING TO FLIGHT CONTROL…</div>
-<script type="module" src="./api/play.js?v=flight-28"></script>
+<script type="module" src="./api/play.js?v=flight-29"></script>
 </body>
 </html>

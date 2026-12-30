@@ -5,6 +5,8 @@ import { radarDish, controlBlock, shieldBattery } from './relay.mjs';
 import { makeCourse, sectionType, courseContact, advanceCourse, animateCourse, markScrape, flightLine } from './course.mjs';
 import { skyNoise } from './skyMeshes.mjs';
 import { meadow, cataract } from './ecology.mjs';
+import { Vapour } from './vapour.mjs';
+import { waterBindings, mirrorGLSL } from './waterMirror.mjs';
 import { Landscape, buildFrontier, frontierFloor, vistaMaterial, distantLandmarks } from './frontier.mjs';
 import { polarFloor, iceBank } from './polar.mjs';
 import { buildCourse } from './courseMesh.mjs';
@@ -215,12 +217,13 @@ const duneCliffMaps = buildGeoTexturePair(384, 2.8, (u, v, o) => {
 // 3. DUNE SEA FLOOR — sweeping S-curved wind-blown golden sand dune ripples (STAR_FOX_3 concept art!)
 const duneFloorMaps = buildGeoTexturePair(256, 22, (u, v, o) => {
   const swerve = Math.sin((u * 2 - v) * TAU) * .38 + (tileFbm(u, v, 4, 4, 83.5, 3) - .5) * .87;
-  const phase = (v * 7 + u * 3 + swerve) * TAU;
+  const phase = (v * 7 + u * 3 + swerve*.66) * TAU;
   // Asymmetric eolian ripple profile: gentle windward slope, crisp leeward slip-face
   const wave = 0.5 + 0.5 * Math.sin(phase + Math.sin(phase) * 0.34);
   const crest = Math.pow(wave, 1.55);
   const micro = tileVal(u, v, 32, 32, 91.2) * 0.10;
-  const h = clamp(crest * 0.86 + micro, 0, 1);
+  const drift=tileFbm(u,v,3,3,31.7,3);
+  const h = clamp(crest * (.26+.63*drift) + micro + .32*drift, 0, 1);
   const lit = 201 + h * 32 + tileVal(u, v, 7, 7, 37.3) * 14;
   o.h = h;
   o.r = lit + 8;
@@ -395,10 +398,27 @@ const FLOOR_MATS = {
   dune: markShared(Object.assign(new THREE.MeshToonMaterial({
     vertexColors: true, gradientMap: toonGradient(),
     map: duneFloorMaps.map, normalMap: duneFloorMaps.normalMap,
-    normalScale: new THREE.Vector2(0.84, 0.84),
+    normalScale: new THREE.Vector2(0.59, 0.59),
   }), { flatShading: true })),
 };
 const sandMat = FLOOR_MATS.dune;
+// Wind scours the leeward slope. Sample the continuous, scrolling map UVs
+// so the sand, darker gravels and small specular grains stay on the ground.
+sandMat.onBeforeCompile = shader => {
+  shader.uniforms.mineral=reliefMap;
+  shader.fragmentShader='uniform sampler2D mineral;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+    #include <map_fragment>
+    vec2 windUV=mat2(.91,-.42,.42,.91)*vMapUv;
+    vec4 silt=texture2D(mineral,windUV*vec2(.24,.42));
+    vec4 grain=texture2D(mineral,windUV*vec2(1.9,4.8)+silt.r*.12);
+    float bank=smoothstep(.29,.76,silt.b+.58*(silt.r-.5));
+    float gravel=smoothstep(.59,.84,grain.b+.31*grain.a-.1)*bank;
+    float streak=sin(windUV.y*89.+6.*silt.r+2.*grain.b);
+    float fade=1.-smoothstep(46.,145.,vViewPosition.z);
+    diffuseColor.rgb*=mix(vec3(1.11,1.12,1.18),vec3(.80,.716,.65),bank);
+    diffuseColor.rgb*=.87+.28*grain.r+.28*(grain.a-.5)-.23*gravel+.08*streak*fade;
+  `);
+};
 const emberGroundMat = FLOOR_MATS.ember;
 // Slowly advect hot pockets under the crust. The metric UVs already include
 // the virtual Z of each chunk so the main flow spans recycling boundaries.
@@ -419,7 +439,7 @@ emberGroundMat.onBeforeCompile = shader => {
       vec3 pools=meltField(p*1.46,magmaTime,vec3(.021,.012,.023));
       totalEmissiveRadiance*=.36+heat*.64;
       totalEmissiveRadiance+=pools*(.43+.83*crust);
-      totalEmissiveRadiance+=vec3(.56,.046,.006)*flow*flow+vec3(1.31,.39,.01)*core*core;
+      totalEmissiveRadiance+=vec3(.38,.032,.003)*flow*flow+vec3(1.18,.33,.009)*core*core;
     `);
 };
 
@@ -431,6 +451,7 @@ function makeWaterMaterial(opts) {
         uTime: { value: 0 },
         uScroll: { value: 0 },
         uSunDir: { value: new THREE.Vector3(0.14, 0.28, -1).normalize() },
+        ...waterBindings(),
         uMode: { value: opts.mode ?? 0 },
         uHorizon:{value:new THREE.Color(0xe4f5ff)},
         uSky:{value:new THREE.Color(0x508bc7)},
@@ -480,6 +501,7 @@ function makeWaterMaterial(opts) {
       uniform float uScroll;
       uniform vec3 uSunDir;
       uniform float uMode;
+      ${mirrorGLSL}
       uniform vec3 uSky, uHorizon;
       uniform vec3 uDeep;
       uniform vec3 uShallow;
@@ -530,11 +552,11 @@ function makeWaterMaterial(opts) {
         float t = uTime * uFlow;
 
         // Analytical finite-difference normal perturbation for glittering sunlit wave facets
-        float eps = 1.6;
+        float eps = .86;
         float hC = waveHeight(wp, t);
         float hX = waveHeight(wp + vec2(eps, 0.0), t);
         float hZ = waveHeight(wp + vec2(0.0, eps), t);
-        float slope = (uMode > 1.5 && uMode < 2.5) ? 0.18 : 0.32;
+        float slope = (uMode > 1.5 && uMode < 2.5) ? 0.18 : 0.37;
         vec3 N = normalize(vWorldNormal + vec3((hC - hX) * slope, 0.0, (hC - hZ) * slope));
 
         // Fade small features before subpixel sampling produces scintillation.
@@ -545,7 +567,13 @@ function makeWaterMaterial(opts) {
         float chop = flowNoise(warped * vec2(.28, .56));
         float flecks = flowNoise(warped.yx * vec2(.93, .42) - t * .42);
         vec2 ripples = vec2(chop + .34 * flecks - .67, flecks + .6 * swell - .8);
-        if (uMode < 1.5) N = normalize(N + vec3(ripples.x,0.,ripples.y) * .26 * detail);
+        if (uMode < 1.5) {
+          vec2 wind=vec2(.26,-.93)*t;
+          vec2 curl=vec2(flowNoise(warped*vec2(1.27,2.51)+wind+flecks),
+                         flowNoise(warped.yx*vec2(1.58,2.97)-wind-chop))-.5;
+          vec2 small=ripples*.23+curl*.12*(.35+chop);
+          N=normalize(N+vec3(small.x,0.,small.y)*detail);
+        }
         float hNorm = clamp(hC * 0.5 + 0.5, 0.0, 1.0);
         float longWave = sin(wp.y * uScale - t + sin(wp.x * uScale * 0.62) * 1.7) * 0.5 + 0.5;
         float crossWave = sin(wp.x * uScale * 1.42 + t * 0.72 - wp.y * uScale * 0.32) * 0.5 + 0.5;
@@ -632,7 +660,10 @@ function makeWaterMaterial(opts) {
           float glimmer=shimmer*mix(.13,1.9,broken)*(.4+.6*detail);
           vec3 scatter=uShallow*(.18+gust*.24)*smoothstep(.1,.86,hNorm);
           col=mix(col*(.61+.19*gust)+scatter,sky,.09+uFresnel*fresnel*.91);
-          col+=uSpecular*(.67*glint+glimmer)+uFoamColor*cap*.62;
+          col*=vec3(.72,.84,.88);
+          col=banksInWater(col,vWorldPos,N,fresnel,chop,foam);
+          float lace=smoothstep(.38,.86,flecks*.65+.35*chop);
+          col+=uSpecular*(.67*glint+glimmer)+uFoamColor*cap*(.29+.71*lace);
         } else col+=uSpecular*(fresnel*uFresnel*.12+glint);
         if (uMode < 1.5) {
           col += uFoamColor * uGlow * (0.12 + crest * 0.28);
@@ -744,11 +775,14 @@ const terrainArmorTex = makeTerrainArmorTexture();
 const terrainWindowTex = makeTerrainWindowTexture();
 
 /* ---------------- shared geometry helpers ---------------- */
-function vertexColoredRock(radius, height, baseColor, topColor, sides = 7) {
+function vertexColoredRock(radius, height, baseColor, topColor, sides = 7, plateau = false) {
   // A broader radial/vertical mesh carries erosion, bedding planes and asymmetric
   // buttresses. This replaces the earlier sparse cylinder silhouette while staying
   // far below the cost of a scanned cliff for the many recycled world chunks.
   const minor = radius < 10 && height < 18;
+  // A very broad bed needs a shallow cut. The same radial offset as a narrow
+  // tower would project a flat blade metres beyond the adjoining strata.
+  const reliefScale = plateau ? clamp(height*1.28/radius, .14, 1) : 1;
   const radial = minor ? 9 : clamp(sides + (height > 54 ? 16 : 7), 12, 28);
   const vertical = minor ? 4 : clamp(Math.round(height / 5), 6, 26);
   const geo = new THREE.CylinderGeometry(radius * rand(0.46, 0.72), radius, height, radial, vertical, false);
@@ -772,7 +806,7 @@ function vertexColoredRock(radius, height, baseColor, topColor, sides = 7) {
     const shelf = Math.max(0, 1 - Math.abs(yn - overhangBand) * 9) * 0.13;
     const fluting = Math.cos(theta * 5 + phase + yn * .75) * .072 + Math.sin(theta * 3 - phase) * .084;
     const reliefCut=minor?0:weathering(type,phase,theta,yn);
-    const erosion = 1 + fluting + broad + chip + strataWave * 0.045 + shelf + .62*reliefCut;
+    const erosion = 1 + reliefScale*(fluting + broad + chip + strataWave * 0.045 + shelf + .62*reliefCut);
     pos.setX(i, x0 * erosion);
     pos.setZ(i, z0 * erosion * (0.90 + noise(Math.sin(theta) * .8 + phase, yn) * 0.08));
     // A chipped, sloping crest replaces the flat cylinder cap. All cap and
@@ -832,8 +866,14 @@ function makeCliffRock(radius, height, base, top, sides = 8, material = _activeC
 function buttressedCliff(radius, height, base, top, opts = {}) {
   const g = new THREE.Group();
   const layers = opts.layers ?? 3;
+  const plateau=!!opts.plateau;
+  const layer=(r,h,low,high,sides)=>{
+    const rock=new THREE.Mesh(vertexColoredRock(r,h,low,high,sides,plateau),material);
+    rock.rotation.y=rand(TAU);
+    return rock;
+  };
   const material = opts.material ?? cliffMat;
-  const foot = makeCliffRock(radius * 1.32, height * 0.26, base, top, 8, material);
+  const foot = layer(radius * 1.32, height * 0.26, base, top, 8);
   foot.position.y = Math.max(0, height * 0.04);
   foot.scale.z = 1.18;
   g.add(foot);
@@ -841,15 +881,16 @@ function buttressedCliff(radius, height, base, top, opts = {}) {
   let y = height * 0.14;
   for (let i = 0; i < layers; i++) {
     const t = i / Math.max(1, layers - 1);
-    const tierH = height * rand(0.30, 0.43);
+    const tierH = height * rand(0.30, 0.43) * (plateau ? 1.18 : 1);
     const tierR = radius * (0.92 - t * 0.26) * rand(0.86, 1.08);
-    const tier = makeCliffRock(tierR, tierH, base, top, pick([7, 8, 9]), material);
+    const tier = layer(tierR, tierH, base, top, pick([7, 8, 9]));
     tier.position.set(rand(-radius * 0.16, radius * 0.16), y + tierH * 0.28, rand(-radius * 0.22, radius * 0.22));
     tier.rotation.z = rand(-0.10, 0.10);
     g.add(tier);
 
     // Offset shelves create visible erosion planes rather than uniform cones.
-    const shelf = makeCliffRock(tierR * rand(0.60, 0.86), Math.max(4, tierH * 0.13), base, top, 7, material);
+    const shelf = layer(tierR * rand(0.60, 0.86) * (plateau ? .59 : 1),
+      Math.max(4, tierH * (plateau ? .81 : .13)), base, top, 7);
     const a = rand(TAU);
     shelf.position.set(tier.position.x + Math.cos(a) * tierR * 0.58, tier.position.y + tierH * rand(0.05, 0.28), tier.position.z + Math.sin(a) * tierR * 0.58);
     shelf.rotation.z = rand(-0.16, 0.16);
@@ -860,21 +901,22 @@ function buttressedCliff(radius, height, base, top, opts = {}) {
   // A talus fan, carved sedimentary cornice ledges and exposed bedding ribs break up large cliffs.
   for (let i = 0; i < 7; i++) {
     const a = rand(TAU);
-    const talus = makeCliffRock(radius * rand(0.08, 0.21), height * rand(0.05, 0.15), base, top, 7, material);
+    const talus = layer(radius * rand(0.08, 0.21), height * rand(0.05, 0.15), base, top, 7);
     talus.position.set(Math.cos(a) * radius * rand(0.72, 1.24), height * rand(0.01, 0.06), Math.sin(a) * radius * rand(0.72, 1.13));
     talus.rotation.z = rand(-0.22, 0.22);
     g.add(talus);
   }
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * TAU + rand(-0.35, 0.35);
-    const rib = makeCliffRock(radius * rand(0.20, 0.34), Math.max(4.5, height * rand(0.04, 0.07)), base, top, 8, material);
+    const rib = layer(radius * rand(0.20, 0.34), Math.max(4.5, height * rand(0.04, 0.07)), base, top, 8);
     rib.position.set(Math.cos(a) * radius * rand(0.38, 0.58), height * rand(0.19, 0.60), Math.sin(a) * radius * rand(0.38, 0.58));
-    rib.scale.set(1.52, 0.58, 0.48);
+    if (plateau) rib.scale.set(.84, 2.5, .87);
+    else rib.scale.set(1.52, 0.58, 0.48);
     rib.rotation.set(rand(-0.10, 0.10), a, rand(-0.20, 0.20));
     g.add(rib);
   }
   // Fractured summit boulder crown perched asymmetrically near cliff crest
-  const crown = makeCliffRock(radius * 0.42, height * 0.16, top, top, 7, material);
+  const crown = layer(radius * 0.42, height * 0.16, top, top, 7);
   crown.position.set(rand(-radius * 0.22, radius * 0.22), Math.min(height * .84, y), rand(-radius * 0.20, radius * 0.20));
   crown.rotation.z = rand(-0.14, 0.14);
   g.add(crown);
@@ -1260,6 +1302,7 @@ export class Terrain {
     scene.add(this.group);
     this.zone = null;
     this.vistaClock={value:0};
+    this.vapour=new Vapour(scene,this.vistaClock);
     this.vistaMat=vistaMaterial(this.vistaClock);
     this.frontierTiles=new Map();
     this.chunks = [];
@@ -1400,6 +1443,7 @@ export class Terrain {
   setZone(zone) {
     const prev = this.zone;
     this.zone = zone;
+    this._updateWater(0,0);
     if (zone.water) {
       this.waterMat = WATER_MATS[zone.id] ?? WATER_MATS.sea;
       this.water.material = this.waterMat;
@@ -1830,6 +1874,8 @@ export class Terrain {
   }
 
   _populate(chunk) {
+    chunk.userData.bankMeshes=null;
+    chunk.userData.vapour=[];
     this._clear(chunk);
     const z = this.zone;
     if (!z) return;
@@ -1852,7 +1898,9 @@ export class Terrain {
       if (kind === 'course') {
         const course = makeCourse(this.stage,Math.floor(chunkOrd/3),this.approach);
         chunk.userData.course = course;
-        chunk.add(buildCourse(course,z.rock,this.cliffMaterial,terrainArmorTex));
+        const portal=buildCourse(course,z.rock,this.cliffMaterial,terrainArmorTex);
+        chunk.add(portal);
+        chunk.userData.vapour.push(...portal.userData.vapour);
         if (!course.open && !z.frontier && z.id!=='ice') this._ridge(chunk,z,passPlan(z.id,this.stage,chunkOrd,0),true);
       }
       return;
@@ -2803,7 +2851,10 @@ export class Terrain {
     // giant distant dune ridges
     for (let i = 0; i < 2; i++) {
       const side = Math.random() < 0.5 ? 1 : -1;
-      const ridge = buttressedCliff(rand(120, 200), rand(74, 142), z.sand.shade, z.sand.lit, { layers: 3, material: this.cliffMaterial });
+      const ridge = buttressedCliff(rand(74, 117), rand(100, 178), z.sand.shade, z.sand.lit,
+        { layers: 3, plateau:true, material: this.cliffMaterial });
+      ridge.scale.z=1.34;
+      ridge.userData.noCollide=true;
       ridge.position.set(side * rand(370, 720), 0, -rand(0, CHUNK_LEN));
       chunk.add(ridge);
     }

@@ -177,6 +177,8 @@ function cataract(flow,a,b,side,molten,open) {
     return [mix('x')+side*(mix('w')-dx+bend-curl*(.4+plunge)),
       top-(top-base)*plunge,-t+.6*plunge*Math.sin(.47*t)];
   };
+  if (flow.vapour && Math.round(a.s)%3!==0)
+    flow.vapour.push([...vert(.5,0),molten?5:8,molten?8:6,molten?1:0]);
   for (let j=0;j<7;j++) {
     const u=j/7,stop=(j+1)/7;
     for (let h=0;h<12;h++) {
@@ -433,14 +435,17 @@ export function flowMaterial(clock) {
         float streamlet=texture2D(mineral,shift*vec2(.095,.041)+sprayGrain.r*.013).r;
         float aeration=smoothstep(.28,.84,foam*.47+.3*streamlet+.25*sprayGrain.b+.14*sprayGrain.r);
         vec3 falls=mix(vec3(.019,.21,.31),vec3(.86,1.07,1.16),aeration);
-        falls+=vec3(.16,.21,.27)*smoothstep(.54,.87,sprayGrain.b);
+        vec4 filaments=texture2D(mineral,vec2(shift.x*.42,shift.y*.063)+plait*.028);
+        float air=smoothstep(.39,.75,filaments.r*.66+.34*sprayGrain.b);
+        falls*=.54+.31*air+.29*filaments.b;
+        falls+=vec3(.19,.24,.28)*smoothstep(.54,.87,sprayGrain.b)*air;
         falls+=vec3(.24,.33,.4)*(1.-smoothstep(.2,6.,streamP.y));
         vec3 hot=mix(vec3(.31,.017,.003),vec3(1.65,.31,.007),foam)+vec3(1.,.52,.081)*pow(foam,5.);
         float clinker=smoothstep(.47,.83,sprayGrain.r+.15*flow);
         hot*=1.-.77*clinker;
         hot+=vec3(1.,.69,.081)*pow(sprayGrain.b,4.)*foam;
         diffuseColor.rgb=mix(hot,falls,water)*(.79+.29*spray);
-        diffuseColor.a*=mix(.99,.29+.71*aeration,water);
+        diffuseColor.a*=mix(.99,.21+.61*aeration+.18*air,water);
         if(shore>=0.) {
           float tide=.39+.12*sin(.54*streamP.z+riverTime*2.)+.23*plait+.19*spray;
           float front=shore-tide;

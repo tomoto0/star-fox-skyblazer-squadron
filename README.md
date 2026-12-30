@@ -4,7 +4,7 @@
 
 ![Stage landscape art direction](assets/concept/stage_landscape_blueprint_v52.png)
 
-> **Wave 12のボス撃破まで無料です。** Wave 13〜26はアカウント単位の買い切りです。Node.jsサーバー起動時に無料版と購入版を生成します。DBやStripeが未設定でも無料範囲は動作します。
+> **Play Waves 1–12 for free, including the Wave 12 boss.** A single purchase unlocks Waves 13–26 for your account. The Node server builds both editions at startup. The free campaign works without a database or Stripe.
 
 ## 主な特徴
 
@@ -38,10 +38,21 @@ PORT=4173 node server.mjs
 
 `file://`から`index.html`を直接開く方式は、ES Modulesおよびアセット読み込みのためサポートしていません。動画の部分配信には付属の`server.mjs`を使用してください。`npm test`で戦闘バランス、衝突、3Dモデル、動画配信を検証できます。
 
-## Flight 28 の購入と戦闘
+## Flight 29 · Landscapes, aircraft and audio
 
-- Wave 12のボスを倒すと得点と装備選択前の機体を保存します。初めて購入する場合はログインまたは登録を済ませ、通貨を選び、即時提供の条件を確認してStripe Checkoutへ進みます。買い切り価格はUS$5、500円、4ユーロ、4ポンドです。
-- 購入済みのプレイヤーはそのまま装備を選んでWave 13に進めます。別の端末ではタイトルの **SIGN IN** から同じアカウントを使ってください。運用手順は[ManusとStripeの設定](PAYMENTS.md)にまとめています。
+- On High and Balanced, nearby landforms reflect in the sea and rivers. Lower quality settings retain the analytic water shader. Smoke, windblown spray, lava and dust share the scrolling terrain coordinates.
+- The canyon banks, glacial crevasses, dune plateaus, vegetation and tunnel interiors use the same flight corridor as before. The combat effects use different debris palettes over ice, in orbit and near the ground.
+- The Drone, Lancer and Ray use two recessed turbine intakes. Open `tools/fan.blend` in Blender to inspect the mesh. Running `blender -b -P tools/fan.py` regenerates the Blender file and `src/refit/fanData.mjs` from the procedural design.
+- The mixer adjusts each pilot clip individually and makes room for speech during explosions. Run `python3 tools/voice_levels.py` with FFmpeg installed after changing the squad MP3 files. It writes the gain table without re-encoding the recordings.
+- Purchase instructions, form feedback and Stripe Checkout use English, including when the device language is Japanese. Currency selection remains independent of the display language.
+
+## Flight 28 · Full game access
+
+- Defeat the Wave 12 boss to save your score and loadout before the next upgrade. Sign in or create an account, choose US$5, ¥500, €4 or £4, then confirm immediate delivery and continue to Stripe Checkout. You pay once. There is no subscription.
+- If you already own the full game, choose your upgrade and start Wave 13. On another device, use **SIGN IN** on the title screen with the same account to restore your purchase and checkpoint. See the [Manus and Stripe setup guide](PAYMENTS.md).
+
+### 戦闘の調整
+
 - 敵編隊の直前に補給や通信が入っても、追加の奇襲を重ねません。レール弾は予告時の位置に照準を固定します。Wave 21と26は特殊攻撃の予告時間と反撃時間を延ばしました。
 - 弾が岩やトンネルに当たった時点までの移動量を使い、自機と僚機の被弾、迎撃を判定します。NOVAは遮蔽物と僚機の移動を見て、間に合う射線だけを使います。
 
@@ -171,7 +182,7 @@ Wave 5・10・15・20・25のクリア時にボーナスを加算して自動保
 |---|---|
 | 5 | Wave 6 · Needle Eye |
 | 10 | Wave 11 · Sun Locks |
-| 12（購入待ちのとき） | Wave 13の装備選択 |
+| 12 (awaiting payment) | Upgrade selection before Wave 13 |
 | 15 | Wave 16 · Crown Ascent |
 | 20 | Wave 21 · Solar Chimney |
 | 25 | Wave 26 · Shadow Spindle |
@@ -181,9 +192,9 @@ Wave 5・10・15・20・25のクリア時にボーナスを加算して自動保
 - 撃墜時と最終ボス撃破時に両モードの全チェックポイントを無効にします。ランキング、設定、クリア特典は引き継ぎます。
 - 再開時には得点、累積戦績、HP、ブースト、ボム、装備、リングによる最大HP増加、僚機のHPと修理待ちを引き継ぎます。従来の記録も自機1機で再開します。敵と地形はWave冒頭から始まり、レーザーはレベル1に戻ります。
 
-ゲストの保存先は同一ブラウザの `localStorage` です。ログイン後は `src/ui/access.js` の `PilotSaves` が最後の有効な中断記録をサーバーに保存します。Wave 12到達後のログイン時は、アカウントに同じ地点か先のセーブがあればそれを優先します。
+Guests save progress in this browser’s `localStorage`. After sign-in, `PilotSaves` in `src/ui/access.js` stores the latest valid checkpoint on the server. If your account already has a save at Wave 12 or beyond when you sign in at the gate, that save takes priority.
 
-`src/game/checkpoints.js` で保存形式と数値を検証し、サーバーで購入状態、アカウント、更新番号を照合します。別端末で更新された後の古い保存要求は409で拒否します。撃墜と新規出撃で消えるのはセーブデータです。購入権は残ります。通信障害により保存に失敗した場合は、サーバーに最後に届いた状態が残ります。
+`src/game/checkpoints.js` validates the save format and numeric fields. The server checks the account, purchase and revision. Stale updates from another device return HTTP 409. Defeat or a new flight clears your checkpoint. Your purchase stays with your account. If a save fails, the server keeps the last successful save.
 
 ## Flight 17 の無線の間隔
 
@@ -304,7 +315,7 @@ VEGAの「Our lasers are magnetic!」は照準補助のヒントです。弱点�
 
 再生開始から1.2秒後に **Skip** が有効になります。続けて0.4〜3秒以内に **Confirm skip** を押すとデブリーフへ移ります。Escキーとゲームパッドのポーズボタンも同じ操作です。動画を読めない場合や、画面を開いたまま再生が12秒間停止した場合も、結果画面に進みます。
 
-購入済みのセッションで `GET /api/media` に単一の有効なバイト範囲を送ると206、範囲外は416を返します。HEADにも対応します。ログインしていない場合は401、未購入なら403です。同梱ファイルのフォールバックにも同じ制限があります。
+With a purchased session, `GET /api/media` accepts a single byte range and returns HTTP 206, or 416 for an invalid range. HEAD is supported. Guests receive 401 and accounts without a purchase receive 403. The bundled fallback has the same restrictions.
 
 ManusのWebプロジェクトでサーバーに`MANUS_API_URL`と`MANUS_API_KEY`が設定されていると、動画の初回リクエスト時にファイル内容から決まるキーの存在を調べ、未登録時に同梱MP4を署名付きPUTで登録します。署名付きGETのURLはサーバー内だけで更新します。レスポンスの`X-Media-Source`はManus配信時に`manus`、未設定時、登録中、配信元の障害時には`bundled`です。実環境とは独立して、テストは署名とストレージを模擬します。
 

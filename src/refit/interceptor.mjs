@@ -1,4 +1,6 @@
 import * as T from 'three';
+import fan from './fanData.mjs';
+import { FlightAlloy } from './alloy.mjs';
 
 // Normalised around the existing combat mount. Z runs from nose to tail.
 // Each cross-section gives longitudinal station, half span, height,
@@ -74,9 +76,33 @@ export function interceptor(type,size,gradientMap) {
         }
       }
     }
+    // Service panels follow the wing taper, including the underside bevel.
+    const inner=spec.stations[1],outer=spec.stations[2];
+    const panelAt=(u,v,h)=>{
+      const ribAt=inner.map((n,k)=>n+(outer[k]-n)*u);
+      const f=(v-.21)/.29;
+      return rib(ribAt,v,.98-.12*f,h);
+    };
+    for(let j=0;j<8;j++){
+      const u=.194+j*.084,lo=.264+j*.007,hi=.453-j*.003;
+      const p=(x,t)=>panelAt(u+x,t+.011*x,.0014);
+      face(p(0,lo),p(.053,lo),p(.053,hi),p(0,hi),seam);
+      face(p(.053,lo),p(.064,lo),p(.064,hi),p(.053,hi),silver);
+    }
     // Turbine fairing, ceramic leading lip, compressor ribs, inset baffles.
     const x=.165*side;
-    const duct=[[-.241,.008,.007,.007],[-.235,.039,.033,.007],[-.217,.051,.043,.007],
+    // Bake the rolled lip and swept fan into the same draw as the hull.
+    const colours=[silver,metal,seam,dark,lens,new T.Color(0x596a85)];
+    for(let i=0;i<fan.triangles.length;i+=4){
+      const colour=colours[fan.triangles[i+3]];
+      for(let j=0;j<3;j++){
+        const p=fan.triangles[i+(side>0?j:2-j)]*3;
+        idx.push(xyz.length/3);
+        xyz.push(x+side*fan.position[p]*1e-5,.007+fan.position[p+1]*1e-5,-.263+fan.position[p+2]*1e-5);
+        rgb.push(colour.r,colour.g,colour.b);
+      }
+    }
+    const duct=[[-.225,.051,.043,.007],[-.217,.051,.043,.007],
       [-.18,.053,.046,.006],[-.161,.054,.047,.006],[-.146,.055,.046,.005],
       [.041,.071,.068,-.002],[.174,.073,.067,-.01],[.216,.069,.063,-.016],[.244,.071,.067,-.016],
       [.32,.056,.057,-.016],[.367,.053,.051,-.016],[.367,.044,.039,-.016]];
@@ -107,7 +133,9 @@ export function interceptor(type,size,gradientMap) {
   geometry.setAttribute('color',new T.Float32BufferAttribute(rgb,3));
   geometry.setIndex(idx);
   geometry.computeVertexNormals();
-  const hull=new T.Mesh(geometry,new T.MeshToonMaterial({gradientMap,vertexColors:true,side:T.DoubleSide}));
+  const finish=new FlightAlloy(size);
+  finish.side=T.DoubleSide;
+  const hull=new T.Mesh(geometry,finish);
   hull.scale.setScalar(size);
   hull.name=type+' • pressure hull';
   return hull;

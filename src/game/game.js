@@ -3,6 +3,7 @@ import { ramDistance, resolveObstacle } from './contact.mjs';
 import { incomingShot, closestSquared, intercepts, clipWorldShot, detonateCharge } from './ordnance.mjs';
 import { briefings, radio, lessons, lessonHint, lessonCue } from '../core/radio.mjs';
 import { FlightRadio } from '../core/flightRadio.mjs';
+import { WaterMirror } from '../world/waterMirror.mjs';
 import { courseName } from '../world/course.mjs';
 import { killReward } from './balance.mjs';
 import { EndingMovie } from '../ui/endingMovie.js';
@@ -111,6 +112,7 @@ export class Game {
     };
     this.sky = new Sky(this.scene);
     this.terrain = new Terrain(this.scene);
+    this.waterMirror = new WaterMirror();
     this.terrain.reflectSky(this.sky.uniforms);
     this.hazards = new HazardField(this.scene);
     this.props = new Props(this.scene, this);
@@ -1181,7 +1183,7 @@ export class Game {
     });
     this.terrain.impactMark(pos, big, opts);
     if (this.zone?.water && pos.y < 14) this.particles.splash(pos.x, pos.z);
-    audio.explosion(big);
+    audio.explosion(big,pos.x-this.player.x,Math.abs(pos.z-PLAYER_Z));
     const closeFactor = pos.z > -120 ? 1.35 : 1.0;
     this._flashLight(pos, opts.lightColor ?? 0xff943a, (big ? 92 : 48) * closeFactor, big ? 245 : 170, big ? 7.5 : 10.5);
     this.shake = Math.min(this.shake + (big ? 1.05 : 0.48) * closeFactor, 2.0);
@@ -1223,7 +1225,7 @@ export class Game {
       this.particles.flash(pos.x, pos.y, pos.z, e.tier === 'heavy' ? 1.6 : 1.1, 0xffe4a0);
       this.particles.fireball(pos.x, pos.y, pos.z, e.tier === 'heavy' ? 1.8 : 1.15);
       this.particles.sparks(pos.x, pos.y, pos.z, 1.3);
-      audio.explosion(false);
+      audio.explosion(false,pos.x-this.player.x,Math.abs(pos.z-PLAYER_Z));
       this.shake = Math.min(this.shake + 0.42, 1.8);
       if (e.tier === 'heavy') this.timeScale = Math.min(this.timeScale, 0.72);
       return;
@@ -2708,6 +2710,8 @@ export class Game {
 
   render() {
     if (this.state === 'movie') return;
+    this.terrain.vapour.update(this.terrain.chunks,this._qualityIndex);
+    this.waterMirror.draw(this.renderer,this.camera,this.terrain,this._qualityIndex);
     // Emergency tier skips the full-screen post chain but leaves world/HUD
     // rendering and all combat simulation intact.
     if (this._qualityPresets[this._qualityIndex].post) this.composer.render();

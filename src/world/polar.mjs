@@ -37,7 +37,9 @@ export function polarFloor() {
         float drift=.63*frostField(floe,.5)+.37*frostField(floe,2.);
         float dust=.54*frostField(floe+.67*drift,3.)+.46*frostField(floe,6.);
         float pressure=frostField(floe+.19*dust,13.);
-        vec2 q=floe+vec2(drift,dust)*vec2(.47,.32)+.044*pressure;
+        float scrub=frostField(floe+vec2(.14*pressure,.047*drift),28.);
+        float grain=frostField(floe+.034*scrub,70.);
+        vec2 q=floe+vec2(drift,dust)*vec2(.38,.26)+.026*pressure+.013*scrub;
         vec2 local=fract(q);
         vec2 dist=vec2(5.);
         float facet=0.;
@@ -54,10 +56,12 @@ export function polarFloor() {
         float line=1.-smoothstep(.004,.02+min(.03,fwidth(edge)),edge);
         float veil=.5+.5*sin(q.x*3.+sin(q.y*1.5707963)+q.y*3.141593);
         vec3 layer=mix(vec3(.008,.052,.133),vec3(.031,.36,.48),.29*facet+.16*veil+.74*drift);
-        float pack=smoothstep(.47,.78,.54*drift+.36*dust+.18*pressure);
+        float pack=smoothstep(.55,.73,.53*drift+.33*dust+.16*pressure+.13*(scrub-.5)+.054*(grain-.5));
+        float scales=1.-smoothstep(.018,.10,edge);
+        layer+=vec3(.05,.21,.28)*scales*scrub;
         layer*=1.-.73*exp(-edge*12.);
         layer+=vec3(.12,.35,.42)*line*smoothstep(.24,.51,dust);
-        diffuseColor.rgb=mix(layer,vec3(.58,.81,.93),pack*.84)*(.74+.45*pressure*fade);
+        diffuseColor.rgb=mix(layer,vec3(.58,.81,.93),pack*.84)*(.87+fade*(.29*(pressure-.15)+.16*(grain-.5)));
         diffuseColor.rgb+=vec3(.041,.13,.18)*pow(1.-abs(normalize(vViewPosition).y),4.);
       `);
     };
@@ -114,9 +118,13 @@ export function iceBank(index,wave,arena,collider) {
       const u=levels[j];
       const width=radial[j]*(spire ? 1-.82*u**3:1), cx=spine(u,width);
       const ring=dirs.map(([dx,dz,w,notch],k)=>{
-        const cut=1-(k%4===1?.16:0)*Math.sin(u*Math.PI);
+        // Intersecting vertical joints open toward the crown. Keep the
+        // teeth recessed inside the measured radius and the safe channel.
+        const cleft=Math.max(0,Math.cos((k+spin)*2.53+u*1.35))**4;
+        const cut=1-(k%4===1?.12:0)*Math.sin(u*Math.PI)
+          -(floe?.04:.15)*cleft*(.28+.72*u);
         const d=r*width*w*cut*(.966+.034*facet());
-        const dip=tilt*(.48+.51*dx)+.083*notch;
+        const dip=tilt*(.48+.51*dx)+.058*notch+(floe?.03:.095)*cleft*u;
         return [cx+dx*d,-4+h*(u-dip*u**3+.015*Math.sin(u*7+spin+dz)*Math.sin(u*Math.PI)),z+dz*d*.98];
       });
       if(prev){
@@ -125,7 +133,7 @@ export function iceBank(index,wave,arena,collider) {
           color.copy(blue).lerp(aqua,.18+.75*u);
           if(j===5) color.lerp(vein,.27);
           if(j>=9) color.lerp(snow,[.30,.64,.91,.985][j-9]);
-          const shade=(.79+.13*Math.sin(k+spin)+.17*facet())*(k%4===1?.74:1);
+          const shade=(.82+.13*Math.sin(k+spin)+.17*facet())*(k%4===1?.69:1);
           quad(prev[k],ring[k],ring[next],prev[next],color,shade);
         }
         if(j===levels.length-1){
@@ -194,10 +202,14 @@ export function iceBank(index,wave,arena,collider) {
         float powder=noise2(face*1.37+warp);
         float v=p.y*.35+.046*face.x+1.72*warp+.26*glint;
         float veins=pow(abs(sin(v)),17.)*(.07+.19*glint);
-        float cracks=smoothstep(.014,.085,abs(glint+.11*powder+.16*breakUp-.48));
+        float joint=face.x*.72+face.y*.12+1.77*warp+.16*powder;
+        float seam=abs(fract(joint*.24)-.5);
+        float crack=(1.-smoothstep(.002,.021+fwidth(seam)*.45,seam))*smoothstep(.34,.74,breakUp);
+        float snowDust=smoothstep(.54,.84,.47*warp+.38*glint+.31*powder);
         float detail=1.-smoothstep(195.,700.,vViewPosition.z);
         float edge=1.-clamp(abs(dot(normalize(vNormal),normalize(vViewPosition))),0.,1.);
-        diffuseColor.rgb*=.42+.51*warp+.17*powder+.32*cracks;
+        diffuseColor.rgb*=.59+.54*warp+.19*powder+.13*glint-.46*crack*detail;
+        diffuseColor.rgb+=vec3(.15,.21,.24)*snowDust*detail*(.23+.52*glint);
         diffuseColor.rgb+=detail*vec3(.067,.27,.34)*veins;
         diffuseColor.rgb+=vec3(.021,.12,.17)*pow(edge,3.)*(.61+glint);
       `);
