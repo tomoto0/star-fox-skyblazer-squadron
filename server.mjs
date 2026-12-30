@@ -5,7 +5,8 @@ import { buildGame } from './server/bundles.mjs';
 import { database, identify } from './server/store.mjs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createServer } from 'node:http';
-import { gzipSync, deflateSync } from 'node:zlib';
+import { gzip, deflate, gzipSync, deflateSync } from 'node:zlib';
+import { promisify } from 'node:util';
 import { readFile, readdir } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 
@@ -87,16 +88,24 @@ function write(res, status, headers, body) {
   res.end(body);
 }
 
-function writeHtml(req, res, status, headers, html) {
-  const source = Buffer.from(html, 'utf8');
+// Both editions are immutable until restart. Compress each once off the
+// request path. Access is checked per request, before selecting an edition.
+async function prepareGame(full) {
+  const source = Buffer.from(await buildGame(full));
+  const [gz, zlib] = await Promise.all([promisify(gzip)(source), promisify(deflate)(source)]);
+  return { source, gz, zlib };
+}
+
+function writeText(req, res, status, headers, body) {
+  const source = typeof body === 'string' ? Buffer.from(body) : body.source;
   const accept = String(req.headers['accept-encoding'] || '').toLowerCase();
   const vary = headers.Vary ? `${headers.Vary}, Accept-Encoding` : 'Accept-Encoding';
   if (accept.includes('gzip')) {
-    const compressed = gzipSync(source);
+    const compressed = body.gz ?? gzipSync(source);
     return write(res, status, { ...headers, Vary: vary, 'Content-Encoding': 'gzip', 'Content-Length': compressed.length }, compressed);
   }
   if (accept.includes('deflate')) {
-    const compressed = deflateSync(source);
+    const compressed = body.zlib ?? deflateSync(source);
     return write(res, status, { ...headers, Vary: vary, 'Content-Encoding': 'deflate', 'Content-Length': compressed.length }, compressed);
   }
   return write(res, status, { ...headers, Vary: vary, 'Content-Length': source.length }, source);
@@ -109,7 +118,7 @@ async function runtimeFiles() {
   for (const entry of await readdir(join(ROOT,'assets'),{recursive:true,withFileTypes:true})) {
     if (!entry.isFile()) continue;
     const path = join(entry.parentPath,entry.name).slice(ROOT.length-1);
-    if (/^\/assets\/(audio|backgrounds|concept|fonts|models|particles|ui|og|skyboxes|textures)\/[^\\]+[.](?:hdr|woff2|glb|gltf|bin|png|jpg|jpeg|svg|mp3|m4a|wav|ogg)$/i.test(path)) files.add(path);
+    if (/^\/assets\/(audio|concept|fonts|models|particles|ui|og|skyboxes|textures)\/[^\\]+[.](?:hdr|woff2|glb|gltf|bin|png|jpg|jpeg|svg|mp3|m4a|wav|ogg)$/i.test(path)) files.add(path);
   }
   return files;
 }
@@ -117,7 +126,7 @@ const restricted = /^\/assets\/(?:concept\/(?:zone_(?:ice|syzygy)|ending_debrief
 const video = '/assets/video/skyblazer_ending_movie.mp4';
 
 export async function createFlightServer(options={}) {
-  const [files,trial,full] = await Promise.all([runtimeFiles(),buildGame(false),buildGame(true)]);
+  const [files,trial,full] = await Promise.all([runtimeFiles(),prepareGame(false),prepareGame(true)]);
   const api = createAPI(options);
   const endingMedia = createEndingMedia();
   const bundledMedia = createEndingMedia({ api: '', key: '' });
@@ -135,7 +144,7 @@ export async function createFlightServer(options={}) {
         if (!['GET','HEAD'].includes(req.method)) return write(res,405,{},'');
         const pilot = await identify(options.db,req);
         if (pathname === '/api/play.js') {
-          return writeHtml(req,res,200,{'Content-Type':'text/javascript; charset=utf-8',Vary:'Cookie'},pilot?.unlocked ? full : trial);
+          return writeText(req,res,200,{'Content-Type':'text/javascript; charset=utf-8',Vary:'Cookie'},pilot?.unlocked ? full : trial);
         }
         if (!pilot?.unlocked) return write(res,pilot ? 403 : 401,{},'Full game required.');
         if (pathname === '/api/media') return await endingMedia.serve(req,res);
@@ -174,7 +183,7 @@ export async function createFlightServer(options={}) {
     if (pathname === '/' || pathname === '/index.html') {
       if (isCrawler(req)) {
         const card = await readFile(CARD_PATH, 'utf8');
-        return writeHtml(req, res, 200, {
+        return writeText(req, res, 200, {
           'Content-Type': 'text/html; charset=utf-8',
           'Cache-Control': htmlCache,
           'X-Robots-Tag': 'all',
@@ -182,7 +191,7 @@ export async function createFlightServer(options={}) {
         }, renderSocialHtml(card, origin));
       }
       const index = await readFile(INDEX_PATH, 'utf8');
-      return writeHtml(req, res, 200, {
+      return writeText(req, res, 200, {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': htmlCache,
         'X-Robots-Tag': 'all',

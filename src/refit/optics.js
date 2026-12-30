@@ -1,5 +1,3 @@
-export const mount='floor';
-export const params={};
 export default function build({THREE}){
  const g=new THREE.Group(), mats={};
  function beam(slot,color,x,y,z,w,h,d,a=0){

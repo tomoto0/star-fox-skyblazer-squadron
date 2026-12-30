@@ -8,13 +8,12 @@ import { combatPlates } from '../refit/frontierFleet.mjs';
 import { buildThrusterPlume } from '../refit/plume.js';
 import { fitting } from '../refit/fittings.js';
 import { vane } from '../refit/nozzle.js';
-import { shield } from '../refit/armor.js';
 import { hardware } from '../refit/hardware.js';
 import airfoil from '../refit/wing.js';
 import { impeller } from './rotor.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { toonMat, toonGradient, dotTexture, loadDetailTexture, clamp, TAU } from '../core/util.js';
+import { toonMat, dotTexture, clamp, TAU } from '../core/util.js';
 
 // Imported support ships and the new interceptor frames share this cache.
 // Fighters are installed synchronously with their noses along local +Z,
@@ -48,15 +47,15 @@ const MODEL_DEFS = {
   carrier:     { path: 'ships/imperial',               size: 32.0, rotY: Math.PI, glow: 0xff9e4a, tint: 0x4b5c7a, role: 'heavy' },
   saucer:      { path: 'ships/pancake',                size: 23.0, rotY: Math.PI, glow: 0x80ffe4, tint: 0x5a748e, role: 'tech' },
   // Iconic procedural concept-art pod (articulated armoured petals + hot magenta core) & spiked mine
-  pod:         { path: 'props/machine_wireless',       size: 16.8, glow: 0xff3d8f, procedural: true, role: 'tech' },
-  mine:        { path: 'debris/crystals',              size: 12.2, glow: 0xff2848, procedural: true, role: 'mine' },
+  pod:         { size: 16.8, glow: 0xff3d8f, procedural: true, role: 'tech' },
+  mine:        { size: 12.2, glow: 0xff2848, procedural: true, role: 'mine' },
   // Expansion aircraft, heavy walkers and ships
   scout:       { size: 21.2, glow: 0xff485e, tint: 0x524668, role: 'tech' },
   fighter:     { size: 25.4, glow: 0xff8638, tint: 0x8c3c44, role: 'agile' },
   skytalon:    { size: 24.0, glow: 0xffbe4d, tint: 0xd94834, role: 'agile' },
   harrier:     { size: 24.2, glow: 0xff4868, tint: 0x9c324a, role: 'agile' },
   phantom:     { size: 23.0, glow: 0x9d72ff, tint: 0x4e367a, role: 'tech' },
-  dreadwing:   { path: 'ships/insurgent',              size: 33.5, rotY: Math.PI, glow: 0xb082ff, procedural: true, role: 'heavy' },
+  dreadwing:   { size: 33.5, rotY: Math.PI, glow: 0xb082ff, procedural: true, role: 'heavy' },
   mech:        { path: 'expansion/Enemy_Large',        ext: 'gltf', size: 28.5, rotY: Math.PI, ground: true, tint: 0x644852 },
   gunboat:     { path: 'expansion/ship-large',         ext: 'glb',  size: 39.5, ground: true },
   frigate:     { path: 'expansion/ship-pirate-large',  ext: 'glb',  size: 49.5, ground: true },
@@ -157,9 +156,6 @@ export function normalizeImportedMaterial(material, opts = {}) {
     });
   }
 }
-
-// Brushed-metal panel grain for hero hull surfaces (CC0)
-const metalTex = loadDetailTexture('./assets/textures/metal_diff.jpg', { repeat: 1.5, brightness: 1.95, contrast: 0.45, desat: 0.7 });
 
 /** High-definition 512px procedural spacecraft armor plating + matching Sobel normal map + hazard & window trims. */
 function makeShipArmorMaps() {
@@ -727,7 +723,6 @@ function addGroundCombatFrame(wrap, type, def) {
   const frame = new THREE.Group();
   frame.name = 'combatFrame';
   const hazardMat = toonMat(0x465264, { map: shipHazardTex, normalMap: shipArmorNormal, normalScale: new THREE.Vector2(0.4, 0.4), flat: true });
-  const darkMat = toonMat(0x1b2434, { map: shipArmorTex, normalMap: shipArmorNormal, normalScale: new THREE.Vector2(0.35, 0.35), flat: true });
   const litMat = toonMat(0x182234, { emissive: accent, emissiveIntensity: 1.5, flat: true });
 
   // Reinforced hazard armored base collar ring (skipped for floating wooden/pirate hulls)
@@ -1346,42 +1341,6 @@ export function buildPod() {
   return g;
 }
 
-export function buildTurret(tint = 0x4a5568) {
-  const g = new THREE.Group();
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(4.0, 5.4, 3.6, 8), toonMat(tint, { map: shipArmorTex, flat: true }));
-  base.position.y = 1.8;
-  g.add(base);
-  const collar = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.8, 0.9, 10), toonMat(0x283242, { flat: true }));
-  collar.position.y = 3.8;
-  g.add(collar);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(2.9, 10, 8), toonMat(0x39445c, { map: shipArmorTex, flat: true }));
-  head.position.y = 4.6;
-  g.add(head);
-  const visor = box(2.4, 0.65, 0.6, 0x16202e, { emissive: 0xff6238, emissiveIntensity: 1.5, flat: true });
-  visor.position.set(0, 5.0, -2.55);
-  g.add(visor);
-  const barrel = new THREE.Group();
-  barrel.position.set(0, 5.5, -2.6);
-  for (const sx of [-0.75, 0.75]) {
-    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.52, 6.0, 8), toonMat(0x1f283a));
-    tube.rotation.x = Math.PI / 2.6;
-    tube.position.set(sx, 0, 0);
-    barrel.add(tube);
-    const cool = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.56, 0.55, 8), toonMat(0x52627a, { emissive: 0xff7040, emissiveIntensity: 0.7, flat: true }));
-    cool.rotation.x = Math.PI / 2.6;
-    cool.position.set(sx, 0.5, -1.1);
-    barrel.add(cool);
-  }
-  g.add(barrel);
-  const glow = glowSprite(0xff7040, 3.0);
-  glow.position.set(0, 5.7, -5.0);
-  g.add(glow);
-  g.userData.glow = glow;
-  g.userData.barrel = barrel;
-  g.userData.meshScale = 1.24;
-  return g;
-}
-
 export function buildMine() {
   const g = proximityMine();
   const glow = glowSprite(0xff2848, 8.6, 0.34);
@@ -1538,7 +1497,6 @@ export function buildCarrier() {
 export function buildSiegeCarrier() {
   const g = new THREE.Group();
   const normScale = new THREE.Vector2(0.5, 0.5);
-  const hull = toonMat(0x6e8ec2, { map: shipArmorTex, normalMap: shipArmorNormal, normalScale: normScale, flat: true, emissive: 0x1e2c44, emissiveIntensity: 0.45 });
   const armour = toonMat(0x3a4e6e, { map: shipArmorTex, normalMap: shipArmorNormal, normalScale: normScale, flat: true, emissive: 0x121c2c, emissiveIntensity: 0.4 });
   const hazard = toonMat(0x4b5c78, { map: shipHazardTex, normalMap: shipArmorNormal, normalScale: normScale, flat: true });
   const trim = toonMat(0xa4c4ee, { map: arwingPanelTex, flat: true, emissive: 0x263854, emissiveIntensity: 0.35 });
@@ -1712,28 +1670,6 @@ export function buildBomber(tint = 0x424c66) {
   const eye = glowSprite(0xff5040, 4.2); eye.position.set(0, 1.0, -6.8); g.add(eye);
   g.userData.glow = eye;
   g.userData.meshScale = 1.32;
-  return g;
-}
-
-export function buildFlak() {
-  const g = new THREE.Group();
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 5.6, 3.6, 16), toonMat(0x524838, { map: shipArmorTex, flat: true }));
-  base.position.y = 1.8; g.add(base);
-  const collar = new THREE.Mesh(new THREE.CylinderGeometry(3.5, 3.6, 0.95, 10), toonMat(0x322d24, { flat: true }));
-  collar.position.y = 3.85; g.add(collar);
-  const head = new THREE.Group(); head.position.y = 4.65; g.add(head);
-  head.add(taperBox(3.8, 2.1, 4.4, 2.4, 4.4, 0x64543c, { map: shipArmorTex }));
-  for (const sx of [1.15, -1.15]) for (const sz of [0.85, -0.85]) {
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.44, 4.8, 16), toonMat(0x1e1a12));
-    barrel.position.set(sx, 1.9, sz); barrel.rotation.x = -0.5; head.add(barrel);
-  }
-  const glow = glowSprite(0xffb030, 3.2); glow.position.set(0, 3.8, -1.0); head.add(glow);
-  g.userData.glow = glow; g.userData.head = head;
-  g.userData.meshScale = 1.20;
-  const shieldBand = shield(12, 2.75);
-  shieldBand.rotation.x = -Math.PI / 2;
-  shieldBand.position.y = -0.52;
-  head.add(shieldBand);
   return g;
 }
 

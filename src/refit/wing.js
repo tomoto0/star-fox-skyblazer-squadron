@@ -1,9 +1,3 @@
-export const mount = 'floor';
-export const params = {
- span:{default:5.4,min:4.5,max:6.2,step:0.05,unit:'m',label:'Half span'},
- sweep:{default:2.38,min:-2.5,max:3,step:0.01,unit:'m',label:'Tip offset'},
- chord:{default:1.98,min:1.6,max:2.6,step:0.01,unit:'m',label:'Root chord'}
-};
 export default function build({params,THREE}){
  const {span,sweep,chord}=params;
  const g=new THREE.Group();

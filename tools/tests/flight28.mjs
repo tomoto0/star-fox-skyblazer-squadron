@@ -122,6 +122,12 @@ test('Guest distribution excludes all paid scripts, landmarks, bosses, movie and
   assert.match(bundle.headers.get('cache-control'),/private.*no-store/);
   assert.match(bundle.headers.get('vary'),/Cookie/);
   const code=await bundle.text();
+  for(const encoding of ['gzip','deflate','identity']){
+    const response=await fetch(origin+'/api/play.js',{headers:{'Accept-Encoding':encoding}});
+    assert.equal(response.headers.get('content-encoding'),encoding==='identity'?null:encoding);
+    assert.match(response.headers.get('vary'),/Accept-Encoding/);
+    assert.equal(await response.text(),code);
+  }
   const html=await (await fetch(origin+'/')).text();
   for (const secret of ['ZENITH ARK DOWN','RIFT SIGNATURE COLLAPSED','skyblazer_ending_movie.mp4','ending_majestic.mp3']) {
     assert(!code.includes(secret) && !html.includes(secret),secret);

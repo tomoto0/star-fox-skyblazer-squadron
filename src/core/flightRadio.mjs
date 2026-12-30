@@ -62,13 +62,6 @@ export class FlightRadio {
     this.steadyY=this.game.player?.y;
   }
 
-  respawn() {
-    this._resetAim();
-    this.lastCrash=-Infinity;
-    this.low=false;
-    this.pending.clear();
-  }
-
   ready(name) {
     const pilot=this.game.wingmates.list.find(p=>p.name===name);
     return pilot && pilot.hp>0 && pilot.hidden<=0 && pilot.danger<=0;

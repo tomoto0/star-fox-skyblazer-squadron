@@ -2,7 +2,7 @@
 export const CRUISE = 46;
 export const BOOST = 2.20;
 export const BRAKE = 0.42;
-export const DRIVE_RECOVERY = 8; // gauge units per second at cruise
+const DRIVE_RECOVERY = 8; // gauge units per second at cruise
 
 export function resetDrive(p) {
   p.drive = 0;

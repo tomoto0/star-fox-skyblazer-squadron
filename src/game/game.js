@@ -81,6 +81,7 @@ export class Game {
     // can run below native resolution with no loss of HUD or geometry sharpness.
     this._bloomScale = 0.72;
     this._resizeBloom = () => {
+      this._pausedFrame = false;
       const s = this.renderer.getPixelRatio() * this._bloomScale;
       this.bloom.setSize(Math.max(1, Math.round(innerWidth * s)), Math.max(1, Math.round(innerHeight * s)));
     };
@@ -675,9 +676,9 @@ export class Game {
           if (spec && this.state==='loading') this._beginWave(n,{...spec,zone:WAVE_ZONE[n]});
         });
       }
-      return;
+    } else {
+      this._beginWave(n,WAVES[n]);
     }
-    this._beginWave(n,WAVES[n]);
   }
 
   _beginWave(n,spec) {
@@ -2395,7 +2396,7 @@ export class Game {
     }
     if (this._deflectPopCd > 0) this._deflectPopCd = Math.max(0, this._deflectPopCd - rawDt);
 
-    this._updatePerformance(rawDt);
+    if (!this.paused) this._updatePerformance(rawDt);
     if (!Number.isFinite(this.timeScale)) this.timeScale = 1;
     if (!Number.isFinite(this.shake)) this.shake = 0;
     const P0 = this.player;
@@ -2714,12 +2715,15 @@ export class Game {
   }
 
   render() {
-    if (this.state === 'movie') return;
+    // The pause controls are HTML. A resize, quality change or restored
+    // WebGL context invalidates the still frame via _resizeBloom.
+    if (this.state === 'movie' || (this.paused && this._pausedFrame)) return;
     this.terrain.vapour.update(this.terrain.chunks,this._qualityIndex);
     this.waterMirror.draw(this.renderer,this.camera,this.terrain,this._qualityIndex);
     // Emergency tier skips the full-screen post chain but leaves world/HUD
     // rendering and all combat simulation intact.
     if (this._qualityPresets[this._qualityIndex].post) this.composer.render();
     else this.renderer.render(this.scene, this.camera);
+    this._pausedFrame = this.paused;
   }
 }

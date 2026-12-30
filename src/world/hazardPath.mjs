@@ -4,7 +4,7 @@ import { crossingPose, wildDirection } from './migration.mjs';
 // even sections contain a geological trap. Wildlife also uses the open
 // third section of the final boss approach.
 // "ahead" is the distance between the encounter plane and the pilot.
-export const hazards={
+const hazards={
   geyser: {label:'GEYSER', hint:'CLIMB OR BANK', radius:13, damage:12, tint:0x7bfffc, jet:true},
   rock:   {label:'ROCKFALL', hint:'MOVE SIDEWAYS', radius:15, damage:17, jet:false, tint:0xffbd64},
   magma:  {label:'MAGMA VENT', hint:'CLEAR THE PLUME', radius:16, damage:19, tint:0xff6b26, jet:true},

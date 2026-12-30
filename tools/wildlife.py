@@ -429,7 +429,7 @@ pterosaur()
 manta()
 void()
 tern()
-bench.export('wildlife')
+bench.export('wildlife', palette=False)
 # Split late-campaign assets into a separately tree-shakable export.
 out=root/'src/refit/wildlifeData.mjs'
 head,raw=out.read_text().split('export const parts=')

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { assembly } from '../refit/workshop.mjs';
 import { buildArwing } from './shipFactory.js';
 import { audio } from '../core/audio.js';
-import { clamp, damp, rand, toonMat, _v1 } from '../core/util.js';
+import { clamp, damp, rand, _v1 } from '../core/util.js';
 
 export const PLAYER_Z = -20;
 const TRAIL_LEN = 30;

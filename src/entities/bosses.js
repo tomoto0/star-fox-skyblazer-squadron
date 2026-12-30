@@ -1103,7 +1103,7 @@ class BossBase {
  * armored wing cradles under both pods, rear stern plasma core framed by
  * counter-rotating cyan rings (100% unobstructed from cockpit!), and twin engines.
  * ============================================================================ */
-export class TempestRay extends BossBase {
+class TempestRay extends BossBase {
   constructor(scene) {
     super(scene, 'TEMPEST RAY', 575);
     this.phaseCount = 2;
@@ -1265,7 +1265,7 @@ export class TempestRay extends BossBase {
  *   APART horizontally to expose the spinning counter-rotating hydro-plasma core!
  * - 4 articulated tracking fortress cannons mounted solidly on +Z bastion decks
  * ============================================================================ */
-export class CascadeWarden extends BossBase {
+class CascadeWarden extends BossBase {
   constructor(scene) {
     super(scene, 'CASCADE WARDEN', 860);
     this.phaseCount = 2;
@@ -1422,7 +1422,6 @@ export class CascadeWarden extends BossBase {
   update(ctx) {
     super.update(ctx);
     const { dt, player, proj, game } = ctx;
-    const p = this.group.position;
     this._maneuver(dt, player, {
       xRange: 86, yBase: 0, yRange: 8, zNear: -84, zFar: -335, speed: 1.04, bank: false,
       exitModes: ['left', 'right'], game,
@@ -1494,7 +1493,7 @@ export class CascadeWarden extends BossBase {
  * dragon snout, eyes, hinged lower jaw, and cheek cannons all face +Z directly
  * into the player's eyes while horns & spinal blades sweep gracefully toward -Z!
  * ============================================================================ */
-export class EmberSerpent extends BossBase {
+class EmberSerpent extends BossBase {
   constructor(scene) {
     super(scene, 'EMBER SERPENT', 1050);
     this.phaseCount = 2;
@@ -1833,7 +1832,7 @@ export class EmberSerpent extends BossBase {
  * reactor bay facing +Z (100% unobstructed!), multi-tier lit command citadel,
  * 4 tracking broadside triple/twin turrets aiming back at the player, & quad engines.
  * ============================================================================ */
-export class DreadSovereign extends BossBase {
+class DreadSovereign extends BossBase {
   constructor(scene) {
     super(scene, 'DREAD SOVEREIGN', 1800);
     this.phaseCount = 3;

@@ -1,5 +1,5 @@
-export const LEADERBOARD_LIMIT = 30;
-export const LEADERBOARD_NAME_MAX = 14;
+const LEADERBOARD_LIMIT = 30;
+const LEADERBOARD_NAME_MAX = 14;
 
 const STORAGE_KEY = 'skyblazer-squadron-leaderboard-v1';
 
@@ -47,7 +47,7 @@ function sortTopThirty(entries) {
  * later be replaced by a Manus Database-backed adapter without changing UI,
  * qualification, ordering, or game-end logic.
  */
-export class LocalLeaderboardRepository {
+class LocalLeaderboardRepository {
   async read() {
     try {
       const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');

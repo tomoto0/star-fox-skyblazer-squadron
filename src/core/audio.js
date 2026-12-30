@@ -604,10 +604,6 @@ export class AudioEngine {
     this._osc('triangle', 1420 * jit, t, 0.055, 0.045, { slideTo: 640 });
     this._osc('square', 920 * jit, t, 0.045, 0.028, { slideTo: 420, lp: 2200 });
   }
-  enemyShot() {
-    if (!this.ctx) return; const t = this.ctx.currentTime;
-    this._osc('square', 620, t, 0.12, 0.05, { slideTo: 240 });
-  }
   /** per-weapon muzzle report; throttled so a spread volley = one sound */
   enemyFire(type = 'orb') {
     if (!this.ctx || !this.enabled) return;

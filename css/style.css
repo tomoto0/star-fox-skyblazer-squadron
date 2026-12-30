@@ -345,9 +345,6 @@ body { font-family: 'Nunito', 'Exo 2', sans-serif; user-select: none; -webkit-us
 
 #pause-screen { position: absolute; inset: 0; background: rgba(10,8,30,.55); z-index: 12;
   display: flex; align-items: center; justify-content: center; }
-#pause-box { font-family: 'Exo 2'; font-weight: 800; font-size: 54px; letter-spacing: 10px; color: #fff; text-align: center;
-  text-shadow: 0 0 22px rgba(130,190,255,.8); }
-#pause-box span { font-size: 17px; letter-spacing: 3px; color: #9aa6e8; }
 
 /* ---- wingmate status panel (below Bowie's 96px portrait at top:22px -> 118px) ---- */
 #wing-status { position: absolute; top: 130px; left: 24px; z-index: 5;
@@ -577,8 +574,6 @@ body.touch-device .mode-key,
 body.touch-device .bc-key { font-size: 0; }
 body.touch-device .mode-key::after,
 body.touch-device .bc-key::after { content: 'TAP'; font-size: 12px; }
-body.touch-device #pause-box span { font-size: 0; }
-body.touch-device #pause-box span::after { content: 'TAP Ⅱ TO RESUME'; font-size: 13px; }
 
 @media (hover: none) and (pointer: coarse) {
   html, body, #app, #gl { touch-action: none; }
@@ -702,7 +697,6 @@ body.touch-device #pause-box span::after { content: 'TAP Ⅱ TO RESUME'; font-si
   .branch-card { width: 100%; max-width: none; padding: 15px 17px; }
   .bc-name { font-size: 20px; margin-bottom: 5px; }
   .bc-desc { font-size: 12px; }
-  #pause-box { font-size: clamp(36px, 11vw, 52px); letter-spacing: 5px; }
   .ending-header { margin-top: 22px; }
   .ending-stamp { margin-top: 32px; font-size: clamp(42px, 12vw, 72px); }
   .ending-comms { margin-top: 24px; gap: 9px; }
@@ -754,11 +748,7 @@ body.touch-device #pause-box span::after { content: 'TAP Ⅱ TO RESUME'; font-si
 /* ---------- v43 tactical touch cockpit refinements ---------- */
 #touch-controls {
   --touch-cyan: #82ebff;
-  --touch-blue: #5398ff;
   --touch-amber: #ffd06b;
-  --touch-orange: #ff914d;
-  --touch-red: #ff557b;
-  --touch-violet: #a998ff;
 }
 .touch-stick {
   filter: drop-shadow(0 8px 18px rgba(4, 9, 33, .42));

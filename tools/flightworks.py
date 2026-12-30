@@ -435,4 +435,4 @@ for area in bpy.context.screen.areas:
         view.view_rotation=Euler((.26,.03,-.061)).to_quaternion()
         view.view_perspective='ORTHO'
         view.view_distance=21
-bench.export('flightworks')
+bench.export('flightworks', palette=False)

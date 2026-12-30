@@ -5,7 +5,6 @@ import { crossing, crossingPose } from './migration.mjs';
 import { Visitor } from './wildlife.mjs';
 import { hazardContact,hazardPlan,hazardPose } from './hazardPath.mjs';
 
-const tau=2*Math.PI;
 const tint=c=>new T.MeshBasicMaterial({color:c,transparent:true,depthWrite:false,side:T.DoubleSide,toneMapped:false});
 function jet(uniforms) {
   const geo=new T.CylinderGeometry(.99,1,1,56,42,true);

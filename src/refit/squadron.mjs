@@ -84,7 +84,7 @@ function fuselage(type,shape,gunZ){
   const manta=type==='ray'||type==='phantom';
   const bomber=type==='bomber';
   return assembly(type+' armour',paint,metal,m=>{
-    const {box,cable,pipe,deck,fit,hoop}=m;
+    const {cable,pipe,deck,fit,hoop}=m;
     glassFrames(m,paint);
     fit('Louvre',0,1.463,3.323,1.77,1.14,1.18);
     deck(steel,0,-1.148,-1.164,3.715,1.271,8.098,.517);

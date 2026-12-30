@@ -127,4 +127,4 @@ for k in range(3):
 pin((0,0,.454),(0,0,.623),.127,0,.113,10,11)
 band(.511,.146,.047,.063,1,6,14)
 save('Petal')
-export('armature')
+export('armature', palette=False)

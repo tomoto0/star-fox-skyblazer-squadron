@@ -22,14 +22,7 @@ const KENNEY = [
   'craft_speedera', 'craft_miner',
   'aero_station_ring', 'scifi_antenna', 'scifi_bridge', 'scifi_machine',
 ];
-const EXTERNAL_PROP_PATHS = {
-  aero_station_ring: 'external/aero_station_ring',
-};
-const HERO_PATHS = {
-  hero_coast_rock: 'hero/hero_coast_rock',
-  hero_desert_rock: 'hero/hero_desert_rock',
-};
-const SHIPS = ['striker', 'executioner', 'omen', 'insurgent'];
+const SHIPS = ['striker', 'executioner', 'omen'];
 const FACILITIES = new Set([
   'hangar_largea', 'hangar_rounda', 'hangar_smallb', 'machine_generatorlarge',
   'turret_double', 'turret_single', 'satellitedish_large', 'satellitedish',
@@ -44,10 +37,9 @@ const ZONE_PROP_POOLS = {
 
 const SPACING = 235;
 const N_PROP = 8;
-const N_SHIP = 3;
+const N_SHIP = SHIPS.length;
 const N_HERO = 2;
 const FRONT = 150;
-const SHOW_LARGE_ARTIFICIAL_SCENERY = true;
 
 const metalDetail = loadDetailTexture('./assets/textures/metal_diff.jpg', {
   repeat: 3.6, brightness: 1.38, contrast: 0.72, desat: 0.9,
@@ -679,7 +671,7 @@ export class Props {
     for (let i = 0; i < N_HERO; i++) {
       const holder = new THREE.Group();
       this.group.add(holder);
-      this.heroSlots.push({ z: -520 - i * 920 - rand(0, 120), holder, kind: null, phase: rand(0, TAU), colliders: [] });
+      this.heroSlots.push({ z: -520 - i * 920 - rand(0, 120), holder, phase: rand(0, TAU), colliders: [] });
     }
     this.ready = true;
     this._propsReady = false;
@@ -700,8 +692,7 @@ export class Props {
         onPropDone();
         continue;
       }
-      const path = EXTERNAL_PROP_PATHS[n] ?? `props/${n}`;
-      loader.load(`./assets/models/${path}.glb`, (g) => { this._prep(n, g); onPropDone(); }, undefined, onPropDone);
+      loader.load(`./assets/models/props/${n}.glb`, (g) => { this._prep(n, g); onPropDone(); }, undefined, onPropDone);
     }
 
     let shipPending = SHIPS.length;
@@ -709,7 +700,7 @@ export class Props {
       if (--shipPending === 0) {
         this._shipsReady = true;
         for (let i = 0; i < N_SHIP; i++) {
-          const name = SHIPS[i % SHIPS.length];
+          const name = SHIPS[i];
           if (!this.templates[name]) continue;
           const holder = this._container(name);
           this.group.add(holder);
@@ -783,7 +774,7 @@ export class Props {
    * the active combat band — matches Terrain.forEachObstacle's signature plus `isStructure = true`.
    */
   forEachObstacle(cb, near=-165, far=55) {
-    if (!this.ready || !this.enabled || !SHOW_LARGE_ARTIFICIAL_SCENERY) return;
+    if (!this.ready || !this.enabled) return;
     const emitSlots = (slots) => {
       for (let sIdx = 0; sIdx < slots.length; sIdx++) {
         const s = slots[sIdx];
@@ -883,11 +874,6 @@ export class Props {
       slot.inner = null;
     }
     slot.colliders.length = 0;
-    if (!SHOW_LARGE_ARTIFICIAL_SCENERY) {
-      slot.holder.clear();
-      slot.name = null;
-      return;
-    }
     const z = this.zone || {};
     const pool = ZONE_PROP_POOLS[z.id] ?? KENNEY;
     const name = pick(pool);
@@ -979,13 +965,7 @@ export class Props {
       disposeTree(ch);
     }
     slot.colliders.length = 0;
-    if (!SHOW_LARGE_ARTIFICIAL_SCENERY) {
-      slot.kind = null;
-      slot.site = null;
-      return;
-    }
     const zoneId = this.zone?.id ?? 'dune';
-    const kind = zoneId === 'sea' ? 'hero_coast_rock' : 'hero_desert_rock';
     // Medium-grand citadel scale: impressive landmark silhouette without dominating the whole lane
     const size = zoneId === 'sea' ? rand(96, 128) : rand(92, 122);
 
@@ -1033,7 +1013,6 @@ export class Props {
     slot.holder.scale.setScalar(1);
     slot.holder.position.set(hx, (this.zone?.floorY ?? 0) + (zoneId === 'sea' ? -4 : 0), slot.z);
     slot.holder.rotation.y = rand(-0.35, 0.35);
-    slot.kind = kind;
     slot.site = site;
     this._fitColliders(slot, 24, true);
     this._enforceClearCorridor(slot, zoneId, side, 34);
@@ -1043,7 +1022,7 @@ export class Props {
     if (!this.ready || !this.enabled) return;
     for (const s of this.propSlots) {
       s.z += scroll * dt; s.holder.position.z = s.z;
-      s.holder.visible = SHOW_LARGE_ARTIFICIAL_SCENERY && !this.zone?.frontier && s.z > -this._drawDistance && s.z < 90 && !this.game?.terrain?.passChunkAt(s.z, 24);
+      s.holder.visible = !this.zone?.frontier && s.z > -this._drawDistance && s.z < 90 && !this.game?.terrain?.passChunkAt(s.z, 24);
       if (s.holder.visible) {
         if (s.spin) s.holder.rotation.y += s.spin * dt;
         if (s.rotors?.length) {
@@ -1060,7 +1039,7 @@ export class Props {
     }
     for (const s of this.heroSlots) {
       s.z += scroll * dt; s.holder.position.z = s.z;
-      s.holder.visible = SHOW_LARGE_ARTIFICIAL_SCENERY && !this.zone?.frontier && s.z > -this._drawDistance && s.z < 75 && !this.game?.terrain?.passChunkAt(s.z, 24);
+      s.holder.visible = !this.zone?.frontier && s.z > -this._drawDistance && s.z < 75 && !this.game?.terrain?.passChunkAt(s.z, 24);
       if (s.holder.visible) s.phase += dt;
       if (s.holder.visible && s.site?.userData.beaconRing) s.site.userData.beaconRing.rotation.z += dt * 0.24;
       if (s.holder.visible && s.site?.userData.innerRing) s.site.userData.innerRing.rotation.z -= dt * 0.42;

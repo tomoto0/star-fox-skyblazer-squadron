@@ -13,7 +13,7 @@ import { DECK_HEIGHT, emplacement } from '../refit/emplacement.mjs';
 import { refineEnemy } from '../refit/armor.js';
 import * as THREE from 'three';
 import { buildDrone, buildLancer, buildPod, buildMine, buildRay, buildGunship, buildSeeker, buildSniper, buildStrafer, buildBomber, buildAABattery, buildHovertank, buildLauncher, buildSaucer, buildCarrier, buildSiegeCarrier, buildBreacher, buildValkyrie, buildVanguard, buildKraken, buildSilo, buildWyrm, buildScorpion, spawnHull, SHIP_MODELS } from './shipFactory.js';
-import { rand, pick, clamp, damp, TAU, _v1, _v2, dotTexture } from '../core/util.js';
+import { rand, pick, clamp, damp, TAU, _v1, _v2 } from '../core/util.js';
 import { PLAYER_Z } from './player.js';
 import { audio } from '../core/audio.js';
 
@@ -100,7 +100,6 @@ fullGame: Object.assign(BUILDERS,{
 const HEAVY_TYPES = new Set(['skyraider', 'carrier', 'gunship', 'bomber', 'dreadwing', 'frigate', 'gunboat', 'mech', 'quadtank', 'trilobite', 'siegecarrier', 'aabattery']);
 const ELITE_TYPES = new Set(['kestrel', 'scarab', 'nautilus', 'skate', 'weaver', 'seeker', 'sniper', 'strafer', 'fighter', 'skytalon', 'harrier', 'phantom', 'saucer', 'scout', 'relaydrone', 'breacher', 'valkyrie', 'vanguard', 'kraken', 'wyrm', 'scorpion']);
 const SMALL_REGULAR_TYPES = new Set(['drone', 'lancer', 'ray', 'relaydrone', 'scout', 'pod']);
-const ENTRY_MODES = new Set(['rear', 'rearPincer', 'sideSweep', 'sidePincer', 'skyDive', 'helixSurround']);
 const ALLY_TARGET_CAPABLE = new Set([
   'kestrel', 'scarab', 'nautilus', 'skate', 'weaver',
   'drone', 'relaydrone', 'lancer', 'ray', 'turret', 'seeker', 'sniper', 'strafer',

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { transaction, RequestError } from './store.mjs';
 
 const SKU = 'skyblazer-full-v1';
-export const PRICES = Object.freeze({usd:500, jpy:500, eur:400, gbp:400});
+const PRICES = Object.freeze({usd:500, jpy:500, eur:400, gbp:400});
 const CONSENT = 'immediate-v1';
 const EVENTS = new Set(['checkout.session.completed','checkout.session.async_payment_succeeded',
   'checkout.session.async_payment_failed','checkout.session.expired']);

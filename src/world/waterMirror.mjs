@@ -70,6 +70,10 @@ export class WaterMirror {
     this.unpainted=this.solid.clone();
     this.unpainted.defaultAttributeValues={...this.solid.defaultAttributeValues,color:[.14,.17,.21]};
     this.pool=[];
+    this.view=new T.Frustum();
+    this.reflection=new T.Matrix4();
+    this.flip=new T.Matrix4().makeScale(1,-1,1);
+    this.sphere=new T.Sphere();
     this.active=0;
   }
 
@@ -93,13 +97,20 @@ export class WaterMirror {
       this.target=new T.WebGLRenderTarget(384,216,{depthBuffer:true});
       this.target.texture.name='Bank reflections';
     }
+    // The reflection shader flips world Y. Cull against that same view
+    // before taking a slot in the fixed pool, including during camera rolls.
+    camera.updateWorldMatrix(true,false);
+    this.reflection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(this.flip);
+    this.view.setFromProjectionMatrix(this.reflection);
     let count=0;
     for (const chunk of terrain.chunks) {
       if(count>=64) break;
       if(!chunk.visible || chunk.position.z < -555) continue;
       chunk.updateWorldMatrix(true,true);
       for (const obj of terrainMeshes(chunk)) {
-        if (!obj.visible || count>=64) continue;
+        if (count>=64) break;
+        if (!obj.visible || !this.view.intersectsSphere(
+          this.sphere.copy(obj.geometry.boundingSphere).applyMatrix4(obj.matrixWorld))) continue;
         let proxy=this.pool[count++];
         if (!proxy) {
           proxy=new T.Mesh(obj.geometry,this.solid);
@@ -118,11 +129,25 @@ export class WaterMirror {
     this._release(count);
     const prev=renderer.getRenderTarget(),alpha=renderer.getClearAlpha();
     renderer.getClearColor(this.clear);
+    let saved=0;
     try {
       renderer.setRenderTarget(this.target);
       renderer.setClearColor(0,0);
+      // At 384x216, use the existing distant index range for reflections.
+      // Save just the count. Restore in reverse order for shared geometries.
+      for(let i=0;i<count;i++){
+        const proxy=this.pool[i],g=proxy.geometry;
+        proxy.userData.count=g.drawRange.count;
+        saved++;
+        if(g.drawRange.start===0 && g.userData.distant!==undefined)
+          g.drawRange.count=Math.min(g.drawRange.count,g.userData.distant);
+      }
       renderer.render(this.scene,camera);
     } finally {
+      for(let i=saved-1;i>=0;i--){
+        const proxy=this.pool[i];
+        proxy.geometry.drawRange.count=proxy.userData.count;
+      }
       renderer.setRenderTarget(prev);
       renderer.setClearColor(this.clear,alpha);
     }

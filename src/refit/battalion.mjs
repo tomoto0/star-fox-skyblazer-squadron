@@ -18,7 +18,7 @@ const vehicles={
 };
 
 function crawler(m,paint,hull){
-  const {pipe,fit,box,deck}=m;
+  const {pipe,fit,deck}=m;
   for(const s of sides){
     const x=s*4.58;
     // Continuous belt, recessed road wheels and separate tread shoes.

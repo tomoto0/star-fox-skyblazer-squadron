@@ -51,6 +51,14 @@ function glowSprite(color, size) {
   return s;
 }
 
+// Three.js normally updates every child transform before its visibility
+// check. Parked rounds use only local positions until fire makes them live.
+class PooledShot extends THREE.Group {
+  updateMatrixWorld(force) {
+    if (this.visible) super.updateMatrixWorld(force);
+  }
+}
+
 export class Projectiles {
   constructor(scene) {
     this.scene = scene;
@@ -68,7 +76,7 @@ export class Projectiles {
     const sheathGeo = lanceShell(9.8, .66);
     const railGeo = new THREE.TorusGeometry(.84, .085, 8, 40);
     for (let i = 0; i < MAXL; i++) {
-      const g = new THREE.Group();
+      const g = new PooledShot();
       const core = new THREE.Mesh(boltGeo, new THREE.MeshBasicMaterial({ color: 0xf4fff8, fog: false }));
       const nose = new THREE.Mesh(noseGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false }));
       nose.position.z = -3.4;
@@ -93,7 +101,7 @@ export class Projectiles {
     aboltGeo.rotateX(Math.PI / 2);
     const asheathGeo = lanceShell(6.2, .44, 18);
     for (let i = 0; i < MAXAL; i++) {
-      const g = new THREE.Group();
+      const g = new PooledShot();
       const core = new THREE.Mesh(aboltGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }));
       const sheath = new THREE.Mesh(asheathGeo, plasmaMaterial());
       const halo = glowSprite(0x66d9ff, 2.5);
@@ -107,7 +115,7 @@ export class Projectiles {
     // Pool the complete missile, its swing wings and path history.
     this.charges = [];
     for (let i = 0; i < MAXC; i++) {
-      const g = new THREE.Group();
+      const g = new PooledShot();
       const rocket = new Kestrel(glowSprite(0xffb261, 2.2));
       const wake = new ChargeWake();
       g.add(rocket, wake);
@@ -123,7 +131,7 @@ export class Projectiles {
     /* bombs — a spinning finned warhead with glowing plasma collar & hot core */
     this.bombs = [];
     for (let i = 0; i < MAXB; i++) {
-      const g = new THREE.Group();
+      const g = new PooledShot();
       const shell = fitting('PulseCharge', 1);
       const band = new THREE.Mesh(new THREE.TorusGeometry(1, .09, 8, 40),
         toonMat(0xcb5426, { emissive: 0xff5a20, emissiveIntensity: 1.1 }));
@@ -149,7 +157,7 @@ export class Projectiles {
     const eExhaustGeo = new THREE.ConeGeometry(0.261, 1.45, 12);
     eExhaustGeo.rotateX(-Math.PI / 2);
     for (let i = 0; i < MAXE; i++) {
-      const g = new THREE.Group();
+      const g = new PooledShot();
       const core = new THREE.Mesh(eCoreGeo, new THREE.MeshBasicMaterial({ color: 0xfff0d0, fog: false }));
       const shell = new THREE.Mesh(eShellGeo, new THREE.MeshBasicMaterial({ color: 0xffe6b0, fog: false })); shell.visible = false;
       const collar = new THREE.Mesh(eCollarGeo, new THREE.MeshBasicMaterial({ color: 0xff6a30, fog: false, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false })); collar.visible = false;

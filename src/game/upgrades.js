@@ -5,7 +5,7 @@
  * and distinct tactical builds every sortie.
  */
 
-export const UPGRADE_CATALOG = [
+const UPGRADE_CATALOG = [
   {
     id: 'overcharge',
     name: 'OVERCHARGE CANNON',

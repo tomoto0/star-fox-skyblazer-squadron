@@ -1,7 +1,7 @@
 """Flight 38. Fractured rocks, calving ice and coastal shelves in Blender."""
 import json
 import sys
-from math import cos, sin, tau, sqrt, pi, exp
+from math import cos, sin, tau, sqrt, pi
 from pathlib import Path
 from random import Random
 import bpy

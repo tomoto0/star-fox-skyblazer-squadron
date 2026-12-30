@@ -1,3 +1,4 @@
+import { batchSite } from './airfield.mjs';
 import { geode } from './outcrops.mjs';
 import { lavaGLSL } from './volcano.mjs';
 import { formation, weathering, stoneFinish, reliefMap } from './bedrock.mjs';
@@ -30,7 +31,6 @@ const TOTAL_LEN = CHUNK_LEN * NUM_CHUNKS;
 // before recycling or both the floor and the last obstacles disappear early.
 const RECYCLE_Z = CHUNK_LEN + 60;
 const FIELD = 240;            // lateral half-extent the player can reach
-const CEIL = 140;             // vertical ceiling the player can climb to
 const COLLIDE_REACH = 340;    // cover reachable flank cliffs & walls; beyond this is pure horizon scenery
 
 const noise = makeNoise(7.31);
@@ -772,10 +772,6 @@ function fluidRibbon(width, length, material, y = 0.7) {
   return mesh;
 }
 
-const snowTex = loadDetailTexture(TEX + 'snow_diff.jpg', { repeat: 2.2, brightness: 1.9, contrast: 0.6, desat: 0.4 });
-const snowCapMat = markShared(new THREE.MeshToonMaterial({ gradientMap: toonGradient(), map: snowTex, color: 0xeef4fb }));
-snowCapMat.flatShading = true;
-
 /** Shared procedural armored hull panel map for engineered terrain structures (zero per-chunk alloc). */
 function makeTerrainArmorTexture() {
   const c = document.createElement('canvas');
@@ -1042,49 +1038,6 @@ function erodedEscarpment(radius, height, base, top, opts = {}) {
   g.userData.staticStrata = true;
   return g;
 }
-/** Deliberately suspended rift-islet: broad vegetated crown, fractured belly and light debris. */
-
-function riftIslet(radius, height, base, top, accent = 0x8feeff, material = cliffMat) {
-  const g = new THREE.Group();
-  const belly = makeCliffRock(radius, height, base, top, 8, material);
-  belly.position.y = -height * 0.18;
-  belly.scale.y = 0.9;
-  g.add(belly);
-  const crown = makeCliffRock(radius * 0.88, height * 0.22, top, top, 8, material);
-  crown.position.y = height * 0.26;
-  crown.scale.set(1.12, 0.72, 0.96);
-  g.add(crown);
-  // Ancient dimensional obelisk spire + luminous floating containment halo anchored atop each rift sky island!
-  const obelisk = new THREE.Mesh(
-    new THREE.CylinderGeometry(radius * 0.08, radius * 0.18, height * 0.48, 6),
-    toonMat(0x2a2f42, { map: terrainArmorTex, flat: true })
-  );
-  obelisk.position.y = height * 0.46;
-  g.add(obelisk);
-  const halo = new THREE.Mesh(
-    new THREE.TorusGeometry(radius * 0.34, Math.max(0.8, radius * 0.032), 6, 18),
-    toonMat(0x161c2c, { emissive: accent, emissiveIntensity: 1.35, flat: true })
-  );
-  halo.rotation.x = Math.PI / 2 + 0.18;
-  halo.position.y = height * 0.56;
-  g.add(halo);
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * TAU + rand(-0.22, 0.22);
-    const shard = new THREE.Mesh(new THREE.ConeGeometry(radius * rand(0.08, 0.15), height * rand(0.18, 0.34), 5), toonMat(0x1f2833, { emissive: accent, emissiveIntensity: 0.45, flat: true }));
-    shard.position.set(Math.cos(a) * radius * rand(0.34, 0.84), -height * rand(0.37, 0.62), Math.sin(a) * radius * rand(0.30, 0.74));
-    shard.rotation.z = Math.cos(a) * rand(0.25, 0.56);
-    g.add(shard);
-  }
-  for (let i = 0; i < 3; i++) {
-    const fragment = makeCliffRock(radius * rand(0.09, 0.16), height * rand(0.08, 0.15), base, top, 6, material);
-    const a = rand(TAU);
-    fragment.position.set(Math.cos(a) * radius * rand(1.08, 1.32), -height * rand(0.08, 0.32), Math.sin(a) * radius * rand(0.72, 1.08));
-    g.add(fragment);
-  }
-  g.userData.staticStrata = true;
-  return g;
-}
-
 /** Grounded sea stack: broad submerged foot + clustered eroded rock columns. */
 function seaStack(radius, height, base, top) {
   const g = new THREE.Group();
@@ -1204,13 +1157,6 @@ function naturalStoneArch(width, height, base, top, material = cliffMat) {
   g.userData.archSpec = { spanR, legH, legR, stonePoints };
   g.userData.staticStrata = true;
   return g;
-}
-
-/** textured snow / ice cap */
-function snowCap(radius) {
-  const geo = new THREE.IcosahedronGeometry(radius, 1);
-  geo.scale(1, 0.34, 1);
-  return new THREE.Mesh(geo, snowCapMat);
 }
 
 /** Faceted volcanic obsidian & glowing magma crystal geode cluster */
@@ -1487,7 +1433,6 @@ export class Terrain {
 
   /* ---------- zone switching ---------- */
   setZone(zone) {
-    const prev = this.zone;
     this.zone = zone;
     this._updateWater(0,0);
     if (zone.water) {
@@ -1524,7 +1469,6 @@ export class Terrain {
     const rockFamily={jade:'gorge',mesa:'dune',rift:'ember'}[zone.id] ?? zone.id;
     this.cliffMaterial = CLIFF_MATS[rockFamily] ?? cliffMat;
     _activeCliffMat = this.cliffMaterial;
-    this._zoneChanged = prev?.id !== zone.id;
   }
 
   /** Apply a deterministic visual identity for every campaign wave. */
@@ -2047,31 +1991,34 @@ export class Terrain {
       const route = flightRoute(z.id, chunk.userData.virtualZ + localZ);
       for (const side of [-1, 1]) {
         const g = new THREE.Group();
+        const chevronMat = toonMat(0x181c24, { emissive: s.lamp, emissiveIntensity: 1.25, flat: true });
+        const trim = toonMat(s.trim, { flat: true });
+        const body = toonMat(s.body, { flat: true });
         const x = route.center + side * (route.halfWidth + 46);
         if (z.id === 'sea') {
           // Anchored navigation buoy: a low pontoon and twin braces make it part
           // of the water surface rather than a generic pole on the horizon.
-          const pontoon = new THREE.Mesh(new THREE.CylinderGeometry(4.8, 5.8, 1.5, 8), toonMat(s.body, { flat: true }));
+          const pontoon = new THREE.Mesh(new THREE.CylinderGeometry(4.8, 5.8, 1.5, 8), body);
           pontoon.position.y = -0.2; g.add(pontoon);
-          const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.95, s.height, 6), toonMat(s.body, { flat: true }));
+          const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.95, s.height, 6), body);
           mast.position.y = s.height * 0.5 + 0.5; g.add(mast);
           for (const braceSide of [-1, 1]) {
-            const brace = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.5, s.height * 0.62, 5), toonMat(s.trim, { flat: true }));
+            const brace = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.5, s.height * 0.62, 5), trim);
             brace.position.set(braceSide * 2.3, s.height * 0.28, 0); brace.rotation.z = braceSide * 0.32; g.add(brace);
           }
         } else if (z.id === 'gorge') {
           // Carved cliff survey pylon with a broad stone abutment.
           const footing = makeRock(6.5, 8, z.rock.base, z.rock.top, 6);
           footing.position.y = 1.6; g.add(footing);
-          const mast = new THREE.Mesh(new THREE.BoxGeometry(1.45, s.height, 1.45), toonMat(s.body, { flat: true }));
+          const mast = new THREE.Mesh(new THREE.BoxGeometry(1.45, s.height, 1.45), body);
           mast.position.y = s.height * 0.5 + 2.5; g.add(mast);
-          const vane = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.45, 1.1), toonMat(s.trim, { flat: true }));
+          const vane = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.45, 1.1), trim);
           vane.position.y = s.height * 0.72 + 2.5; g.add(vane);
         } else if (z.id === 'ember') {
           // Heat conduit with armoured cooling fins rooted into the volcanic floor.
-          const foot = new THREE.Mesh(new THREE.CylinderGeometry(4.8, 6.6, 2.8, 6), toonMat(s.body, { flat: true }));
+          const foot = new THREE.Mesh(new THREE.CylinderGeometry(4.8, 6.6, 2.8, 6), body);
           foot.position.y = 0.2; g.add(foot);
-          const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 1.55, s.height, 6), toonMat(s.body, { flat: true }));
+          const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 1.55, s.height, 6), body);
           mast.position.y = s.height * 0.5 + 1; g.add(mast);
           for (const finSide of [-1, 1]) {
             const fin = new THREE.Mesh(new THREE.BoxGeometry(4.8, 3.2, 0.42), toonMat(s.trim, { emissive: s.lamp, emissiveIntensity: 0.35, flat: true }));
@@ -2080,11 +2027,11 @@ export class Terrain {
         } else {
           // Weathered desert range marker: stepped plinth, sandstone mast, and
           // a shaded wind fin that points down the open flight channel.
-          const foot = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 6.4, 3.4, 6), toonMat(s.body, { flat: true }));
+          const foot = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 6.4, 3.4, 6), body);
           foot.position.y = 0.45; g.add(foot);
-          const mast = new THREE.Mesh(new THREE.BoxGeometry(1.7, s.height, 1.7), toonMat(s.trim, { flat: true }));
+          const mast = new THREE.Mesh(new THREE.BoxGeometry(1.7, s.height, 1.7), trim);
           mast.position.y = s.height * 0.5 + 1.2; g.add(mast);
-          const fin = new THREE.Mesh(new THREE.BoxGeometry(0.35, 4.2, 5.2), toonMat(s.body, { flat: true }));
+          const fin = new THREE.Mesh(new THREE.BoxGeometry(0.35, 4.2, 5.2), body);
           fin.position.y = s.height * 0.74 + 1.2; g.add(fin);
         }
         const collar = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.95, 0.72, 8), toonMat(s.trim, { map: terrainArmorTex, flat: true }));
@@ -2095,14 +2042,14 @@ export class Terrain {
         const bumperRing = new THREE.Mesh(new THREE.TorusGeometry(4.45, 0.22, 5, 14), toonMat(0x202730, { emissive: s.lamp, emissiveIntensity: 0.35, flat: true }));
         bumperRing.rotation.x = Math.PI / 2; bumperRing.position.y = 1.25; g.add(bumperRing);
         for (const ribSide of [-1, 1]) {
-          const gusset = new THREE.Mesh(new THREE.BoxGeometry(0.45, s.height * 0.44, 2.3), toonMat(s.trim, { flat: true }));
+          const gusset = new THREE.Mesh(new THREE.BoxGeometry(0.45, s.height * 0.44, 2.3), trim);
           gusset.position.set(ribSide * 1.58, s.height * 0.25 + 1.0, 0);
           gusset.rotation.z = ribSide * 0.26;
           g.add(gusset);
         }
         // Double stacked directional holographic chevron fins pointing into the safe corridor
         for (const dy of [0, 1.15]) {
-          const chevron = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.34, 0.54), toonMat(0x181c24, { emissive: s.lamp, emissiveIntensity: 1.25, flat: true }));
+          const chevron = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.34, 0.54), chevronMat);
           chevron.position.set(-side * 1.95, s.height * 0.78 + 1.0 + dy, 0.6);
           chevron.rotation.z = side * 0.45;
           g.add(chevron);
@@ -2114,15 +2061,15 @@ export class Terrain {
         cageRotor.position.y = s.height + 1.85;
         const signalCage = new THREE.Mesh(new THREE.TorusGeometry(1.92, 0.14, 5, 14), toonMat(s.trim, { emissive: s.lamp, emissiveIntensity: 0.35, flat: true }));
         signalCage.rotation.x = Math.PI / 2; cageRotor.add(signalCage);
-        const vertCage = new THREE.Mesh(new THREE.TorusGeometry(1.56, 0.10, 5, 12), toonMat(s.body, { flat: true }));
+        const vertCage = new THREE.Mesh(new THREE.TorusGeometry(1.56, 0.10, 5, 12), body);
         cageRotor.add(vertCage);
         g.add(cageRotor);
         this.rotors.push({ chunk, obj: cageRotor, speed: 1.1 * side });
-        const finial = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.24, 3.4, 5), toonMat(s.trim, { flat: true }));
+        const finial = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.24, 3.4, 5), trim);
         finial.position.y = s.height + 3.8; g.add(finial);
         g.position.set(x, 0, localZ);
         g.userData.noCollide = true; // tight pylon collider added explicitly below so the channel stays fair
-        chunk.add(g);
+        chunk.add(batchSite(g, [cageRotor]));
         this._addCollider(chunk, x, s.height * 0.56 + 0.6, localZ, 2.8, s.height * 0.58 + 1.0, 12, true);
         this.glows.push({ chunk, mat: lamp.material, base: 1.5, amp: 0.48, off: route.center * 0.03 + side });
       }
@@ -3016,202 +2963,6 @@ export class Terrain {
   }
 
   /* ---------- shared decorative structures ---------- */
-  /**
-   * Late-campaign rift erosion raises huge, visibly fractured islands well above
-   * the flyable channel. They are pure scenery: their broad placement and the
-   * no-collide flag preserve the established fair corridor.
-   */
-  _riftSkyIslands(chunk, z) {
-    const shouldAppear = (z.id === 'dune' && this.stage >= 15) || (z.id === 'ember' && this.stage >= 11);
-    if (!shouldAppear || Math.random() > 0.55) return;
-    const count = z.id === 'dune' ? 2 : 1;
-    for (let i = 0; i < count; i++) {
-      const side = (i % 2 ? -1 : 1) * (Math.random() < 0.4 ? -1 : 1);
-      const localZ = -rand(42, CHUNK_LEN - 40);
-      const route = flightRoute(z.id, chunk.userData.virtualZ + localZ);
-      const radius = rand(z.id === 'dune' ? 42 : 34, z.id === 'dune' ? 78 : 62);
-      const height = radius * rand(1.05, 1.46);
-      const island = riftIslet(radius, height, z.rock.base, z.rock.top, z.id === 'ember' ? z.rock.glow : 0xa688ff, this.cliffMaterial);
-      island.position.set(route.center + side * rand(route.halfWidth + 178, 340), rand(142, 236), localZ);
-      island.rotation.set(rand(-0.10, 0.10), rand(TAU), rand(-0.10, 0.10));
-      island.userData.noCollide = true;
-      island.userData.float = { y0: island.position.y, off: rand(TAU) };
-      chunk.add(island);
-    }
-  }
-
-  _archGate(chunk, z, x, zpos) {
-    const scale = rand(1.1, 1.6);
-    const arch = new THREE.Mesh(new THREE.TorusGeometry(64 * scale, 12, 8, 14, Math.PI), rockMat);
-    const geoCol = arch.geometry;
-    const colors = new Float32Array(geoCol.attributes.position.count * 3);
-    const cb = new THREE.Color(z.rock.base), ct = new THREE.Color(z.rock.top);
-    for (let i = 0; i < geoCol.attributes.position.count; i++) {
-      const t2 = clamp(geoCol.attributes.position.getY(i) / 64 + 0.4, 0, 1);
-      const c = cb.clone().lerp(ct, t2);
-      colors[i * 3] = c.r; colors[i * 3 + 1] = c.g; colors[i * 3 + 2] = c.b;
-    }
-    geoCol.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    arch.position.set(x, 4, zpos);
-    arch.userData.noCollide = true; // bbox would plug the opening — rim colliders added below
-    chunk.add(arch);
-    // solid stone span: trace the arch curve with colliders (opening stays passable)
-    this._torusColliders(chunk, x, 4, zpos, 64 * scale, 12, 0, Math.PI, 0, 16);
-    // the two legs are collidable so you must fly through the opening
-    for (const s of [-1, 1]) {
-      const legX = x + s * 64 * scale;
-      const leg = makeRock(rand(9, 14), 40, z.rock.base, z.rock.top, 6);
-      leg.position.set(legX, 20, zpos);
-      this._obstacle(chunk, leg, 12, 16);
-    }
-    if (z.rock.moss) {
-      const mossA = mossCap(24, z.rock.moss);
-      mossA.position.set(x, 66 * scale, zpos);
-      chunk.add(mossA);
-    }
-  }
-
-  /**
-   * Rooted skyline needles.  They stay on the outer flanks and visibly widen
-   * into a fractured foot, so vertical drama comes from geology rather than
-   * isolated platforms that appear to hover in mid-air.
-   */
-  /**
-   * A large naturally eroded arch assembled from irregular rock masses rather
-   * than a single perfect torus. The rim is collidable, while its central span
-   * remains a high-visibility route decision.
-   */
-  _colossalArch(chunk, z, x, zpos, opts = {}) {
-    const route = flightRoute(z.id, chunk.userData.virtualZ + zpos);
-    const cx = x ?? route.center;
-    const R = opts.radius ?? rand(94, 126);
-    const tube = opts.tube ?? rand(13, 19);
-    const segments = 11;
-    const root = new THREE.Group();
-    root.userData.noCollide = true;
-    root.position.set(0, 0, 0);
-    const material = stableCliffMaterial(z.id);
-
-    // Overlapping asymmetric stones make the opening look water- and wind-cut.
-    for (let i = 0; i <= segments; i++) {
-      const t = i / segments;
-      const a = Math.PI * t;
-      const rock = makeCliffRock(
-        tube * rand(0.84, 1.18),
-        tube * rand(1.85, 2.75),
-        z.rock.base,
-        z.rock.top,
-        pick([8, 9, 10]),
-        material,
-      );
-      const outer = 1 + Math.sin(t * Math.PI) * rand(0.04, 0.16);
-      rock.position.set(cx + Math.cos(a) * R * outer, 7 + Math.sin(a) * R * outer, zpos + Math.sin(a * 2.1) * 4);
-      rock.rotation.set(rand(-0.15, 0.15), a + Math.PI / 2 + rand(-0.14, 0.14), rand(-0.24, 0.24));
-      rock.scale.set(rand(0.82, 1.18), rand(0.92, 1.26), rand(0.72, 1.14));
-      root.add(rock);
-    }
-    // Distinct fallen chunks and a ledge settle the formation into the ground.
-    for (const side of [-1, 1]) {
-      const foot = buttressedCliff(tube * rand(1.35, 1.70), R * rand(0.40, 0.56), z.rock.base, z.rock.top, { layers: 3, material });
-      foot.position.set(cx + side * R * 0.98, 0, zpos + rand(-7, 7));
-      foot.scale.z = rand(0.55, 0.82);
-      root.add(foot);
-      for (let j = 0; j < 3; j++) {
-        const fall = makeCliffRock(tube * rand(0.18, 0.42), tube * rand(0.25, 0.58), z.rock.base, z.rock.top, 7, material);
-        fall.position.set(cx + side * (R + rand(8, 32)), rand(2, 10), zpos + rand(-28, 28));
-        root.add(fall);
-      }
-    }
-    chunk.add(root);
-
-    // Trace only the rocky rim. The middle stays open, and the wide legs make
-    // an early large arch forgiving while still teaching precise alignment.
-    this._torusColliders(chunk, cx, 7, zpos, R, tube, 0, Math.PI, 0, opts.damage ?? 16);
-    for (const side of [-1, 1]) this._addCollider(chunk, cx + side * R, R * 0.22, zpos, tube * 1.55, R * 0.34, opts.damage ?? 16);
-  }
-
-  /**
-   * A mountain pass made from a sequence of eroded portals. It has a low safe
-   * flight band, an alternating baffle to require steering, and protected
-   * lateral clearances sized against the player's 2.3-unit collision radius.
-   */
-  _mountainTunnel(chunk, z, zpos, opts = {}) {
-    const route = flightRoute(z.id, chunk.userData.virtualZ + zpos);
-    const center = route.center;
-    const half = opts.half ?? (z.id === 'ember' ? 78 : 86);
-    const openingH = opts.openingH ?? (z.id === 'ember' ? 112 : 124);
-    const depth = opts.depth ?? (z.id === 'ember' ? 156 : 138);
-    const portalCount = opts.portals ?? 3;
-    const tube = opts.tube ?? (z.id === 'ember' ? 20 : 18);
-    const damage = opts.damage ?? (this.stage >= 10 ? 23 : 19);
-    const material = stableCliffMaterial(z.id);
-    const root = new THREE.Group();
-    root.userData.noCollide = true;
-
-    // Side mountain masses close the horizon around the portals. They are
-    // visual only; a clean hand-authored collider rail below sets the real wall.
-    for (const side of [-1, 1]) {
-      const massif = buttressedCliff(half * 1.32, openingH * 1.34, z.rock.base, z.rock.top, { layers: 4, material });
-      massif.position.set(center + side * (half + 78), 0, zpos - depth * 0.46);
-      massif.scale.z = 1.50;
-      root.add(massif);
-      for (let i = 0; i < 4; i++) {
-        const talus = makeCliffRock(rand(10, 21), rand(12, 34), z.rock.base, z.rock.top, 8, material);
-        talus.position.set(center + side * rand(half + 22, half + 102), rand(1, 8), zpos - rand(6, depth));
-        talus.rotation.z = side * rand(-0.30, 0.30);
-        root.add(talus);
-      }
-    }
-
-    for (let p = 0; p < portalCount; p++) {
-      const f = p / Math.max(1, portalCount - 1);
-      const pz = zpos - depth * f;
-      const arch = new THREE.Mesh(
-        new THREE.TorusGeometry(half, tube, 10, 24, Math.PI),
-        material,
-      );
-      arch.position.set(center, openingH * 0.08, pz);
-      arch.userData.noCollide = true;
-      root.add(arch);
-      // Radial fins and layered lips remove the manufactured-perfect ring look.
-      for (const side of [-1, 1]) {
-        const lip = makeCliffRock(tube * rand(0.72, 1.02), openingH * rand(0.22, 0.38), z.rock.base, z.rock.top, 8, material);
-        lip.position.set(center + side * half * 0.94, openingH * rand(0.16, 0.28), pz + rand(-6, 6));
-        lip.rotation.z = side * rand(-0.18, 0.18);
-        root.add(lip);
-      }
-      const ceiling = makeCliffRock(half * 0.58, tube * 1.25, z.rock.base, z.rock.top, 10, material);
-      ceiling.position.set(center + rand(-8, 8), openingH + tube * 0.18, pz + rand(-4, 4));
-      ceiling.scale.set(1.24, 0.54, 0.64);
-      root.add(ceiling);
-
-      // Wall rails plus a roof rail leave x +/- half and y < openingH passable.
-      for (const side of [-1, 1]) this._addCollider(chunk, center + side * (half + tube * 0.52), openingH * 0.48, pz, tube * 1.25, openingH * 0.56, damage);
-      this._addCollider(chunk, center, openingH + tube * 0.92, pz, half * 0.90, tube * 0.82, damage);
-    }
-
-    // Alternate low baffles: one side closes while the other side remains a
-    // broad 70+ unit passage. Their warning glows make the required weave fair.
-    for (let b = 0; b < portalCount - 1; b++) {
-      const side = ((b + Math.abs(Math.floor(chunk.userData.virtualZ / CHUNK_LEN))) % 2) ? 1 : -1;
-      const bz = zpos - depth * ((b + 0.5) / (portalCount - 1));
-      const baffle = buttressedCliff(half * 0.31, openingH * rand(0.42, 0.54), z.rock.base, z.rock.top, { layers: 3, material });
-      baffle.position.set(center + side * half * 0.62, 0, bz);
-      baffle.scale.z = 0.74;
-      // The visual talus cluster has a broad irregular bbox, so use a narrower
-      // authored core collider rather than automatically turning all loose
-      // rubble into a centreline wall. The opposite half remains a clear weave.
-      baffle.userData.noCollide = true;
-      chunk.add(baffle);
-      this._addCollider(chunk, center + side * half * 0.62, openingH * 0.25, bz, half * 0.20, openingH * 0.29, damage);
-      const warning = new THREE.Mesh(new THREE.OctahedronGeometry(2.2, 0), toonMat(0x231c20, { emissive: z.id === 'ember' ? 0xff7040 : 0x9deaff, emissiveIntensity: 1.35, flat: true }));
-      warning.position.set(center + side * half * 0.28, 20, bz + 3);
-      root.add(warning);
-      this.glows.push({ chunk, mat: warning.material, base: 1.35, amp: 0.46, off: rand(TAU) });
-    }
-    chunk.add(root);
-  }
-
   _aerialLayer(chunk, z) {
     if (Math.random() > 0.42) return;
     const side = Math.random() < 0.5 ? -1 : 1;
@@ -3538,7 +3289,7 @@ export class Terrain {
     g.add(rotor);
     this.rotors.push({ chunk, obj: rotor, speed: 1.05 * side });
 
-    chunk.add(g);
+    chunk.add(batchSite(g, [rotor]));
     // Tight solid cylinder colliders matching lower deck + upper control tower
     this._addCollider(chunk, x, deckY * 0.55 + 1.0, cz, 12.2, deckY * 0.55 + 1.6, 16, true);
     this._addCollider(chunk, x-side*1.4, deckY + keepH * 0.52 + 1.2, cz, 7.2, keepH * 0.52 + 1.2, 16, true);
@@ -3620,7 +3371,7 @@ export class Terrain {
       marker.position.set(bx, bridgeY - 3.6, 5.4); g.add(marker);
     }
 
-    chunk.add(g);
+    chunk.add(batchSite(g, [radar]));
     // Segmented overhead beam colliders ONLY at bridgeY (entire space below y = bridgeY - 6 is 100% open!)
     const segs = 7;
     for (let i = 0; i < segs; i++) {
@@ -3753,11 +3504,6 @@ export class Terrain {
           const geometry=child.geometry, coarse=geometry?.userData.distant;
           if(coarse!==undefined)geometry.setDrawRange(0,distant?coarse:geometry.index.count);
         }
-      }
-      // Floating islands are purely ambient. Scrolling and collider positions
-      // remain full-rate; only decorative transform work is sampled.
-      if (animateAmbient && chunk.visible) for (const o of chunk.children) {
-        if (o.userData.float) o.position.y = o.userData.float.y0 + Math.sin(this.time * 0.6 + o.userData.float.off) * 3;
       }
     }
     if (animateAmbient) for (const fx of this.naturalEffects) {
