@@ -4,6 +4,7 @@
   "description": "Skyblazer Squadron, a 26-wave Three.js rail shooter",
   "scripts": {
     "start": "node server.mjs",
+    "build:sites": "node tools/build-sites.mjs",
     "db:migrate": "node server/migrate.mjs",
     "test:payments": "node --test tools/integration/payments.mjs",
     "test": "node --test tools/tests/*.mjs"

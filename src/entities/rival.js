@@ -98,7 +98,6 @@ export class RivalDuel {
     this.fireCd = this.tier >= 2 ? 1.15 : 1.35;
     this.tauntT = 4.6;
     this.flash = 0;
-    this.tailWarn = 0;
     this.recoil = 0;
     this.rollT = 0;
     this.rollCd = this.tier >= 2 ? 2.4 : 3.2;
@@ -349,7 +348,6 @@ export class RivalDuel {
     // On the player's tail → warn + fire from behind
     const onTail = this.pos.z > PLAYER_Z + 10;
     if (onTail) {
-      this.tailWarn = 0.5;
       if (game.hud) game.hud.alert('⚠ ENEMY ON YOUR TAIL — ROLL!', 0.5);
     }
 

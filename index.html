@@ -11,11 +11,23 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#101936">
 <!-- SOCIAL_META: server.mjs injects absolute OGP and X Card tags for every HTML response. -->
-<link rel="stylesheet" href="./css/style.css?v=flight-41">
-<link rel="stylesheet" href="./css/access.css?v=flight-41">
+<link rel="stylesheet" href="./css/style.css?v=flight-44">
+<link rel="stylesheet" href="./css/access.css?v=flight-44">
 </head>
 <body>
-<div id="app">
+<section id="opening" aria-label="Skyblazer Squadron gameplay movie">
+  <div class="opening-reel">
+    <video playsinline webkit-playsinline preload="auto" poster="./assets/video/squadron-flight.jpg" aria-label="Skyblazer Squadron flight highlights with instrumental music"></video>
+    <progress value="0" max="1" aria-label="Movie progress"></progress>
+    <div class="opening-controls">
+      <span class="opening-brand">SKYBLAZER <b>SQUADRON</b></span>
+      <button type="button" id="opening-sound">TURN SOUND ON</button>
+      <button type="button" id="opening-skip">SKIP</button>
+    </div>
+  </div>
+</section>
+<script src="./opening.js?v=flight-44"></script>
+<div id="app" inert>
   <canvas id="gl"></canvas>
 
   <!-- ===================== IN-GAME HUD ===================== -->
@@ -66,7 +78,8 @@
       <div id="hud-tools" aria-label="Quick controls">
         <button type="button" class="hud-tool" id="btn-hud-autofire" title="Auto-Fire (F)">AUTO</button>
         <button type="button" class="hud-tool" id="btn-hud-mute" title="Toggle Audio (M)">SFX</button>
-        <button type="button" class="hud-tool" id="btn-hud-pause" title="Pause & Options (ESC)">MENU</button>
+        <button type="button" class="hud-tool" id="btn-hud-pause" title="Pause & Options (P)">MENU</button>
+        <button type="button" class="hud-tool" id="btn-hud-exit" aria-haspopup="dialog" title="Exit flight (Esc)">EXIT</button>
       </div>
     </div>
 
@@ -171,7 +184,7 @@
         <div class="ctl"><b>FIRE</b> SPACE / CLICK / <b>F</b> AUTO-FIRE &nbsp;·&nbsp; <b>3× MISSILE LOCK</b> HOLD C / RIGHT-CLICK</div>
         <div class="ctl"><b>BARREL ROLL</b> DOUBLE-TAP A/D or ←/→, Q/E — deflects fire back!</div>
         <div class="ctl"><b>BOOST</b> ⌘ COMMAND &nbsp;·&nbsp; <b>BRAKE</b> ⌥ OPTION &nbsp;·&nbsp; <b>BOMB</b> B (2nd tap = MEGA BLAST 💥)</div>
-        <div class="ctl"><b>PAUSE / OPTIONS</b> ESC / P &nbsp;·&nbsp; <b>MUTE</b> M</div>
+        <div class="ctl"><b>PAUSE / OPTIONS</b> P &nbsp;·&nbsp; <b>EXIT</b> ESC &nbsp;·&nbsp; <b>MUTE</b> M</div>
       </div>
       <div id="title-unlock" class="hidden">AFTERBURNER+ UNLOCKED &nbsp;·&nbsp; PRESS <b>Q</b> FOR SIGNAL ARCHIVE</div>
       <div class="title-actions">
@@ -185,8 +198,12 @@
       </div>
       <div class="install-tip" lang="en">
         <img src="./assets/ui/apple-touch-icon.png" width="36" height="36" alt="">
-        <div><strong>Play from your iPhone Home Screen</strong>
-          <span>Open this page in Safari. Tap <b>Share</b> <svg viewBox="0 0 20 22" aria-hidden="true"><path d="M10 14V2M5 7l5-5 5 5M5 10H2v10h16V10h-3"/></svg> (under <b>More</b> if needed), then <b>Add to Home Screen</b>. Turn on <b>Open as Web App</b> and tap <b>Add</b>.</span>
+        <div><strong>Add Skyblazer to your iPhone Home Screen</strong>
+          <ol>
+            <li>Open this page in <b>Safari</b> and tap <b>Share</b> <svg viewBox="0 0 20 22" aria-hidden="true"><path d="M10 14V2M5 7l5-5 5 5M5 10H2v10h16V10h-3"/></svg> (check the page menu if hidden).</li>
+            <li>Choose <b>Add to Home Screen</b>.</li>
+            <li>Turn on <b>Open as Web App</b> if shown, then tap <b>Add</b>.</li>
+          </ol>
         </div>
       </div>
     </div>
@@ -286,11 +303,31 @@
       <div class="mc-row"><span>FINAL SCORE</span><b id="go-score">0</b></div>
       <div class="mc-row"><span>REACHED</span><b id="go-wave">WAVE 1</b></div>
     </div>
+    <div id="go-radio" role="status" aria-atomic="true">
+      <img id="go-portrait" width="60" height="60" alt="">
+      <div>
+        <div class="go-channel"><strong id="go-pilot"></strong>LAST TRANSMISSION</div>
+        <div id="go-line"></div>
+      </div>
+      <span class="go-signal" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+    </div>
     <div class="mc-actions">
       <button type="button" id="btn-go-retry" class="mc-btn primary">RESTART WAVE 1 <b>ENTER</b></button>
       <button type="button" id="btn-go-title" class="mc-btn">TITLE SCREEN</button>
     </div>
   </div>
+
+  <dialog id="exit-flight" aria-labelledby="exit-heading" aria-describedby="exit-warning">
+    <form method="dialog">
+      <h2 id="exit-heading">Exit flight?</h2>
+      <p id="exit-warning">This ends your flight and deletes your saved checkpoint. Your next flight will start at Wave 1.</p>
+      <p id="exit-error" role="alert" hidden>Couldn’t delete your checkpoint. Check your connection and try again.</p>
+      <div class="mc-actions">
+        <button class="mc-btn primary" value="stay" autofocus>KEEP FLYING</button>
+        <button class="mc-btn" value="leave">EXIT TO TITLE</button>
+      </div>
+    </form>
+  </dialog>
 
   <!-- interactive cockpit pause & flight options modal -->
   <div id="pause-screen" class="hidden" aria-hidden="true">
@@ -389,6 +426,6 @@
 </div>
 <dialog id="access-panel" lang="en" aria-labelledby="access-title"></dialog>
 <div id="wave-loading" lang="en" role="status" hidden>CONNECTING TO FLIGHT CONTROL…</div>
-<script type="module" src="./api/play.js?v=flight-41"></script>
+<script type="module" src="./api/play.js?v=flight-44"></script>
 </body>
 </html>

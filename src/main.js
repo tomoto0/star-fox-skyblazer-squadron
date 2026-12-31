@@ -4,9 +4,13 @@ import { FlightAccess } from './ui/access.js';
 
 const canvas = document.getElementById('gl');
 
-const access = await FlightAccess.connect();
-const game = new Game(canvas, { access, checkpointRepository:access.repository });
-access.attach(game);
+// Only the separate static Sites build contains the full campaign locally.
+const [access, selectFlight] = await Promise.all([__SKY_SITES__ ? null : FlightAccess.connect(), window.flightOpening]);
+const game = new Game(canvas, { access, checkpointRepository:access?.repository });
+document.getElementById('mode-screen').append(document.querySelector('.install-tip').cloneNode(true));
+document.getElementById('app').inert = false;
+access?.attach(game);
+if (selectFlight) game._showModeSelect(true);
 
 let last = performance.now();
 let contextLost = false;

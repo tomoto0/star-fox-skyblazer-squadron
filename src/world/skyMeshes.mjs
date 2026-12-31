@@ -74,6 +74,27 @@ export function cloudBank(seed, resolution = 38, type = 'cumulus') {
     g.setAttribute(key, new THREE.BufferAttribute(a.array.slice(0, 3*sampler.count), 3));
   }
   g.normalizeNormals();
+  // Sample the actual density of the neighbouring lobes once per shared
+  // cloud. Three short rays account for backlight from either side and
+  // light from above. Interpolate the result as the sun crosses the sky.
+  const transmission=new Uint8Array(3*sampler.count);
+  const pos=g.getAttribute('position');
+  for (let i=0;i<pos.count;i++) {
+    const x=Math.round((pos.getX(i)+1)*.5*n);
+    const y=Math.round((pos.getY(i)+1)*.5*n);
+    const z=Math.round((pos.getZ(i)+1)*.5*n);
+    for (let side=-1;side<=1;side++){
+      let density=0;
+      for(let k=1;k<=6;k++){
+        const u=x+k*side, v=y+k, w=z-2*k;
+        if (u<0 || u>=n || v>=n || w<0) break;
+        const d=sampler.field[u+n*(v+n*w)];
+        density+=Math.min(1,Math.max(0,.46+d*6.5))*(1-.075*k);
+      }
+      transmission[3*i+side+1]=Math.round(255*Math.exp(-density*.62));
+    }
+  }
+  g.setAttribute('transmission',new THREE.BufferAttribute(transmission,3,true));
   sampler.geometry.dispose();
   sampler.material.dispose();
   g.name=type;
@@ -116,11 +137,19 @@ export function cumulus(uniforms) {
     vertexShader: `
       varying vec3 n, viewDir;
       varying vec3 local;
+      varying vec2 climate;
+      attribute vec3 transmission;
+      uniform vec3 sun;
       uniform float drift;
       void main() {
         // Advect a continuous displacement field. Adjacent triangles
         // carry identical displacement at every shared edge.
-        float seed=modelMatrix[3].z*.031;
+        // Size stays fixed while the front drifts. Each instance samples
+        // a different part of the vapour field without sliding over it.
+        vec3 east=modelMatrix[0].xyz;
+        float seed=length(east)*.179;
+        float lightSide=clamp(dot(normalize(east),sun)*1.6,-1.,1.);
+        climate=vec2(seed,mix(transmission.y, lightSide<0.?transmission.x:transmission.z,abs(lightSide)));
         float action=smoothstep(-.29,.32,position.y);
         vec3 cloud=position;
         cloud.y+=action*(.038*sin(position.x*9.+position.z*4.+drift*.8+seed)
@@ -138,12 +167,13 @@ export function cumulus(uniforms) {
       ${skyNoise}
       varying vec3 n, viewDir;
       varying vec3 local;
+      varying vec2 climate;
       void main() {
         vec3 N = normalize(n), V = normalize(viewDir);
         vec3 S = normalize(mat3(viewMatrix)*normalize(sun + vec3(0.,.58,0.)));
         float edge = 1.-clamp(dot(N,V),0.,1.);
         vec2 pos=vec2(local.x+.39*local.z,local.y-.14*local.z);
-        vec2 wind=pos*4.8+vec2(.043*drift,0.);
+        vec2 wind=pos*4.8+vec2(.043*drift+climate.x,.28*climate.x);
         float roll=cloudField(wind);
         float tuft=cloudField(wind*3.9+roll*2.);
         // Shading follows the cloud interior rather than the triangles on
@@ -152,20 +182,21 @@ export function cumulus(uniforms) {
         float cover=noise2(wind*.7+lightStep)*.63+noise2(wind*1.48+lightStep*2.)*.37;
         float depth=roll*.53+tuft*.28+.19*cover;
         float height=local.y+.45*(depth-.51);
-        float light=smoothstep(-.42,.58,dot(N,S)*.18+height+.12+.32*(tuft-.48)+.65*(.48-cover));
-        vec3 shade=mix(sky,horizon,.29)*.35+vec3(.021,.034,.07);
+        float beam=climate.y;
+        float light=smoothstep(-.48,.64,dot(N,S)*.08+height*.78+.12+.22*(tuft-.48)+.34*(.48-cover)+.53*(beam-.51));
+        vec3 shade=mix(sky,horizon,.22)*.39+vec3(.039,.061,.106);
         vec3 col=mix(shade,tint*1.13,light);
         float scatter=smoothstep(-.35,.9,dot(V,-S));
         float silver=pow(edge,2.)*scatter*(.13+.29*tuft);
         col+=glow*(silver+smoothstep(.13,.57,height)*.28);
         col*=.81+.32*depth;
         float wisps=cloudField(wind*7.2+tuft*1.14);
-        float optical=max(0.,depth+.12-.55*edge+.44*(wisps-.5));
+        float optical=max(0.,depth+.125-.55*edge+.33*(wisps-.5)-.12*beam*edge);
         float opacity=(1.-exp(-3.18*optical))*smoothstep(.02,.39,optical);
         float scallop=smoothstep(.24,.85,tuft+.27*(wisps-.5));
         float lining=pow(edge,2.6)*smoothstep(-.42,.43,dot(S,N)+.45*depth);
         col*=.84+.14*wisps+.15*scallop;
-        col+=mix(tint,glow,.36)*lining*(.16+.45*wisps);
+        col+=mix(tint,glow,.42)*lining*(.13+.36*wisps)*(.53+.78*beam);
         float footprint=length(fwidth(wind));
         float filament=noise2(vec2(wind.x*6.,wind.y*12.)+tuft*2.7+vec2(drift*.44,0.));
         float ragged=(1.-smoothstep(.06,.38,footprint))*(filament-.5);
@@ -176,7 +207,8 @@ export function cumulus(uniforms) {
         col*=.96+.12*ragged+.19*scallop;
         float mist=smoothstep(500.,1700.,length(viewDir));
         // A cool skirt under the cloud makes its sunlit lobe stand out.
-        col*=1.-.26*passing*(.61+.39*cover);
+        col*=1.-.16*passing*(.61+.39*cover);
+        col=mix(col,mix(horizon,sky,.37),.22*(1.-beam)*passing);
         col=mix(col,mix(horizon,tint,.65),.096+.16*mist);
         gl_FragColor=vec4(mix(col,horizon,.28*mist),min(.89,alpha*1.33)*(1.-.26*mist)*opacity);
         ${output}

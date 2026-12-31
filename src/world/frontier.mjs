@@ -312,8 +312,13 @@ export function vistaMaterial(clock) {
           } else if(coord.x< -10.) {
             vec2 plane=vec2(pos.x*.77+pos.z*.59,pos.y+.28*pos.x-.17*pos.z);
             vec4 clusters=texture2D(mineral,plane*.19);
-            if(clusters.b+.27*clusters.a+.19*d<.62) discard;
-            col=c*(.28+.59*sun)*(.31+clusters.b+.29*fleck);
+            float pine=coord.y;
+            float edge=clusters.b+.27*clusters.a+.19*d;
+            float cover=edge+.14*(leaf.r-.5)+.12*(dappling-.5);
+            if(cover<.61+.064*pine) discard;
+            float light=smoothstep(.63,.89,cover)*(.37+.63*sun);
+            col=c*(.27+.62*sun)*(.34+clusters.b+.32*fleck);
+            col+=mix(vec3(.058,.081,.007),vec3(.019,.048,.023),pine)*light*fleck;
           } else if(coord.x< -8.) {
             vec4 wood=texture2D(mineral,vec2(pos.x+.72*pos.z+.083*b,pos.y*.091)*.28);
             float furrow=smoothstep(.21,.61,wood.r+.12*wood.a);

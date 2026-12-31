@@ -479,10 +479,8 @@ export class Sky {
     const farMtn = makeMountainLayer({ r: 1470, h: 270, yPos: 44, segs: 192, f1: 5, f2: 13, f3: 27, seed: 0.6, notchWidth: 2.8, notchDepth: 0.68, opacity: 0.86, haze: 0.44, renderOrder: -96 });
     const midMtn = makeMountainLayer({ r: 1360, h: 180, yPos: 26, segs: 176, f1: 7, f2: 17, f3: 33, seed: 2.1, notchWidth: 2.5, notchDepth: 0.74, opacity: 0.82, haze: 0.26, renderOrder: -95 });
     const nearMtn = makeMountainLayer({ r: 1245, h: 112, yPos: 12, segs: 160, f1: 9, f2: 21, f3: 39, seed: 4.3, notchWidth: 2.3, notchDepth: 0.82, opacity: 0.76, haze: 0.14, renderOrder: -94 });
-    this.horizonRing = farMtn.mesh;
     this.mountainRanges = [farMtn, midMtn, nearMtn];
     this.horizonMat = { color: new THREE.Color(0x7e6d88) };
-    this.nearHorizonMat = { color: new THREE.Color(0x524b6b) };
     this.skyDecor.add(farMtn.mesh, midMtn.mesh, nearMtn.mesh);
 
     this.scene.add(this.skyDecor);
@@ -616,7 +614,6 @@ export class Sky {
     this.giant.belt.copy(f ? mix(f.planetRing, t.planetRing) : t.planetRing);
     const hr = f ? mix(f.horizonRidge, t.horizonRidge) : t.horizonRidge;
     this.horizonMat.color.copy(hr);
-    if (this.nearHorizonMat) this.nearHorizonMat.color.copy(hr).multiplyScalar(0.80);
     if (this.mountainUniforms) {
       const mu = this.mountainUniforms;
       mu.uBase.value.copy(f ? mix(f.mtnBase, t.mtnBase) : t.mtnBase);

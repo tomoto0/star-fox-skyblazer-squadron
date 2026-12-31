@@ -1,11 +1,12 @@
 // Keep the overlay in the document even on phones without the Fullscreen
 // API. Native video fullscreen would hide the sound and skip controls.
-const sources = ['/api/media', './assets/video/skyblazer_ending_movie.mp4'];
+const movie = './assets/video/skyblazer_ending_movie.mp4';
+const sources = typeof __SKY_SITES__ !== 'undefined' && __SKY_SITES__ ? [movie] : ['/api/media', movie];
 const $ = id => document.getElementById(id);
 
 export class EndingMovie {
   constructor(settings, toggleMute) {
-    // Only the authenticated game constructs this view.
+    // Only the full campaign constructs this view.
     $('app').insertAdjacentHTML('beforeend', `
   <div id="victory-screen" class="menu-card hidden">
     <div class="mc-title gold">MISSION COMPLETE</div>

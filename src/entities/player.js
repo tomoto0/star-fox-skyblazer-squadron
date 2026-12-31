@@ -1,11 +1,11 @@
-import { resetDrive } from '../game/drive.mjs';
+import { PLAYER_Z, resetDrive } from '../game/drive.mjs';
 import * as THREE from 'three';
 import { assembly } from '../refit/workshop.mjs';
 import { buildArwing } from './shipFactory.js';
 import { audio } from '../core/audio.js';
 import { clamp, damp, rand, _v1 } from '../core/util.js';
 
-export const PLAYER_Z = -20;
+export { PLAYER_Z };
 const TRAIL_LEN = 30;
 
 export class Player {

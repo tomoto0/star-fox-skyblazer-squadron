@@ -118,17 +118,3 @@ export class LeaderboardStore {
     return { entry, rank, entries: this.entries };
   }
 }
-
-/*
-  Future Manus Database adapter contract:
-
-  class ManusLeaderboardRepository {
-    async read() { return fetch('/api/leaderboard').then((r) => r.json()); }
-    async write(entries) { ...server-side validated transactional submission... }
-  }
-
-  The production endpoint must submit one signed run rather than accepting a
-  client-supplied top-30 array. LeaderboardStore deliberately keeps its public
-  API asynchronous so that this replacement does not require UI or Game-flow
-  rewrites.
-*/

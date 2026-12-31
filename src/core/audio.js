@@ -144,7 +144,6 @@ export class AudioEngine {
     this.damage = new DamageAudio(this);
     this._musicSource = null;
     this._musicGain = null;
-    this._externalLoaded = false;
     this._musicRequest = null;
     this._primed = false;
     this._movie = false;
@@ -411,7 +410,6 @@ export class AudioEngine {
         ?? await this._fetchBuffer(ogg ? compat : url);
       if (buffer) this.sfxBuffers.set(name, buffer);
     }));
-    this._externalLoaded = true;
   }
 
   // Decoded PCM for the whole soundtrack can exhaust a phone's memory.

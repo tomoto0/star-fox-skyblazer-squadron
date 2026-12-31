@@ -532,7 +532,6 @@ class BossBase {
     this.trackingTurrets = [];
     this.phaseGlows = [];
     this.bodyRadius = 18;
-    this.introT = 3.0;
     this.offscreen = false;
     this.armorMult = 0.25;
     this.specialCd = rand(4.6, 6.4);
@@ -827,7 +826,6 @@ class BossBase {
     m.traverse((c) => c.layers && c.layers.enable(1));
     for (const c of this.group.children) if (c.isMesh) c.visible = false;
     this.group.add(m);
-    this._bodyModel = m;
   }
 
   update(ctx) {

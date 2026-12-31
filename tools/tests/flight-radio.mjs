@@ -24,7 +24,7 @@ function flight(wave,random=()=>0) {
     g._bossPhaseNum=1;
     g.boss={alive:true,hp:100,maxHp:100,core:{active:false,alive:true},arsenal:{},specialCd:5};
   }
-  const f=new FlightRadio(g,cue=>prepared.add(cue),random);
+  const f=new FlightRadio(g,cue=>prepared.add(cue),random,()=>0); // exercise every original recording
   f.begin();
   for (const cue of Object.values(waveCalls[wave])) assert(prepared.has(cue));
   return {f,g,heard};

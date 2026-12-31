@@ -19,6 +19,9 @@ __pycache__/
 .qa*
 coverage/
 
+# Public all-wave edition is deployed separately from the store.
+/dist/
+
 # Source distribution archives and engine-specific sample packages.
 # Runtime-ready files are already extracted under assets/ and are tracked.
 assets/*.zip

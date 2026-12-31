@@ -2,84 +2,97 @@
 
 ![Skyblazer Squadron](assets/og/skyblazer_og.jpg)
 
-Three.js で動くブラウザ向けの 3D レールシューティングです。3 機の僚機と、海上から氷原、軌道上の最終戦まで全 26 Wave、10 地域を飛びます。ボスは Wave 3、6、9、12、14、16、18、21、26 に登場します。
+Three.js で動く 3D レールシューティング。VEGA、NOVA、KIT と一緒に、10 地域にまたがる全 26 Wave を飛びます。ボス戦は Wave 3、6、9、12、14、16、18、21、26 です。
 
-## ローカルで遊ぶ
+## 遊ぶ
 
-Node.js 20.19 以上と npm を用意し、プロジェクトのルートで実行します。
+[ChatGPT Sites でプレイ](https://skyblazer-squadron.tomoto-7691.chatgpt.site/) · [オープニング映像](assets/video/squadron-flight.mp4)
+
+ゲームを開くと約 17 秒のプレイ映像が始まります。音声が制限された場合は **Turn Sound On**、すぐに遊ぶ場合は映像下の **Skip** を選びます。再生終了後は **Select Sortie** から出撃できます。
+
+| 配信先 | プレイ範囲 | 中断データ |
+| --- | --- | --- |
+| ChatGPT Sites | 26 Wave を購入手続きなしでプレイ可能 | ブラウザ内 |
+| Node.js / Manus | Waves 1–12 are free. A one-time purchase unlocks Waves 13–26. | ゲストはブラウザ内。サインイン時はアカウントに保存 |
+
+iPhone では Safari で開き、共有メニューから「ホーム画面に追加」を選びます。[Apple の操作案内](https://support.apple.com/guide/iphone/open-as-web-app-iphea86e5236/ios) も参照できます。
+
+### 操作
+
+| 操作 | キーとマウス |
+| --- | --- |
+| 移動 | 矢印、WASD、マウス |
+| レーザー | Space または左クリック。F で自動射撃を切り替え |
+| ミサイル | C または右ボタンを押し続けてロックし、離して発射 |
+| ボム | B で発射、もう一度押して起爆 |
+| バレルロール | Q / E または左右の移動キーを素早く 2 回 |
+| Boost / Brake | ⌘ Command / ⌥ Option。ゲージが空になったら両方を離す |
+| 一時停止 / 消音 | P / M |
+| 離脱 | EXIT または Esc。確認画面で Exit to Title を選択 |
+
+タッチ操作とゲームパッドにも対応。タイトルで O を押すと画質や音量を調整できます。
+
+**中断と離脱は異なります。** Wave 5、10、15、20、25 のクリア後に中断すると、次回は Continue から次の Wave に進めます。撃墜、新規出撃、離脱の確定で中断データは消えます。購入履歴、クリア記録、ランキングは残ります。レーザーは各 Wave の開始時に初期状態に戻ります。
+
+## 開発環境
+
+Node.js 20.19 以上、npm、WebGL 2 対応ブラウザを用意し、リポジトリのルートで実行します。
 
 ```sh
 npm ci
 npm start
 ```
 
-[http://127.0.0.1:8747](http://127.0.0.1:8747) を WebGL 2 対応ブラウザで開きます。タイトルから通常のプレイを始めるだけなら、データベースも決済キーも不要です。ポートは `PORT` で変更できます。
+[ローカル版](http://127.0.0.1:8747/) はデータベースや決済キーなしで無料範囲を遊べます。ポートは `PORT` で変更可能です。起動時に esbuild が配信コードを作るため、JS やメッシュの更新後はサーバーを再起動してページを再読み込みします。
 
-起動時にサーバーが esbuild でゲームを組み立て、配信用に圧縮します。**JavaScript やメッシュを変更したらサーバーを再起動**して、ブラウザを再読み込みしてください。HTML を直接開くと API を利用できません。
+### 全コースを公開する静的ビルド
 
-## 操作と進行
+```sh
+npm run build:sites
+```
 
-| 操作 | キーボード・マウス |
+FFmpeg が必要です。空の `dist/` に静的サイト一式を出力します。別の空ディレクトリは `npm run build:sites -- ./dist-next` のように指定できます。配信元のルートに `index.html` と `play.js` が来るように配置します。アセットは配信用に軽量化され、元データは保持されます。
+
+[ビルドスクリプト](tools/build-sites.mjs) は後半の Wave スクリプトを含め、アカウント画面や決済 API を除外します。**この出力は全コース公開用です。通常版の公開ディレクトリとは分離してください。** Sites の登録情報は静的サイト側の `.openai/hosting.json` で管理します。
+
+### Store deployment
+
+Use `npm start` with the production settings in [.env.example](.env.example). Follow [Full game access and deployment](PAYMENTS.md) for MySQL, Stripe Checkout, signed webhooks and launch checks. Keep keys on the server. Sign in with the same account to restore a purchase on another device.
+
+The [store bundler](server/bundles.mjs) strips `serverOnly:` from both browser bundles and `fullGame:` from the free bundle. The server checks access before returning paid waves and media. The packaged ending is the fallback for Manus Storage. Both the opening and the ending support HTTP byte ranges.
+
+## 変更箇所を探す
+
+| 目的 | 主なファイル |
 | --- | --- |
-| 飛行 | 矢印キー、WASD、マウス移動 |
-| レーザー | Space または左クリック。F で自動射撃を切り替え |
-| ロックオンミサイル | C または右ボタンを押し続け、照準を合わせて離す |
-| ボム | B で発射、もう一度押して起爆 |
-| バレルロール | Q / E、または左右の矢印キーか A / D を素早く 2 回 |
-| 加速・減速 | ⌘ Command で Boost、⌥ Option で Brake。共通ゲージが空になったら両方を離す |
-| 一時停止・消音 | P または Esc で一時停止、M で消音 |
+| 起動、画面、セーブ | [映像](opening.js)・[起動](src/main.js)・[出撃メニュー](src/ui/sortie.js)・[保存形式](src/game/checkpoints.js) |
+| 進行、敵、衝突 | [ゲーム本体](src/game/game.js)・[Wave 台本](src/game/waves.js)・[機体とボス](src/entities/)・[接触判定](src/game/contact.mjs) |
+| 景観、コース | [地形](src/world/terrain.js)・[通過ルート](src/world/course.mjs)・[地形メッシュ](src/world/landforms.mjs)・[空](src/world/skyMeshes.mjs) |
+| 英語の無線と効果音 | [優先順位](src/core/flightRadio.mjs)・[状況別の台詞](src/core/fieldLines.mjs)・[撃墜時の抽選](src/core/radio.mjs)・[音声処理](src/core/audio.js) |
+| サーバーとテスト | [HTTP](server.mjs)・[API](server/api.mjs)・[テスト](tools/tests/) |
 
-タッチ端末では画面上のスティックとボタンを使います。ゲームパッドにも対応しています。タイトルで O を押すと **Flight Options** が開きます。動作が重い場合は **Performance HUD** で FPS を確認し、**Graphics Quality** を調整してください。
+- 自機の基準位置は `z = -20`。前方は負の Z、地形は正の Z にスクロールします。遠景の描画を省く場合も、衝突判定とコース進行は更新します。
+- Blender の原型は [tools](tools/) 内の Python と対応する `.blend` です。岩壁の再生成例は `blender -b -t 2 --python-exit-code 1 -P tools/escarpments.py`。保存前に手作業の変更を退避し、原型と `src/refit/*Data.mjs` を一緒に更新します。
+- 僚機音声を差し替えたら `python3 tools/voice_levels.py` で音量データを再生成します。撃墜時には 3 人から 1 人を選び、その人の 3 種類の叫びから直前と異なる 1 本を流します。音声は OpenAI Sound で制作しました。
+- オープニングは実際の Wave 1、5、7、12、9 の描画を 30 fps で収録し、ゲーム内のオリジナル曲「Umbra」を合わせています。形式は H.264 / AAC、早期再生用の fast start 付きです。
 
-Wave 5、10、15、20、25 のクリア後に中断すると、次回は **Continue** で次の Wave から再開できます。撃墜されるか新規に開始すると中断データは失われ、Wave 1 からの再出撃になります。レーザー強化は Wave ごとにリセットされます。
+## 検証
 
-地上砲のオレンジ色の予告線が横に開いたら、上昇か下降で回避します。敵機のピンク色の予告線は縦に着弾するので、左右に抜けましょう。どちらも予告開始時の位置を狙います。建物や岩を翼端だけがかすめたときは、火花と音で接触を知らせます。機体中央の衝突とトンネル内の接触にはダメージがあります。
+```sh
+npm test
+```
 
-## Full game access
+ブラウザではオープニングの再生・スキップ、出撃、離脱のキャンセルと確定を確認します。両ビルドの Wave 12 クリア後の挙動が異なる点に注意してください。負荷は Flight Options の Performance HUD とブラウザの Performance パネルで確認できます。
 
-Waves 1–12 are free. After the Wave 12 boss, the game saves your progress before the next upgrade. Sign in or create an account to unlock Waves 13–26 with a one-time purchase. Sign in with the same account on another device to restore access. A defeat resets your run, but you keep your purchase.
-
-See [Full game access and deployment](PAYMENTS.md) for pricing, Stripe Checkout, verified webhooks, database setup and launch checks.
-
-## 変更する場所
-
-| 目的 | 入口 |
-| --- | --- |
-| ゲームループ、状態遷移、当たり判定 | [main.js](src/main.js)、[game.js](src/game/game.js) |
-| 出現時刻、ボス、僚機の行動 | [waves.js](src/game/waves.js)、[entities](src/entities/) |
-| 地形、通過可能な空間、トンネルの描画 | [course.mjs](src/world/course.mjs)、[courseMesh.mjs](src/world/courseMesh.mjs)、[terrain.js](src/world/terrain.js) |
-| 機体・兵器の組み立て、材質 | [refit](src/refit/)、[shipFactory.js](src/entities/shipFactory.js) |
-| 効果音、無線 | [audio.js](src/core/audio.js)、[radio.mjs](src/core/radio.mjs) |
-| 配信、アカウント、セーブ | [server.mjs](server.mjs)、[server](server/) |
-
-自機の基準位置は `z = -20` です。前方は負の Z、地形は正の Z へスクロールします。装飾を追加するときは飛行経路と衝突形状を別々に確認してください。特にトンネル入口では、開口部を外接ボックスで塞がないようにします。
-
-[配信設定](server/bundles.mjs) は `fullGame:` ブロックを無料版から、`serverOnly:` ブロックを両方のブラウザ版から除外します。新しい有料 Wave を追加するときは、関連素材のサーバー側のアクセス制御も確認してください。
-
-## 制作と検証
-
-- [tools](tools/) の Blender 用 Python と `.blend` が立体モデルの制作データです。[meshbench.py](tools/meshbench.py) を使うスクリプトは、シーンを保存し直してから `src/refit/*Data.mjs` を生成します。[機体・基地・トンネルの部品集](tools/precision.blend) を再生成する場合は、手作業の変更を退避してから `blender -b -t 2 --python-exit-code 1 -P tools/precision.py` を実行します。生成ファイルを直接編集せず、元のスクリプト、シーン、生成結果を一緒に管理します。
-- [吸気口・回転翼・アンテナ](tools/turbine.blend) の再生成には `blender -b -t 2 --python-exit-code 1 -P tools/turbine.py` を使います。設備の動きは [alloy.mjs](src/refit/alloy.mjs)、白波や噴流などの自然表現は [flow.mjs](src/world/flow.mjs) でゲーム内時間に同期します。
-- 収録音声を入れ替えたときは ffmpeg を用意し、`python3 tools/voice_levels.py` で音量データを再生成します。
-- `npm test` で通常の回帰テストを実行します。決済と保存の結合テストには **テスト専用** MySQL を使います。`SKY_TEST_DATABASE_URL` をその接続先に設定し、`npm run test:payments` を実行してください。Stripe への通信は模擬されます。
-- ブラウザで出撃してから開発者コンソールで次のコードを実行すると、1 秒ずつ進めて描画を確認できます。通常のループに戻るにはページを再読み込みします。
+出撃後にコンソールで以下を実行すると時間を 1 秒進めて描画できます。再読み込みで通常のループに戻ります。
 
 ```js
 window.__stopLoop()
 const game = window.__game
-function advance() {
-  for (let i = 0; i < 60; i++) game.update(1 / 60)
-  game.render()
-}
-advance()
+for (let i = 0; i < 60; i++) game.update(1 / 60)
+game.render()
 ```
 
-## 公開前に
+決済の結合テストは専用の MySQL を `SKY_TEST_DATABASE_URL` に指定し、`npm run test:payments` を実行します。テスト用アカウントを作成し、Stripe への通信は模擬します。
 
-[環境変数の一覧](.env.example) を参照し、ホストのサーバー環境に値を設定します。`.env.example` は自動で読み込まれません。公開先の HTTPS オリジンを `PUBLIC_ORIGIN` に設定し、`DATABASE_URL` を確認して `npm run db:migrate` を実行します。Stripe の秘密鍵と署名用シークレットはサーバーだけに設定します。Manus Storage を使う場合は `MANUS_API_URL` と `MANUS_API_KEY` を追加します。エンディング動画は `/api/media` が HTTP Range に対応し、同梱版も利用できます。
-
-## 資料
-
-- [コース設計図](assets/concept/stage_landscape_blueprint_v52.png) ・ [景観の指針](assets/concept/environment_art_direction_v49.png) ・ [防空基地のデザイン](assets/concept/aa_interceptor_bases_v53.png)
-- [過去の検証記録と調整メモ](docs/history/) は当時の仕様を記録しています。古いファイルパスはプロジェクトルートが基準です。
-- [素材の出典](ASSET_SOURCES_V26.md) ・ [第三者素材とライセンス](THIRD_PARTY_ASSETS.md) ・ [素材パック](assets/CREDITS_ASSETPACK.txt) ・ [テクスチャ](assets/textures/CREDITS.txt)
+[素材の出典](ASSET_SOURCES_V26.md) · [ライセンス](THIRD_PARTY_ASSETS.md) · [素材パック](assets/CREDITS_ASSETPACK.txt) · [テクスチャ](assets/textures/CREDITS.txt) · [設計図](assets/concept/stage_landscape_blueprint_v52.png) · [過去の検証メモ](docs/history/)

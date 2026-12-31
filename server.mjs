@@ -114,7 +114,7 @@ function writeText(req, res, status, headers, body) {
 // Exact file names matter on case-insensitive volumes. Only the runtime
 // asset tree is public. Never fall back to arbitrary paths in the repository.
 async function runtimeFiles() {
-  const files = new Set(['/css/style.css','/css/access.css']);
+  const files = new Set(['/css/style.css','/css/access.css','/opening.js','/assets/video/squadron-flight.jpg']);
   for (const entry of await readdir(join(ROOT,'assets'),{recursive:true,withFileTypes:true})) {
     if (!entry.isFile()) continue;
     const path = join(entry.parentPath,entry.name).slice(ROOT.length-1);
@@ -128,6 +128,8 @@ const video = '/assets/video/skyblazer_ending_movie.mp4';
 export async function createFlightServer(options={}) {
   const [files,trial,full] = await Promise.all([runtimeFiles(),prepareGame(false),prepareGame(true)]);
   const api = createAPI(options);
+  const opening = '/assets/video/squadron-flight.mp4';
+  const introMedia = createEndingMedia({ file: join(ROOT,opening), api: '', key: '' });
   const endingMedia = createEndingMedia();
   const bundledMedia = createEndingMedia({ api: '', key: '' });
   return createServer(async (req, res) => {
@@ -136,6 +138,7 @@ export async function createFlightServer(options={}) {
     res.setHeader('X-Content-Type-Options','nosniff');
     res.setHeader('Referrer-Policy','same-origin');
     res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob: data:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+    if (pathname === opening) return await introMedia.serve(req,res);
     const gated = pathname === '/api/media' || pathname === video || restricted.test(pathname);
     if (pathname.startsWith('/api/') && pathname !== '/api/og-image.jpg' || gated) {
       res.setHeader('Cache-Control','private, no-store');

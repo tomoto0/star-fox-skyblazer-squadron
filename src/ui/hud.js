@@ -288,7 +288,6 @@ export class Hud {
     this.el.bossTicks.innerHTML = '';
     for (let i = 0; i < 10; i++) this.el.bossTicks.appendChild(document.createElement('i'));
     // phase pips
-    this._bossPhases = phases;
     this.el.bossPhase.querySelectorAll('span').forEach((s, i) => {
       s.style.display = i < phases ? 'block' : 'none';
       s.classList.toggle('on', i === 0);
@@ -463,6 +462,7 @@ export class Hud {
   /* ---- dialogue ---- */
   get radioBusy() { return !!this._dlgActive || this._dlgQueue.length>0 || this._dlgGap>0; }
   say(who, text, dur = 3.4, urgent = false, hint = '') {
+    if (this._lostSignal) return; // No late combat call can follow the last transmission.
     const cue=radio.get(text)?.who===who ? radio.get(text) : null;
     audio.prepareSpeech(cue);
     const line={who,text,cue,hint,urgent,elapsed:0,dur:cue ? Math.max(dur,cue.duration+.10) : dur};
@@ -482,8 +482,22 @@ export class Hud {
     for (const notice of [this.el.callout, this.el.waveBanner, this.el.alert]) notice.classList.add('hidden');
   }
 
+  lastTransmission(cue) {
+    this.clearDialogue();
+    this.say(cue.who, cue.text, Math.max(1.75,cue.duration+.15));
+    this._lostSignal=true;
+    this._dlgGap=.25; // Let the impact peak pass while the recording loads.
+    const panel=$('go-radio');
+    panel.dataset.pilot=cue.who;
+    panel.classList.remove('receiving');
+    $('go-portrait').src=PORTRAITS[cue.who];
+    $('go-pilot').textContent=cue.who;
+    $('go-line').textContent=cue.text;
+  }
+
   clearDialogue() {
     audio.stopSpeech();
+    this._lostSignal=false;
     this._dlgQueue.length = 0;
     this._dlgActive = null;
     this._dlgGap = 0;
@@ -577,9 +591,19 @@ export class Hud {
     }
     // dialogue typewriter
     if (!this._dlgActive && this._dlgQueue.length) {
-      this._dlgActive = this._dlgQueue.shift();
+      const line=this._dlgActive=this._dlgQueue.shift();
+      if (line.cue && this.selectRecording) {
+        line.cue=this.selectRecording(line.cue);
+        line.text=line.cue.text;
+        line.dur=Math.max(line.dur,line.cue.duration+.10);
+      }
       this._dlgChar = 0; this._dlgTimer = 0;
       if (this._dlgActive.cue) audio.speak(this._dlgActive);
+      if (line.cue?.event==='loss') {
+        $('go-radio').classList.add('receiving');
+        this._dlgChar=line.text.length;
+        return;
+      }
       this.el.dlg.dataset.pilot = this._dlgActive.who;
       this.el.dlgControl.textContent=this._dlgActive.hint;
       this.el.dlgControl.classList.toggle('hidden',!this._dlgActive.hint);
@@ -602,6 +626,7 @@ export class Hud {
       if (this._dlgTimer > this._dlgActive.dur) {
         const {cue,who}=this._dlgActive;
         if (cue) audio.stopSpeech();
+        if (cue?.event==='loss') $('go-radio').classList.remove('receiving');
         this._dlgActive = null;
         this._dlgGap=this._dlgQueue[0]?.cue?.gapBefore ?? RADIO_GAP;
         this.el.dlg.classList.add('hidden');

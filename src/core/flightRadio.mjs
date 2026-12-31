@@ -1,3 +1,5 @@
+import { FieldComms } from './fieldComms.mjs';
+import { PLAYER_Z } from '../game/drive.mjs';
 import { lessons, reactions, waveCalls, feedback, RADIO_GAP } from './radio.mjs';
 
 // Priority and maximum useful age in game seconds. Do not put warnings in
@@ -20,7 +22,8 @@ const advice = new Set(['armor','move','moving']);
 const replies = { KIT:'VEGA', VEGA:'NOVA', NOVA:'KIT' };
 
 export class FlightRadio {
-  constructor(game,prepare,random=Math.random) {
+  constructor(game,prepare,random=Math.random,variant=Math.random) {
+    this.field=new FieldComms(game,variant);
     this.random=random;
     this.game=game;
     this.prepare=prepare;
@@ -32,6 +35,7 @@ export class FlightRadio {
 
   begin() {
     const g=this.game;
+    this.field.begin();
     this.calls=waveCalls[g.wave];
     if (g.wave===1 || g.wave<this.lastSwarm) this.lastSwarm=undefined;
     this.prepare(feedback.swarm);
@@ -90,7 +94,7 @@ export class FlightRadio {
       this.lastCrash=now;
       if (g.player.speedFactor>1.48) this.signal('overshoot');
       else if (again) this.signal('scraping');
-      else if (g.terrain.courseAt(-20)) this.signal('scrape');
+      else if (g.terrain.courseAt(PLAYER_Z)) this.signal('scrape');
     } else if (src==='bullet' && now-this.steadySince>2.6) {
       this.signal('drift');
     }
@@ -141,6 +145,7 @@ export class FlightRadio {
   // (skip, change of wave, rescue superseded by retreat) gets no answer.
   heard(cue) {
     const g=this.game;
+    this.field.heard(cue);
     this.lastVoice=cue.who;
     if (g.state!=='playing') return;
     this.quietUntil=g.waveTimer+4.3+this.random()*3.4;
@@ -213,7 +218,7 @@ export class FlightRadio {
       case 'open': return b?.alive && g._bossPhaseNum===2 && (b.headWeak??b.core).active;
       case 'last': return b?.alive && g._bossPhaseNum===3 &&
         (g.wave!==21 || (!b.arsenal.plan && b.specialCd>=cue.duration));
-      case 'finish': return b?.alive && b.hp>0 && b.hp<=.20*b.maxHp;
+      case 'finish': return b?.alive && !b.offscreen && b.hp>0 && b.hp<=.20*b.maxHp;
       case 'critical': return g.hp>0 && g.hp<=g.maxHp*.30;
       case 'recovery': return g.hp>=g.maxHp*.45;
       case 'overdrive': return g.overdriveT>0;
@@ -229,6 +234,7 @@ export class FlightRadio {
   update() {
     const g=this.game, now=g.waveTimer;
     if (g.state!=='playing' || g._pendingClear || g.rival.active) return;
+    this.field.observe();
     const p=g.player;
     if (p && (p.rolling || Math.hypot(p.x-this.steadyX,p.y-this.steadyY)>8)) {
       this.steadySince=now;
@@ -283,6 +289,11 @@ export class FlightRadio {
       this.previous[cue.event]=cue.who;
       this.cursor=(this.cursor+1)%g.wingmates.list.length;
     }
-    g.hud.say(cue.who,cue.text,cue.duration+.15);
+    // Keep admission, expiry and bookkeeping tied to the original event.
+    // An alternate must also fit before the next lesson or reserved call.
+    let line=this.field.reaction(cue,name=>this.ready(name));
+    if (line.duration>cue.duration && this.reserved(line.duration+RADIO_GAP+.3)) line=cue;
+    if (line!==cue) this.prepare(line);
+    g.hud.say(line.who,line.text,Math.max(cue.duration,line.duration)+.15);
   }
 }

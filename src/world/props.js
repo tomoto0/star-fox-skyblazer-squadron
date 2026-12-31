@@ -4,7 +4,7 @@ import { hardware } from '../refit/hardware.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { rand, pick, clamp, TAU, loadDetailTexture } from '../core/util.js';
-import { flightRoute } from './terrain.js';
+import { flightRoute } from './route.mjs';
 import { normalizeImportedMaterial } from '../entities/shipFactory.js';
 
 /**

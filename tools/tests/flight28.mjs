@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Vector3 } from 'three';
+import { routeCalls } from '../../src/core/radio.mjs';
 import { createFlightServer } from '../../server.mjs';
 import { WAVES, FREE_THROUGH, FINAL_WAVE } from '../../src/game/waves.js';
 import { courseName } from '../../src/world/course.mjs';
@@ -129,10 +130,31 @@ test('Guest distribution excludes all paid scripts, landmarks, bosses, movie and
     assert.equal(await response.text(),code);
   }
   const html=await (await fetch(origin+'/')).text();
+  assert.match(html,/id="opening-skip">SKIP/);
+  assert.match(html,/Add to Home Screen/);
+  assert.match(html,/id="btn-hud-exit"/);
+  const opening=await (await fetch(origin+'/opening.js')).text();
+  assert.match(opening,/squadron-flight[.]mp4/);
+  const teaser=await fetch(origin+'/assets/video/squadron-flight.mp4',{headers:{Range:'bytes=0-65535'}});
+  assert.equal(teaser.status,206);
+  assert.equal(teaser.headers.get('content-type'),'video/mp4');
+  const mp4=Buffer.from(await teaser.arrayBuffer());
+  assert.equal(mp4.length,65536);
+  assert(mp4.includes('moov') && mp4.includes('avc1') && mp4.includes('mp4a'));
+  assert.equal((await fetch(origin+'/assets/video/squadron-flight.jpg',{method:'HEAD'})).status,200);
+  assert.equal((await fetch(origin+'/dist/play.js')).status,404);
   for (const secret of ['ZENITH ARK DOWN','RIFT SIGNATURE COLLAPSED','skyblazer_ending_movie.mp4','ending_majestic.mp3']) {
     assert(!code.includes(secret) && !html.includes(secret),secret);
   }
-  for (let i=1;i<=26;i++) assert.equal(code.includes(courseName(i)),i<=12);
+  for (let i=1;i<=26;i++) {
+    assert.equal(code.includes(courseName(i)),i<=12);
+    const cue=routeCalls[i];
+    assert.equal(code.includes(cue.text),i<=12);
+    assert.equal(code.includes(cue.id),i<=12);
+    const response=await fetch(origin+'/assets/audio/squad/'+cue.id+'.mp3');
+    assert.equal(response.status,i<=12?200:401,cue.id);
+    await response.arrayBuffer();
+  }
   for (const wave of [14,16,18,21,26]) {
     for (const text of [WAVES[wave].boss,specials[wave].name,fronts[wave].name]) assert(!code.includes(text),text);
   }

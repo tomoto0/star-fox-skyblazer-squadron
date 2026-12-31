@@ -1,4 +1,5 @@
 // The rail, dispatch sound and HUD must observe the same input decision.
+export const PLAYER_Z = -20;
 export const CRUISE = 46;
 export const BOOST = 2.20;
 export const BRAKE = 0.42;

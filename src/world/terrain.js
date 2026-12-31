@@ -1,3 +1,4 @@
+import { flightRoute } from './route.mjs';
 import { batchSite } from './airfield.mjs';
 import { geode } from './outcrops.mjs';
 import { lavaGLSL } from './volcano.mjs';
@@ -36,32 +37,6 @@ const COLLIDE_REACH = 340;    // cover reachable flank cliffs & walls; beyond th
 
 const noise = makeNoise(7.31);
 const noise2 = makeNoise(19.77);
-
-// Every environmental layer reads the same route definition: terrain leaves it
-// open, installations flank it, and beacons reveal its curve at a glance.
-const ROUTE_SPECS = {
-  sea:   { amp: 56, wavelength: 740, half: 78, phase: 0.2 },
-  gorge: { amp: 44, wavelength: 580, half: 70, phase: 1.1 },
-  ember: { amp: 38, wavelength: 510, half: 66, phase: 2.0 },
-  dune:  { amp: 72, wavelength: 860, half: 84, phase: 2.7 },
-};
-fullGame: Object.assign(ROUTE_SPECS,{
-  jade:  { amp:36,wavelength:481,half:73,phase:2.1 },
-  mesa:  { amp:42,wavelength:536,half:67,phase:.88 },
-  rift:  { amp:38,wavelength:600,half:71,phase:3.12 },
-  belt:  { amp:47,wavelength:710,half:79,phase:1.26 },
-  syzygy:{ amp:34,wavelength:680,half:87,phase:2.67 },
-  ice:   { amp: 38, wavelength: 505, half: 70, phase: 1.3 },
-});
-
-export function flightRoute(zoneId, worldZ = 0) {
-  const s = ROUTE_SPECS[zoneId] ?? ROUTE_SPECS.dune;
-  const u = worldZ / s.wavelength + s.phase;
-  return {
-    center: Math.sin(u) * s.amp + Math.sin(u * 0.47 + 0.8) * s.amp * 0.22,
-    halfWidth: s.half + Math.sin(u * 0.63) * 7,
-  };
-}
 
 // scratch objects for bounding-box collider computation & zero-GC vertex colouring
 const _box = new THREE.Box3();
@@ -608,6 +583,7 @@ function makeWaterMaterial(opts) {
         vec2 ripples = vec2(chop + .34 * flecks - .67, flecks + .6 * swell - .8);
         float caps=0.;
         float seams=0.;
+        float pores=.5;
         if (uMode < 1.5) {
           vec2 wind=vec2(.26,-.93)*t;
           vec2 curl=vec2(flowNoise(warped*vec2(1.27,2.51)+wind+flecks),
@@ -620,6 +596,18 @@ function makeWaterMaterial(opts) {
           float lift=smoothstep(.44,.86,.55*swell+.36*wake.b+.19*chop);
           caps=lift*smoothstep(.34,.65,.42*wake.b+.57*frothMap.r+.14*flecks);
           seams=(1.-smoothstep(.014,.085,frothMap.g))*smoothstep(.37,.74,wake.b);
+          // Fine capillary ripples shear across the swell. Use both UV
+          // derivatives to fade them before their wavelength falls below
+          // a pixel. The river pulls their wave fronts downstream.
+          vec2 lee=uMode<.5 ? vec2(.91,.414) : vec2(.27,.963);
+          vec2 windFrame=vec2(dot(wp,lee),dot(wp,vec2(-lee.y,lee.x)));
+          vec2 st=windFrame*vec2(.052,.157)+.069*wake.rb+.026*curl-wind*.11;
+          vec4 skin=texture2D(mineral,st);
+          float focus=detail*(1.-smoothstep(.017,.125,length(fwidth(st))));
+          float capillary=sin(7.31*windFrame.y+.84*windFrame.x-3.1*t+3.4*skin.r);
+          vec2 rough=vec2(skin.b-.5,skin.r-.5+.21*capillary);
+          small+=focus*vec2(dot(rough,lee),dot(rough,vec2(-lee.y,lee.x)))*(.068+.134*chop);
+          pores=mix(.5,smoothstep(.28,.73,.59*skin.b+.28*skin.r+.26*frothMap.b),focus);
           if(uMode>.5)small*=vec2(1.24,.81);
           N=normalize(N+vec3(small.x,0.,small.y)*detail);
         }
@@ -703,7 +691,9 @@ function makeWaterMaterial(opts) {
           float backwash=flowNoise(thread+vec2(.73*swell,chop));
           float lace=1.-smoothstep(.011,.146,abs(backwash+.17*flecks-.591));
           float streak=lace*broken*detail*(.16+.81*crest+.46*caps);
-          foam=foam*(.68+.81*detail*froth)+froth*crest*.23*detail+streak*.49;
+          foam=(foam*(.54+.74*detail*froth)+froth*crest*.21*detail+streak*.43)
+               *(.33+1.18*pores);
+          col*=.85+.21*pores;
           float translucence=pow(max(0.,dot(-V,L)),3.)*(.23+.77*crest);
           col+=vec3(.014,.145,.124)*translucence*(.41+.59*swell);
           col=mix(col,uDeep*.83,.27*(1.-hNorm)*(.61+.39*chop));
@@ -726,14 +716,16 @@ function makeWaterMaterial(opts) {
           float shimmer=pow(max(dot(R,L),0.),mix(355.,98.,gust))*(.32+.68*sparkle);
           float broken=smoothstep(.28,.76,.55*flecks+.45*chop);
           float sheet=smoothstep(.52,.79,.46*flecks+.35*chop+.19*swell);
-          float cap=sheet*smoothstep(.48,.83,hNorm)*detail;
+          // Wind strips the bright face off a breaking crest in patches,
+          // exposing the darker trough behind the white water.
+          float cap=sheet*smoothstep(.55,.86,hNorm)*detail*(.12+.83*pores*pores);
           float glimmer=shimmer*mix(.13,1.9,broken)*(.4+.6*detail);
           vec3 scatter=uShallow*(.18+gust*.24)*smoothstep(.1,.86,hNorm);
           col=mix(col*(.71+.17*gust)+scatter,sky,.054+uFresnel*fresnel*.77);
           col*=vec3(.72,.84,.88);
           col=banksInWater(col,vWorldPos,N,fresnel,chop,foam);
           float lace=smoothstep(.38,.86,flecks*.65+.35*chop);
-          col+=uSpecular*(.67*glint+glimmer)+uFoamColor*cap*(.29+.71*lace);
+          col+=uSpecular*(.51*glint+glimmer*(.4+.89*pores))+uFoamColor*cap*(.27+.64*lace);
         } else col+=uSpecular*(fresnel*uFresnel*.12+glint);
         if (uMode < 1.5) {
           col += uFoamColor * uGlow * (0.12 + crest * 0.28);
@@ -1890,6 +1882,7 @@ export class Terrain {
   }
 
   _populate(chunk) {
+    chunk.userData.distant = undefined;
     chunk.userData.bankMeshes=null;
     chunk.userData.vapour=[];
     this._clear(chunk);
@@ -3511,14 +3504,17 @@ export class Terrain {
           key.marker.material.opacity = k===course.next ? .95 : .24;
         }
       }
-      // Keep one chunk of overlap around the fog edge to prevent visible pop-in.
-      // Hidden chunks continue to scroll/recycle but skip rendering and ambient transforms.
-      chunk.visible = chunk.position.z > -this._drawDistance - CHUNK_LEN;
+      // The origin is already the near edge. The other 300 units
+      // extend away from the camera. Gameplay still updates off-screen.
+      chunk.visible = chunk.position.z > -this._drawDistance;
       if(chunk.visible) {
-        const distant=chunk.position.z < -this._drawDistance*.39;
-        for(const child of chunk.children){
-          const geometry=child.geometry, coarse=geometry?.userData.distant;
-          if(coarse!==undefined)geometry.setDrawRange(0,distant?coarse:geometry.index.count);
+        const distant=chunk.position.z < -this._drawDistance*.245;
+        if (chunk.userData.distant !== distant) {
+          chunk.userData.distant=distant;
+          for(const child of chunk.children){
+            const geometry=child.geometry, coarse=geometry?.userData.distant;
+            if(coarse!==undefined)geometry.setDrawRange(0,distant?coarse:geometry.index.count);
+          }
         }
       }
     }

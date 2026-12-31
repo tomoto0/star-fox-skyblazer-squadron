@@ -11,7 +11,7 @@ export async function buildGame(full) {
     bundle:true, write:false, format:'esm', platform:'browser', target:'es2022',
     minify:true, legalComments:'inline', sourcemap:false,
     dropLabels:full ? ['serverOnly'] : ['serverOnly','fullGame'],
-    define:{__SKY_FULL__:String(full)},
+    define:{__SKY_FULL__:String(full),__SKY_SITES__:'false'},
   });
   const code = outputFiles[0].text;
   for (let i=FREE_THROUGH+1;i<=FINAL_WAVE;i++) {

@@ -1,3 +1,4 @@
+import { fieldLines } from './fieldLines.mjs';
 import { flightLines } from './flightLines.mjs';
 
 // Time with the channel silent after a subtitle closes, including when
@@ -111,6 +112,36 @@ fullGame: lines.push(
 );
 
 export const radio = new Map();
+// One last transmission, separate from the in-flight chatter pool.
+const distress = [
+  ['VEGA', [
+    [2.332, "Bowie! No!"],
+    [1.292, "Answer me!"],
+    [2.292, "No! Not him!"],
+  ]],
+  ['NOVA', [
+    [1.222, "Stay with us!"],
+    [2.352, "I lost his signal!"],
+    [2.362, "Bowie! Do you copy?!"],
+  ]],
+  ['KIT', [
+    [2.282, "Bowie! Say something!"],
+    [2.382, "No! Bowie!"],
+    [2.862, "No! No, no, no!"],
+  ]],
+].map(([who,takes]) => takes.map(([duration,text],i) => {
+  const cue={who,text,duration,event:'loss',id:`${who.toLowerCase()}-loss-${i+1}`};
+  radio.set(text,cue);
+  return cue;
+}));
+
+export function lossCall(previous, random = Math.random) {
+  // Roll the pilot first so skipping a repeat doesn't skew the odds.
+  const pilot=distress[Math.floor(random()*distress.length)];
+  const takes=pilot.filter(cue=>cue!==previous);
+  return takes[Math.floor(random()*takes.length)];
+}
+
 export const COMMS = {};
 export const briefings = [];
 for (const [who,id,duration,text] of lines) {
@@ -270,3 +301,18 @@ fullGame: for (const [wave,calls] of [
   for(const [event,from] of Object.entries(calls)) waveCalls[wave][event]=waveCalls[from][event];
 }
 fullGame: briefings[25]=briefings[20];
+
+// Supplemental recordings are alternatives, never additional scheduled calls.
+// Keep the wave number first in live IDs for the audio access policy.
+export const fieldCalls = {};
+export const routeCalls = [];
+for (const [who,key,duration,text] of fieldLines) {
+  const wave=typeof key==='number' ? key : 0;
+  const topic=wave ? (wave<=2 ? 'clean' : 'briefing') : key.replace(/-\d+$/, '');
+  const suffix=wave ? 'live-'+String(wave).padStart(2,'0')+'-field' : 'field-'+key;
+  const cue={who,id:who.toLowerCase()+'-'+suffix,wave,event:topic,duration,text};
+  radio.set(text,cue);
+  if (COMMS[topic]?.[who]) COMMS[topic][who].push(text);
+  if (wave) routeCalls[wave]=cue;
+  else ((fieldCalls[topic]??={})[who]??=[]).push(cue);
+}

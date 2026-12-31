@@ -1,4 +1,4 @@
-import { deposit } from './landforms.mjs';
+import { deposit, wrapScarp } from './landforms.mjs';
 import { formation, weathering } from './bedrock.mjs';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -18,6 +18,15 @@ fullGame: Object.assign(relief,{
   belt:   { top: 61, taper:.4, steps:5, flute:7, crown:0x7796bd,strata:0x6defff },
   syzygy: { top: 62, taper:.5, steps:7, flute:5, crown:0xffaa83,strata:0xb063fa },
   ice:   { top: 68, taper: .45, steps: 6, flute: 7, crown: 0xdaffff, strata: 0x57ecff },
+});
+
+const escarpment = {
+  sea:['WaveNotch','foreshore'], gorge:['HangingBeds','river'],
+  ember:['SlantPipes','caldera'], dune:['Scoop','sandstone'],
+};
+fullGame: Object.assign(escarpment,{
+  jade:escarpment.gorge, rift:escarpment.ember, mesa:['Scoop','ochre'],
+  ice:['SlantPipes','frost'], belt:['Scoop','nickel'], syzygy:['SlantPipes','nickel'],
 });
 
 // Both lanes have a clear flight envelope through the full 300-unit section.
@@ -163,6 +172,12 @@ export function carvePass(pass, rock, shouldersOnly = false) {
     // Pull overlapping slabs from the original rock faces. An independent
     // seam seed keeps all flight volumes and route placement unchanged.
     if(flank && !core && Math.abs(cx-center)-radius>76){
+      // Drape the near-only fractures over the existing survey. Keep the
+      // silhouettes and all radii of the main flight obstacles unchanged.
+      if (radius>=21 && Math.sin(seed*4.7)>-.56) {
+        const [face,scheme]=escarpment[zoneId];
+        wrapScarp(rubble,face,scheme,first,slices,levels,radius,h,seed,cx>center);
+      }
       const count=zoneId==='gorge'?17:12;
       for(let s=0;s<count;s++){
         const phase=seed+s*2.399963, length=2+s%5;

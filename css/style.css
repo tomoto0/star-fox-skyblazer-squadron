@@ -1902,3 +1902,107 @@ body.touch-device #btn-end-title { min-height: 42px; }
 @media (orientation: portrait) and (max-width:700px) {
   .in-course #alert-banner { top:max(122px,calc(env(safe-area-inset-top) + 110px)); max-width:90vw; }
 }
+
+/* Keep the final voice and caption together after the flight HUD closes. */
+#gameover-screen { width: min(92vw, 560px); min-width: 0; max-height: 96dvh; overflow-y: auto; }
+#go-radio {
+  --pilot: #80e3ff;
+  display: flex; gap: 14px; align-items: center; text-align: left;
+  padding: 9px 15px 9px 10px; border-radius: 10px;
+  background: linear-gradient(105deg, #1d2e5d 0%, #101836 76%);
+  border: 1px solid #91cdf44a; border-left: 3px solid var(--pilot);
+}
+#go-radio[data-pilot="NOVA"] { --pilot: #99efb5; }
+#go-radio[data-pilot="KIT"] { --pilot: #ffd18e; }
+#go-portrait { border-radius: 6px; object-fit: cover; background: #111d3f; }
+.go-channel { display: flex; gap: 9px; align-items: center; color: #a5b5d6; font: 700 10px 'Exo 2', sans-serif; letter-spacing: 1.5px; }
+#go-pilot { color: var(--pilot); font-size: 14px; font-weight: 900; }
+#go-line { font-size: 20px; font-weight: 800; margin-top: 3px; color: white; }
+.go-signal { display: flex; gap: 3px; margin-left: auto; align-items: center; }
+.go-signal i { width: 3px; height: 6px; border-radius: 2px; background: var(--pilot); opacity: .4; }
+.go-signal i:nth-child(even) { height: 16px; animation-delay: -.2s; }
+.go-signal i:nth-child(3) { height: 26px; animation-delay: -.13s; }
+#go-radio.receiving i { opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  #go-radio.receiving i { animation-name: receiving; animation-duration: .33s; animation-iteration-count: infinite; animation-direction: alternate; }
+  @keyframes receiving { to { transform: scaleY(.25); } }
+}
+@media (max-width: 550px), (max-height: 445px) {
+  #gameover-screen { padding: 16px; }
+  #gameover-screen .mc-title { font-size: clamp(20px, 6.1vw, 28px); margin-bottom: 10px; }
+  #gameover-screen .mc-rows { margin-bottom: 10px; gap: 3px; }
+  #gameover-screen .mc-actions { margin-top: 10px; }
+  #go-portrait { width: 44px; height: 44px; }
+  #go-radio { padding: 7px; gap: 10px; }
+  .go-channel { font-size: 9px; letter-spacing: 1px; }
+  #go-line { font-size: 16px; }
+}
+@media (max-width: 420px) { .go-signal { display: none; } }
+@media (max-height: 445px) and (min-width: 491px) {
+  #gameover-screen .mc-actions { flex-direction: row; }
+  #gameover-screen .mc-btn { padding: 8px 12px; font-size: 13px; }
+}
+
+/* The control row always stays outside the movie, even in landscape. */
+#opening {
+  --deck: clamp(56px, 9vh, 76px);
+  position: fixed; z-index: 100; inset: 0; display: grid; place-items: center;
+  background: radial-gradient(ellipse at center, #142949, #050911 84%);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  cursor: default;
+}
+.opening-reel {
+  width: min(100%, calc((100dvh - var(--deck) - 4px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 16 / 9));
+  background: #0b1629; box-shadow: 0 18px 88px #000b;
+}
+#opening video { display: block; width: 100%; aspect-ratio: 16/9; object-fit: contain; background: #030710; }
+#opening progress { display: block; width: 100%; height: 3px; appearance: none; border: 0; background: #263854; color: #8bebff; }
+#opening progress::-webkit-progress-bar { background: #263854; }
+#opening progress::-webkit-progress-value { background: #8bebff; }
+#opening progress::-moz-progress-bar { background: #8bebff; }
+.opening-controls {
+  display: flex; gap: 12px; align-items: center; justify-content: flex-end;
+  height: var(--deck); padding: 0 clamp(10px,2vw,32px);
+}
+.opening-brand { margin-right: auto; color: white; font: 900 1rem 'Exo 2', sans-serif; letter-spacing: .18em; }
+.opening-brand b { color: #89defc; }
+.opening-controls button {
+  min-height: 42px; border: 1px solid #516d92; border-radius: 8px; padding: 0 18px;
+  background: #14233d; color: #d9edff; font: 800 .875rem 'Exo 2',sans-serif;
+  letter-spacing: .09em; cursor: pointer; touch-action: manipulation;
+}
+#opening-skip { min-width: 112px; border-color: #ffe096; background: linear-gradient(115deg,#ffe59a,#ffae41); color: #141f34; }
+.opening-controls button:hover, .opening-controls button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+@media(max-width: 740px), (max-height: 445px) {
+  .opening-brand { display: none; }
+  .opening-controls { justify-content: center; gap: 8px; }
+  .opening-controls button { padding-inline: 12px; }
+}
+.install-tip ol { padding-inline-start: 1.2em; margin: 0; }
+.install-tip li::marker { color: #8fd9ff; font-weight: bold; }
+#mode-screen .install-tip { font-size: .875rem; width: min(565px,92vw); margin: 8px 0 0; line-height: 1.52; }
+#mode-screen { touch-action: pan-y; }
+#mode-new {
+  background: linear-gradient(95deg,#081328ed 4%,#09152fa6 54%,#07122738),
+    url('../assets/concept/zone_sea.jpg') center / cover;
+}
+#mode-new .mode-name, #mode-new .mode-desc { text-shadow: 0 2px 4px #040b26; }
+@media(max-height: 550px) {
+  #mode-screen .install-tip { margin: 0; padding-block: 6px; font-size: .8125rem; line-height: 1.34; }
+}
+#btn-hud-exit { border-color: #ff908d; color: #ffe1cf; }
+body.touch-device #hud-tools { display: flex; }
+body.touch-device #hud-tools > :not(#btn-hud-exit) { display: none; }
+body.touch-device #btn-hud-exit { min-width: 56px; min-height: 36px; touch-action: manipulation; font-size: 12px; }
+#exit-flight {
+  margin: auto; color: #e7f2ff; padding: clamp(18px, 4vw, 32px); text-align: left;
+  background: linear-gradient(155deg,#1b3150,#0e1734); border: 1px solid #6da6c7; border-radius: 16px;
+  width: min(92vw,480px); box-shadow: 0 22px 95px #0009; cursor: default;
+}
+#exit-flight::backdrop { background: #050d20bf; }
+#exit-flight h2 { font: 900 2rem 'Exo 2', sans-serif; color: white; }
+#exit-flight p { margin: 12px 0; font-size: 1rem; line-height: 1.5; }
+#exit-flight button { flex: 1; padding: 12px 8px; letter-spacing: 1px; }
+#exit-flight [value="leave"] { color: #ffc6b8; border-color: #e78274; background: #471e30; }
+#exit-flight button:disabled { opacity: .55; }
+#exit-error { color: #ffcbbe; }

@@ -40,26 +40,40 @@ function branch(g, x,y,z, dx,dy,dz, r, colour=bark) {
 function crown(g,rng,x,y,z,w,h,colour,conifer) {
   const lobe=Math.sin(.32*x+.27*z);
   colour=colour.clone().lerp(C(conifer?0x0f3437:0x114838),.19+.16*lobe);
-  w*=.90;h*=.96;
-  const count=conifer?11:8;
-  const stem=g.add(x,y-h*.78,z,colour,1,.34,-11);
+  w*=conifer?.79:.84;h*=.96;
+  // Rotate each whorl independently. The tree seed still consumes
+  // exactly the original number of samples, even on the distant LOD.
+  const turn=x*.94+y*1.71-z*.73;
+  const count=conifer?11:8, species=conifer?1:0;
+  const stem=g.add(x,y-h*.78,z,colour,1,.34,-11,species);
   const first=stem+1;
   for (let j=0;j<2;j++) for(let k=0;k<count;k++) {
-    const a=(k+.42*j)*TAU/count, dr=w*(.78+.4*rng())*(j ? conifer?.54:.78 : 1);
-    const drop=conifer && k%2 ? .46:0;
+    const a=turn+(k+.42*j)*TAU/count;
+    const ruffle=1+.16*Math.sin(3*a+y)+.094*Math.cos(5*a+x);
+    const dr=w*ruffle*(.72+.5*rng())*(j ? conifer?.43:.78 : 1);
+    const drop=conifer && k%2 ? .46:.09*Math.sin(a*3+turn);
     g.add(x+dr*Math.cos(a),y+h*(j*.88-.43+rng()*.4-drop),z+dr*Math.sin(a),
-      colour,1,(.54+j*.44)*(.67+.48*rng()),-11);
+      colour,1,(.52+j*.52)*(.67+.48*rng()),-11,species);
   }
   join(g,first,first+count,count);
-  const peak=g.add(x+.12*w,y+h*(conifer?1.55:1),z,colour,1,1.3,-11);
+  const peak=g.add(x+.16*w*lobe,y+h*(conifer?1.55:1),z,colour,1,1.3,-11,species);
   for(let k=0;k<count;k++) {
     const j=(k+1)%count;
     g.index.push(stem,first+k,first+j,peak,first+count+j,first+count+k);
     if(k%2===0) {
-      // Pinnae at the outer edge, larger by the shaded lower branches.
-      const a=k*TAU/count;
-      const edge=g.add(x+w*1.32*Math.cos(a),y-h*(.24+.63*rng()),z+w*1.32*Math.sin(a),colour,1,.89,-11);
-      g.index.push(first+k,first+count+k,edge,edge,first+count+k,first+j);
+      // A forked, folded spray. The raised spine takes sunlight while
+      // the two tips hang below it on pines, or flare up on broadleaves.
+      const a=turn+(k+.41)*TAU/count, dx=Math.cos(a),dz=Math.sin(a);
+      const scale=.92+.26*rng(), span=w*scale*(conifer?1.49:1.26);
+      const base=y+h*(conifer?-.44:.06), width=w*(conifer?.31:.47);
+      const lift=h*(conifer?-.42:.21)*scale;
+      const root=first+count+k;
+      const ridge=g.add(x+span*.78*dx,base+h*.42,z+span*.78*dz,colour,1,1.19,-11,species);
+      const left=g.add(x+span*dx+dz*width,base+lift,z+span*dz-dx*width,colour,1,.72,-11,species);
+      const tip=g.add(x+span*1.12*dx,base+lift*.57,z+span*1.12*dz,colour,1,1.17,-11,species);
+      const right=g.add(x+span*.93*dx-dz*width,base+lift-h*.17,z+span*.93*dz+dx*width,colour,1,.86,-11,species);
+      g.index.push(first+k,root,left,left,root,ridge,left,ridge,tip,tip,ridge,right,
+        right,ridge,root,right,root,first+j);
     }
   }
 }

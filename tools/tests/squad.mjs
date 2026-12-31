@@ -1,13 +1,31 @@
 import { CRUISE, BOOST, BRAKE } from '../../src/game/drive.mjs';
 import {strict as assert} from 'node:assert';
 import {readdirSync, readFileSync} from 'node:fs';
-import {radio, COMMS, briefings, lessons, lessonHint, lessonCue, RADIO_GAP} from '../../src/core/radio.mjs';
+import {radio, lossCall, COMMS, briefings, lessons, lessonHint, lessonCue, RADIO_GAP} from '../../src/core/radio.mjs';
 import {makeCourse, courseContact, flightLine, animateCourse} from '../../src/world/course.mjs';
 import {releaseInterceptor,attackOffset} from '../../src/world/intercepts.mjs';
 
 const assets=new URL('../../assets/audio/squad/',import.meta.url);
 const files=new Set(readdirSync(assets).filter(name=>name.endsWith('.mp3')));
-assert.equal(radio.size,224);
+assert.equal(radio.size,367);
+const lastCalls=new Set();
+for (const [i,pilot] of ['VEGA','NOVA','KIT'].entries()) {
+  for (let j=0;j<3;j++) {
+    const draws=[(i+.5)/3,(j+.5)/3];
+    const cue=lossCall(null,()=>draws.shift());
+    assert.equal(cue.who,pilot);
+    assert.equal(cue.event,'loss');
+    assert.equal(radio.get(cue.text),cue);
+    lastCalls.add(cue.id);
+    for (const next of [0,.999]) {
+      const reroll=[(i+.5)/3,next];
+      const again=lossCall(cue,()=>reroll.shift());
+      assert.equal(again.who,pilot);
+      assert.notEqual(again.id,cue.id);
+    }
+  }
+}
+assert.equal(lastCalls.size,9);
 for(const w of [1,2]){
   const plan=lessons[w];
   assert.equal(plan[0].at,0);

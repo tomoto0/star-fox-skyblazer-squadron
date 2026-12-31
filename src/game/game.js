@@ -1,7 +1,7 @@
 import { CRUISE as BASE_SCROLL, advanceDrive, resetDrive } from './drive.mjs';
 import { ramDistance, resolveObstacle, WingSweep } from './contact.mjs';
 import { incomingShot, closestSquared, intercepts, clipWorldShot, detonateCharge } from './ordnance.mjs';
-import { briefings, radio, lessons, lessonHint, lessonCue } from '../core/radio.mjs';
+import { briefings, radio, lossCall, lessons, lessonHint, lessonCue } from '../core/radio.mjs';
 import { FlightRadio } from '../core/flightRadio.mjs';
 import { DamageEffects } from '../refit/damageEffects.mjs';
 import { locateStrike, surface } from './breakup.mjs';
@@ -133,7 +133,11 @@ export class Game {
     this.rival = new RivalDuel(this.scene, this);
     this.hud = new Hud();
     this.flightRadio=new FlightRadio(this,cue=>audio.prepareSpeech(cue));
-    this.hud.onTransmissionEnd=cue=>this.flightRadio.heard(cue);
+    this.hud.selectRecording=cue=>cue.id==='kit-roll' ? this.flightRadio.field.roll(cue) : cue;
+    this.hud.onTransmissionEnd=cue=>{
+      if (cue.event!=='loss') this.flightRadio.heard(cue);
+      else if (this.state==='gameover') this._offerRankEntry('failed');
+    };
     this.settings = this._loadSettings();
     fullGame: this.movie = new EndingMovie(this.settings, () => this._toggleMute());
     this._applySettings();
@@ -147,7 +151,6 @@ export class Game {
     this.pmrem.compileEquirectangularShader();
     this.scene.environmentIntensity = 0.65;
     this._envCache = {};
-    this._envRetries = {};
 
     /* ---------- state ---------- */
     this.state = 'title';
@@ -165,7 +168,6 @@ export class Game {
     this._waveClearTimer = null;
     this._waveClearFinish = null;
     this._waveClearElapsed = 0;
-    this._fogColor = new THREE.Color(0x8f4a5e);
     this._fogTarget = { color: new THREE.Color(0x8f4a5e), near: 260, far: 1150 };
     this.runMode = 'standard';
     this.progress = this._loadProgress();
@@ -314,12 +316,12 @@ export class Game {
       ? 'WAVE 1 – 26  ·  10 COMBAT ZONES  ·  9 BOSSES  ·  AFTERBURNER+'
       : 'WAVE 1 – 26  ·  10 COMBAT ZONES  ·  9 BOSSES';
   }
-  _showModeSelect() {
+  _showModeSelect(fromOpening = false) {
     if (this.sortie.loading) {
-      this.sortie.loading.then(() => { if (this.state === 'title') this._showModeSelect(); });
+      this.sortie.loading.then(() => { if (this.state === 'title') this._showModeSelect(fromOpening); });
       return;
     }
-    if (!this.sortie.selected && !this.progress.afterburnerUnlocked) return this.startGame('standard');
+    if (!fromOpening && !this.sortie.selected && !this.progress.afterburnerUnlocked) return this.startGame('standard');
     this.state = 'mode';
     this.sortie.open(this.progress.afterburnerUnlocked);
     audio.ui();
@@ -516,6 +518,7 @@ export class Game {
     this._refreshUnlockUI();
     this.sortie.refresh(this.progress.afterburnerUnlocked);
     this.state = 'title';
+    audio.updateEngine(1,0,false,false);
     audio.playTrack('title');
   }
 
@@ -719,8 +722,8 @@ export class Game {
     this.flightRadio.begin();
     if (lessons[n]) this._flightLesson();
     else {
-      const call=briefings[n];
-      this.hud.say(call.who,call.text,call.duration+.20);
+      const call=this.flightRadio.field.briefing(briefings[n]);
+      this.hud.say(call.who,call.text,Math.max(briefings[n].duration,call.duration)+.20);
     }
     fullGame: if (n===FINAL_WAVE) for (const line of ['All clear!', 'Rift closed.', 'We did it!']) {
       audio.prepareSpeech(radio.get(line));
@@ -955,6 +958,38 @@ export class Game {
       if (this.state==='playing') this.startRivalDuel(this._rivalReturnWave, tier);
     });
   }
+  _requestExit() {
+    if (this.state !== 'playing' || this.exitDialog.open) return;
+    this._resumeAfterCancel = !this.paused;
+    if (!this.paused) this._togglePause();
+    $('pause-screen').classList.add('hidden');
+    $('exit-error').hidden = true;
+    this.exitDialog.showModal();
+  }
+
+  _cancelExit() {
+    if (this._clearingSave) return;
+    this.exitDialog.close();
+    if (this._resumeAfterCancel) this._togglePause();
+    else $('pause-screen').classList.remove('hidden');
+  }
+
+  async _confirmExit() {
+    if (this._clearingSave || !this.exitDialog.open) return;
+    this._clearingSave = true;
+    const buttons = this.exitDialog.querySelectorAll('button');
+    for (const button of buttons) button.disabled = true;
+    const cleared = await this.sortie.discard();
+    this._clearingSave = false;
+    for (const button of buttons) button.disabled = false;
+    if (!cleared) {
+      $('exit-error').hidden = false;
+      return;
+    }
+    this.exitDialog.close();
+    this._quitToTitle();
+  }
+
   _quitToTitle() {
     if(this._pendingClear?.kind==='boss'){
       this.particles.clear();
@@ -995,7 +1030,18 @@ export class Game {
       if (!document.hidden && audio.enabled) audio.resume();
     });
     window.addEventListener('pageshow', () => { if (audio.enabled) audio.resume(); });
+    this.exitDialog = $('exit-flight');
+    this.exitDialog.addEventListener('cancel', event => {
+      event.preventDefault();
+      this._cancelExit();
+    });
+    this.exitDialog.addEventListener('submit', event => {
+      event.preventDefault();
+      if (event.submitter?.value === 'leave') this._confirmExit();
+      else this._cancelExit();
+    });
     addEventListener('keydown', (e) => {
+      if (this.exitDialog.open) return;
       if (this.state === 'access' || this.state === 'loading') return;
       if (this.state === 'movie') {
         if (e.repeat) { e.preventDefault(); return; }
@@ -1062,7 +1108,9 @@ export class Game {
       }
       if ((e.code === 'KeyP' || e.code === 'Escape') && (this.state === 'playing' || this.paused)) {
         e.preventDefault();
-        this._togglePause();
+        if (e.repeat) return;
+        if (e.code === 'Escape' && !this.paused) this._requestExit();
+        else this._togglePause();
         return;
       }
       if (e.code === 'KeyF' && (this.state === 'playing' || this.paused)) this._toggleAutoFire(true);
@@ -1106,6 +1154,7 @@ export class Game {
     bindHudBtn('btn-hud-autofire', () => this._toggleAutoFire(true));
     bindHudBtn('btn-hud-mute', () => this._toggleMute());
     bindHudBtn('btn-hud-pause', () => this._togglePause());
+    bindHudBtn('btn-hud-exit', () => this._requestExit());
 
     // Pause & Flight Options modal controls
     $('opt-invert-y')?.addEventListener('click', () => {
@@ -1131,7 +1180,7 @@ export class Game {
     });
     $('btn-pause-resume')?.addEventListener('click', () => this._togglePause());
     $('btn-pause-restart')?.addEventListener('click', () => this._restartWave());
-    $('btn-pause-title')?.addEventListener('click', () => this._quitToTitle());
+    $('btn-pause-title')?.addEventListener('click', () => this._requestExit());
     $('pause-screen')?.addEventListener('click', (e) => {
       if (e.target === $('pause-screen')) this._togglePause();
     });
@@ -1344,13 +1393,12 @@ export class Game {
     this.input.setTouchEnabled(false);
     audio.stopMusic();
     this.wingmates.setVisible(false);
-    this.hud.clearDialogue();
     this.hud.clearNotices();
+    this._lastLossCall=lossCall(this._lastLossCall);
+    this.hud.lastTransmission(this._lastLossCall);
     $('go-score').textContent = String(this.score);
     $('go-wave').textContent = 'WAVE ' + this.wave;
     $('gameover-screen').classList.remove('hidden');
-    const failedRun = this.stats;
-    setTimeout(() => { if (this.stats === failedRun && this.state === 'gameover') this._offerRankEntry('failed'); }, 650);
   }
 
   addScore(v) { this.score += v; }
@@ -2382,7 +2430,7 @@ export class Game {
 
   /* ================= main update ================= */
   update(rawDt) {
-    if (this.state==='access' || this.state==='loading') return;
+    if (this.state==='access' || this.state==='loading' || this.exitDialog?.open) return;
     if (this.state === 'movie') {
       this.input.pollGamepad();
       if (this.input.justPressed('GamepadPause')) this.movie?.requestSkip();
@@ -2399,6 +2447,12 @@ export class Game {
     if (this.input.justPressed('GamepadConfirm') && !this.paused) {
       if (this.state === 'waveclear' && this._waveClearElapsed >= 0.85) this._finishWaveClear();
       else if (['title', 'gameover', 'victory'].includes(this.state)) this._confirm();
+    }
+    // The title and flight selector have opaque painted backdrops. Keep
+    // controller navigation live without simulating a second, hidden flight.
+    if (this.state === 'title' || this.state === 'mode' || this.state === 'options') {
+      this.input.endFrame();
+      return;
     }
     if (this.state === 'waveclear' && !this.paused) this._waveClearElapsed += rawDt;
     if (this.fxLight.intensity > 0.15) {
@@ -2464,20 +2518,6 @@ export class Game {
     const skimming=playing && this.state==='playing' && !this._pendingClear && this.player.y<12;
     this.particles.update(dt,scroll,skimming?this.player:null,skimming?surface(this.zone?.id):null);
     this.debris.update(dt,this.damageFX);
-
-    if (this.state === 'title') {
-      // attract mode: gentle auto-flight
-      const t = performance.now() * 0.001;
-      this.player.x = Math.sin(t * 0.5) * 16;
-      this.player.y = 13 + Math.sin(t * 0.8) * 4;
-      this.player.vx = Math.cos(t * 0.5) * 9;
-      this.player.vy = Math.cos(t * 0.8) * 3;
-      this.player.update(0.0001, this.input, this); // pose only
-      this.player.mesh.position.set(this.player.x, this.player.y, PLAYER_Z);
-      this._updateCamera(dt, scroll);
-      this.input.endFrame();
-      return;
-    }
 
     if (playing) {
       this._startX = this.player.x;
@@ -2731,7 +2771,8 @@ export class Game {
   render() {
     // The pause controls are HTML. A resize, quality change or restored
     // WebGL context invalidates the still frame via _resizeBloom.
-    if (this.state === 'movie' || (this.paused && this._pausedFrame)) return;
+    if (this.state === 'title' || this.state === 'mode' || this.state === 'options' ||
+        this.state === 'movie' || (this.paused && this._pausedFrame)) return;
     this.terrain.vapour.update(this.terrain.chunks,this._qualityIndex);
     this.waterMirror.draw(this.renderer,this.camera,this.terrain,this._qualityIndex);
     // Emergency tier skips the full-screen post chain but leaves world/HUD

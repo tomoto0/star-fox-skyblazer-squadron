@@ -5,25 +5,10 @@ import { buildArwing } from './shipFactory.js';
 import { chooseBreak, leadContact } from '../game/support.mjs';
 import { SUPPORT_SPEED, supportLane, coverLane, coverPoint, coverCandidate } from '../game/ordnance.mjs';
 import { squadLane } from '../world/passes.mjs';
-import { flightRoute } from '../world/terrain.js';
+import { routeAt } from '../world/route.mjs';
 import { audio } from '../core/audio.js';
 import { dotTexture, rand, pick, clamp, damp, TAU, _v1 } from '../core/util.js';
 import { PLAYER_Z } from './player.js';
-
-function routeAt(game, worldZ) {
-  const zoneId = game?.zone?.id;
-  const chunks = game?.terrain?.chunks;
-  if (chunks && chunks.length) {
-    for (let i = 0; i < chunks.length; i++) {
-      const ch = chunks[i];
-      const cz = ch.position.z;
-      if (worldZ <= cz + 12 && worldZ >= cz - 312) {
-        return flightRoute(zoneId, ch.userData.virtualZ + (worldZ - cz));
-      }
-    }
-  }
-  return { center: 0, halfWidth: 74 };
-}
 
 /* Star Fox-style wingmates — each with a distinct airframe variant, contrails,
  * and self-driving patrol AI flying visibly alongside the player in formation. */
@@ -208,7 +193,10 @@ class Wingmate {
     const options = COMMS[category]?.[this.name] ?? [];
     if (!options.length) return '';
     const fresh = options.filter((line) => line !== this.lastComms[category]);
-    const text = pick(fresh.length ? fresh : options);
+    const original = pick(fresh.length ? fresh : options);
+    const text = category==='ambient' || category==='kill' || category==='rejoin'
+      ? game.flightRadio.field.chatter(category,this.name,original).text
+      : original;
     this.lastComms[category] = text;
     game.hud.say(this.name, text, dur, urgent);
     return text;
