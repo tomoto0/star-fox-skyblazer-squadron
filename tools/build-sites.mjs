@@ -21,7 +21,9 @@ const {outputFiles}=await build({
   minify:true, platform:'browser',target:'es2022',legalComments:'inline',
   define:{__SKY_FULL__:'true',__SKY_SITES__:'true'},
 });
-const code=outputFiles[0].text;
+// Keep the complete game under the Sites 64 MiB Git transfer limit.
+// Only the standalone edition uses the compact AAC soundtrack.
+const code=outputFiles[0].text.replace(/(assets\/audio\/music\/[\w-]+)\.mp3/g,'$1.m4a');
 if (/\/api\/(?:media|account|waves)|Stripe Checkout|access-pay/.test(code)) throw Error('Store dependency in static game');
 for(let i=13;i<=FINAL_WAVE;i++){
   const message=WAVES[i].events.find(e=>e.kind==='say')?.args[1];
@@ -64,12 +66,15 @@ for(const name of await readdir(join(root,'assets'),{recursive:true})){
 }
 let total=0;
 for(const path of paths){
-  const target=join(dist,path), src=join(root,path);
+  const music=path.startsWith('assets/audio/music/') && path.endsWith('.mp3');
+  const output=music ? path.slice(0,-4)+'.m4a' : path;
+  const target=join(dist,output), src=join(root,path);
   await mkdir(dirname(target),{recursive:true});
   if (path.startsWith('assets/models/ships/') && path.endsWith('.gltf')) await ship(src,target);
-  else if (path.startsWith('assets/audio/music/') && (await stat(src)).size>5_000_000) {
-    execFileSync('ffmpeg',['-nostdin','-v','error','-i',src,'-vn','-ar','44100',
-      '-codec:a','libmp3lame','-b:a','112k',target]);
+  else if (music) {
+    if (!code.includes(output)) throw Error('Missing soundtrack reference '+output);
+    execFileSync('ffmpeg',['-nostdin','-v','error','-i',src,'-vn','-map_metadata','-1',
+      '-ar','32000','-ac','2','-codec:a','aac','-b:a','64k','-movflags','+faststart',target]);
   } else await copyFile(src,target);
   total+=(await stat(target)).size;
 }

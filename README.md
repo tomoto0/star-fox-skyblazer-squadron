@@ -51,7 +51,7 @@ npm start
 npm run build:sites
 ```
 
-FFmpeg が必要です。空の `dist/` に静的サイト一式を出力します。別の空ディレクトリは `npm run build:sites -- ./dist-next` のように指定できます。配信元のルートに `index.html` と `play.js` が来るように配置します。アセットは配信用に軽量化され、元データは保持されます。
+FFmpeg が必要です。空の `dist/` に静的サイト一式を出力します。別の空ディレクトリは `npm run build:sites -- ./dist-next` のように指定できます。配信元のルートに `index.html` と `play.js` が来るように配置します。Sites の 1 回あたりの転送上限に合わせ、ゲーム中の BGM は AAC 64 kbps に変換し、機体テクスチャを軽量化します。元データとムービー内の音声はそのまま残ります。
 
 [ビルドスクリプト](tools/build-sites.mjs) は後半の Wave スクリプトを含め、アカウント画面や決済 API を除外します。**この出力は全コース公開用です。通常版の公開ディレクトリとは分離してください。** Sites の登録情報は静的サイト側の `.openai/hosting.json` で管理します。
 
