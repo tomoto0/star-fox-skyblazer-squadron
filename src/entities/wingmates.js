@@ -2,7 +2,7 @@ import { bankLimit, clearWingProbe } from '../game/contact.mjs';
 import { COMMS } from '../core/radio.mjs';
 import * as THREE from 'three';
 import { buildArwing } from './shipFactory.js';
-import { chooseBreak, leadContact } from '../game/support.mjs';
+import { chooseBreak, leadContact, bombGroup, targetCost, restoreShield, underPursuit } from '../game/support.mjs';
 import { SUPPORT_SPEED, supportLane, coverLane, coverPoint, coverCandidate } from '../game/ordnance.mjs';
 import { squadLane } from '../world/passes.mjs';
 import { routeAt } from '../world/route.mjs';
@@ -73,6 +73,10 @@ class Wingmate {
     this._courseLine = {};
     this._forkLane = {};
     this._aim = new THREE.Vector3();
+    this._bombPoint = new THREE.Vector3();
+    this._muzzle = new THREE.Vector3();
+    this._barrel = 0;
+    this.recharge = 0;
     this.previous = new THREE.Vector3();
     this.bossStation=def.role==='point' ? -57 : def.role==='escort' ? -39 : -75;
     this.station = def.role==='point' ? -79 : def.role==='escort' ? -52 : -105;
@@ -103,14 +107,13 @@ class Wingmate {
 
     this.phase = rand(TAU);
     this.danger = 0; this.hidden = 0; this.requestedCover=false;
-    this.state = 'form'; this.engageT = 0; this.fireCd = rand(0.4, 1.1);
+    this.state = 'form'; this.engageT = 0; this.fireCd = 0;
     this.x = rand(-65, 65);
     this.y = clamp((def.yBand[0] + def.yBand[1]) / 2, 10, 72);
     this.z = PLAYER_Z + (def.zBand[0] + def.zBand[1]) / 2;
     this.wp = new THREE.Vector3(this.x, this.y, this.z);
     this.wpT = rand(0, 1.2);
-    this.bombCd = rand(def.bombCd[0], def.bombCd[1]);
-    this.specialCd = rand(def.specialCd[0], def.specialCd[1]) * 0.6;
+    this.bombCd = this.specialCd = 0;
     this._loopT = 0;
     this.hp = 100; this.maxHp = 100;
     this.damageCooldown = 0;
@@ -206,6 +209,10 @@ class Wingmate {
     if (this.hidden > 0) return;
     this.danger = 0;
     this._burst=null;
+    this.engaged=null;
+    this.targetedBy=0;
+    this.mesh.visible=false;
+    this._setTrailsVisible(false);
     this.marker.material.opacity = 0;
     this.hidden = rand(8, 12);
     this.hp = 6;
@@ -222,6 +229,7 @@ class Wingmate {
     const wasHealthy=this.hp>this.maxHp*.35;
     this.hp = Math.max(0, this.hp - Math.max(1, amount));
     this.damageCooldown = 0.22;
+    this.recharge = 4;
     this.damageFlash = 0.28;
     this.lastDamage = source;
     if (this.hp <= 0) this.shotDown(game);
@@ -230,20 +238,36 @@ class Wingmate {
   }
 
   // Hold the same channel until the tail has cleared the last spur.
-  _fork(game) {
-    const chunk=game.terrain.passChunkAt(this.z);
+  _fork(game,lead=0) {
+    const chunk=game.terrain.passChunkAt(this.z-lead);
     const pass=chunk?.userData.pass;
     if (!pass || chunk.position.z+pass.z-this.z>56) return null;
     return squadLane(pass,this.def.role,this._forkLane);
   }
 
+  _gun() {
+    return this.mesh.userData.weaponPods[this._barrel].muzzle.getWorldPosition(this._muzzle);
+  }
+
+  _fire(proj,game,size,cover=false) {
+    const from=this._muzzle;
+    if (!proj.fireAlly(from,this._aim,this.color,cover)) return false;
+    this._barrel^=1;
+    this.gunKick=1;
+    if (size>0) {
+      game.particles.muzzle(from.x,from.y,from.z,size,this.color);
+      audio.allyLaser();
+    }
+    return true;
+  }
+
   _clearShot(game,point) {
-    const from=this.mesh.position;
+    const from=this._muzzle;
     return supportLane(game,from,point,from.distanceTo(point)/SUPPORT_SPEED,this._scroll);
   }
 
   _track(e,game) {
-    return leadContact(this.mesh.position,e,this._dt,this._aim) && this._clearShot(game,this._aim);
+    return leadContact(this._gun(),e,this._dt,this._aim) && this._clearShot(game,this._aim);
   }
 
   _target(enemies,game,exclude=null) {
@@ -252,10 +276,7 @@ class Wingmate {
       if (!e.alive || e.dying || exclude?.has(e)) continue;
       const p=e.mesh.position;
       if (p.z>this.z-10 || p.z< -360) continue;
-      const rescue=e.allyTarget && e.allyTarget!==this && e.allyTarget.hidden<=0;
-      if (this.def.role==='cover' && p.y<18 && !rescue) continue;
-      let score=Math.hypot(p.x-this.x,p.y-this.y)+(this.z-p.z)*.45;
-      if (rescue) score-=this.def.role==='escort'?64:32;
+      let score=targetCost(this,e);
       if (e===this.engaged) score-=14;
       for (const w of game.wingmates.list) {
         if (w!==this && w.hidden<=0 && (w.engaged===e || w._burst?.target===e)) score+=24;
@@ -269,7 +290,10 @@ class Wingmate {
   // threshold NOVA can also cover the pilot on the approach to a boss.
   _cover(game,proj,scroll) {
     if (this.def.role!=='escort' || this.danger>0 || this.coverCd>0) return false;
-    const origin=this.mesh.position;
+    // Scan independently of ordinary bursts. Do not spend every frame
+    // rescanning the entire pool when the sky is empty.
+    this.coverCd=.09;
+    const origin=this._gun();
     const alert=game.hp<game.maxHp*.30;
     let best=Infinity;
     for (const b of proj.ebullets) {
@@ -280,34 +304,29 @@ class Wingmate {
       best=priority;
       this._aim.copy(_v1);
     }
-    if (!Number.isFinite(best) || !proj.fireAlly(origin,this._aim,this.color,true)) return false;
-    this.coverCd=game.boss?.alive ? .62 : 2.6;
-    this.fireCd=.62;
-    this.gunKick=1;
-    game.particles.muzzle(this.x,this.y,this.z-4,.58,this.color);
-    audio.allyLaser();
+    if (!Number.isFinite(best) || !this._fire(proj,game,.58,true)) return false;
+    this.coverCd=game.boss?.alive ? .78 : 2.4;
+    this._burst=null;
+    this.fireCd=Math.max(this.fireCd,.46);
     return true;
   }
 
   _bossSupport(game,proj) {
     const b=game.boss;
     if (!b?.alive || this.danger>0 || b.offscreen) return false;
-    const aim=this._aim, origin=this.mesh.position;
+    const aim=this._aim, origin=this._gun();
     let best=Infinity;
     const side=this.def.role==='point' ? -1:1;
     for (const w of b.weakpoints) {
       if (!w.alive || !w.active) continue;
       const v=w.worldPos(_v1);
       if (v.z>this.z-24 || v.z<-355 || v.y<0) continue;
-      const cost=origin.distanceTo(v)-side*(v.x-b.pos().x)*.65;
-      if (cost<best) {best=cost;aim.copy(v);}
+      const bias=this.def.role==='cover' ? (v.y-b.pos().y)*.85 : side*(v.x-b.pos().x)*.65;
+      const cost=origin.distanceTo(v)-bias;
+      if (cost<best && this._clearShot(game,v)) {best=cost;aim.copy(v);}
     }
-    if (!Number.isFinite(best) || !this._clearShot(game,aim)) return false;
-    if (!proj.fireAlly(origin,aim,this.color)) return false;
+    if (!Number.isFinite(best) || !this._fire(proj,game,.58)) return false;
     this.fireCd=rand(.78,1.22);
-    this.gunKick=1;
-    game.particles.muzzle(this.x,this.y,this.z-4,.58,this.color);
-    audio.allyLaser();
     return true;
   }
 
@@ -317,8 +336,9 @@ class Wingmate {
     this._scroll=game.terrain._scrollStep/Math.max(dt,.001);
     this.damageCooldown = Math.max(0, this.damageCooldown - dt);
     this.damageFlash = Math.max(0, this.damageFlash - dt);
-    if (this.hidden > 0) this.hp = Math.min(this.maxHp, this.hp + 11 * dt);
-    else if (this.danger <= 0 && this.targetedBy <= 0) this.hp = Math.min(this.maxHp, this.hp + 1.0 * dt);
+    if (this.danger>0 && !underPursuit(this,enemies.list)) this.danger=0;
+    this.recharge = Math.max(0,this.recharge-dt);
+    restoreShield(this,dt);
 
     if (this.hidden > 0) {
       this.hidden -= dt;
@@ -335,18 +355,19 @@ class Wingmate {
     const t = game.terrain.time;
     const d = this.def;
 
+    const defensive=this.danger>0 || this.hp<=this.maxHp*.35;
     if (this.state === 'form') {
       this.engageT -= dt;
       if (this.engageT <= 0) {
         this.engageT = rand(1.3, 3.0);
-        if (this.danger <= 0 && Math.random() < d.engageChance) {
+        if (!defensive && Math.random() < d.engageChance) {
           this.engaged = this._target(enemies, game);
           if (this.engaged) { this.state = 'engage'; this.engageDur = rand(2.2, 3.8); }
         }
       }
     } else {
       this.engageDur -= dt;
-      if (!this.engaged || !this.engaged.alive || this.engaged.dying || this.engaged.mesh.position.z>this.z-10 || this.engageDur <= 0 || this.danger > 0) {
+      if (!this.engaged || !this.engaged.alive || this.engaged.dying || this.engaged.mesh.position.z>this.z-10 || this.engageDur <= 0 || defensive) {
         this.state = 'form'; this.engaged = null;
       }
     }
@@ -368,10 +389,32 @@ class Wingmate {
       lag = d.pace;
     }
 
-    if (game.boss?.alive && this.state==='form' && !game.boss.offscreen) {
+    // Shift the escort screen towards the threatened flank.
+    if (d.role==='escort') {
+      const ally=game.wingmates.list.find(w=>w!==this && w.hidden<=0 && w.danger>0);
+      const anchor=ally ? .58*player.x+.42*ally.x : player.x;
+      const side=ally ? Math.sign(ally.x-player.x)||1 : player.x>114 ? -1 : 1;
+      const flank=clamp(anchor+side*(ally?16:34),-156,156);
+      const weight=ally ? .78 : this.state==='engage' ? .48 : .74;
+      tx+=(flank-tx)*weight;
+      ty+=((ally?ally.y:player.y)+7-ty)*weight;
+      lag=Math.max(lag,3.8);
+    } else if (d.role==='point') {
+      ty=Math.min(ty,this.state==='engage'?51:36);
+    } else {
+      ty=Math.max(ty,this.state==='engage'?38:44);
+    }
+    if (defensive) {
+      const side=d.role==='point'?-1:1;
+      tx=clamp(player.x+side*36+18*Math.sin(3*t+this.phase),-144,144);
+      ty=clamp(player.y+(d.role==='cover'?29:9)+10*Math.sin(t*2.7+this.phase),floorMin+6,84);
+      lag=4.5;
+    }
+
+    if (!defensive && game.boss?.alive && this.state==='form' && !game.boss.offscreen) {
       const hull=game.boss.segs?.[0]?.position ?? game.boss.pos();
-      const side=d.role==='point' ? -1 : 1;
       const escort=d.role==='escort';
+      const side=d.role==='point' || (escort && player.x>114) ? -1 : 1;
       const range=escort ? 34 : 70+14*Math.cos(t*1.7+this.phase);
       const anchor=escort ? player.x : hull.x*.52;
       tx=clamp(anchor+side*range,-148,148);
@@ -430,10 +473,13 @@ class Wingmate {
     const closing = clamp(game.terrain._scrollStep/Math.max(dt,.001)-this.vz,0,130);
     const line=game.terrain.wingLine(this.z,this._courseLine,closing*.12);
     const fork=this._fork(game);
+    // An escort can be far out over a bank on entry. Start the turn
+    // before the first shoulder, while still steering around local props.
+    const approach=!fork && !line && this._fork(game,clamp(closing*1.25,54,135));
     const evade=this._break;
     evade.cooldown-=dt;
     evade.remaining-=dt;
-    if (fork || line || avoidWeight>.12) evade.remaining=0;
+    if (fork || line || approach || avoidWeight>.12) evade.remaining=0;
     else {
       // The shooter may have flown past while its missile is still live.
       if (evade.cooldown<=0) {
@@ -463,6 +509,18 @@ class Wingmate {
       lag=10;
       avoidWeight=1;
     } else {
+      if (approach) {
+        tx=approach.x;
+        ty=approach.y;
+        tz=this.station;
+        lag=5.5;
+        avoidWeight=Math.max(avoidWeight,.56);
+      } else if (defensive || d.role==='escort') {
+        // Returning to a pilot exploring a side base must not drag the
+        // whole escort onto the outer face of a cliff.
+        const edge=route.halfWidth+12;
+        tx=clamp(tx,route.center-edge,route.center+edge);
+      }
       // Keep separation during converging attacks outside the corridor.
       for (const other of game.wingmates.list) {
         if (other===this || other.hidden>0) continue;
@@ -582,11 +640,22 @@ class Wingmate {
       ud.flapL.rotation.x = damp(ud.flapL.rotation.x, -pIn * 0.42 - rIn * 0.46, 12, dt);
       ud.flapR.rotation.x = damp(ud.flapR.rotation.x, -pIn * 0.42 + rIn * 0.46, 12, dt);
     }
+    if (ud.radar) ud.radar.rotation.y+=dt*(this.coverCd>.12 ? 8.5 : 2.8);
+    for (const plane of ud.canards) {
+      const pitch=clamp(.0034*this.vy+.0018*this.vx*plane.scale.x,-.34,.34);
+      plane.rotation.x=damp(plane.rotation.x,pitch,12,dt);
+    }
+    const brake=clamp(this.vz/32,0,1);
+    for (const flap of ud.airBrakes) {
+      flap.rotation.x=damp(flap.rotation.x,-.76*brake,10,dt);
+      flap.userData.glowMat.emissiveIntensity=.12+brake*1.6;
+    }
     if (ud.weaponPods) {
       this.gunKick = Math.max(0, (this.gunKick || 0) - dt * 11);
       for (const wp of ud.weaponPods) {
-        wp.slide.position.z = this.gunKick * 0.17;
-        wp.muzzle.scale.setScalar(0.48 + 0.65 * this.gunKick);
+        const recoil=wp===ud.weaponPods[this._barrel] ? 0 : this.gunKick;
+        wp.slide.position.z = recoil * 0.17;
+        wp.muzzle.scale.setScalar(0.48 + 0.65 * recoil);
         wp.coilMat.emissive.setHex(this.color);
         wp.muzzle.material.color.setHex(this.color);
       }
@@ -597,12 +666,13 @@ class Wingmate {
     this.fireCd -= dt;
     this.coverCd -= dt;
     // Use the current muzzle after steering, even for follow-up rounds.
+    const covering=this._cover(game,proj,this._scroll);
     const burst=this._burst;
     if (burst && (burst.delay-=dt)<=0) {
       burst.delay+=burst.gap;
       if (!this._pulse(burst.target,game,proj,.68) || --burst.left<=0) this._burst=null;
     }
-    if (this.fireCd<=0 && !this._burst && !this._cover(game,proj,this._scroll)) {
+    if (this.fireCd<=0 && !this._burst && !covering) {
       const tgt=this._target(enemies,game);
       if (tgt && this._pulse(tgt,game,proj)) {
         if (Math.random()<d.burstChance) {
@@ -615,37 +685,31 @@ class Wingmate {
     }
 
     this.bombCd -= dt;
-    if (this.bombCd <= 0) {
+    if (this.bombCd<=0 && !defensive && game.wingmates.bombDelay<=0) {
       const cluster = this._cluster(enemies);
       if (cluster && supportLane(game,this.mesh.position,cluster,0,0,2)) {
         this.bombCd = rand(d.bombCd[0], d.bombCd[1]);
         this.comms(game, 'bombRun', 2.0);
+        game.wingmates.bombDelay=3;
         game.allyBomb(cluster);
       } else this.bombCd = rand(2, 4);
     }
 
-    this._trySpecial(dt,enemies,proj,game);
+    if (!covering && !defensive) this._trySpecial(dt,enemies,proj,game);
 
     if (this.danger > 0) {
       this.danger -= dt;
       // The HUD marks a pursuer instantly. Ask for help only if it
       // survives the first pass. Never queue a call behind a long briefing.
-      if (!this.requestedCover && this.danger<7.45 && this.danger>2.6 &&
+      if (!this.requestedCover && this.danger<5.95 && this.danger>2.6 &&
           !game.hud.radioBusy && (this.danger<5 || game.flightRadio.canChat())) {
         this.requestedCover=!!this.comms(game,'danger',3);
       }
       this.marker.material.color.setHex(0xff3b52);
       this.marker.material.opacity = 0.65 + Math.sin(performance.now() * 0.02) * 0.35;
-      if (this.danger <= 0) {
-        this.marker.material.opacity = 0;
-        this.hp = Math.max(0, this.hp - 14);
-        if (this.hp <= 0) this.shotDown(game);
-        else {
-          this.hidden = rand(5, 7.5);
-          game.particles.impact(this.x, this.y, this.z, 'heavy', 0.9);
-          this.comms(game, 'retreat', 2.8);
-        }
-      }
+      // A pressure window expires harmlessly. Only actual impacts can
+      // force a withdrawal, even if the player left the chase unanswered.
+      if (this.danger<=0) { this.danger=0; this.marker.material.opacity=0; }
     } else if (this.targetedBy > 0) {
       this.marker.material.color.setHex(0xffc55a);
       this.marker.material.opacity = 0.25 + Math.sin(performance.now() * 0.018) * 0.14;
@@ -672,6 +736,11 @@ class Wingmate {
     this.marker.material.opacity=0;
     this.wp.set(this.x,this.y,this.z);
     this.coverCd=0;
+    this._barrel=0;
+    this.gunKick=0;
+    this._avoidBank=0;
+    this.engageT=0;
+    this.requestedCover=false;
     this.wpT=.35;
     this.vx=this.vy=this.vz=0;
     this._loopT=0;
@@ -702,13 +771,7 @@ class Wingmate {
   }
 
   _pulse(target,game,proj,size=.72) {
-    if (!this._track(target,game) || !proj.fireAlly(this.mesh.position,this._aim,this.color)) return false;
-    this.gunKick=1;
-    if (size>0) {
-      game.particles.muzzle(this.x,this.y,this.z-4.2,size,this.color);
-      audio.allyLaser();
-    }
-    return true;
+    return this._track(target,game) && this._fire(proj,game,size);
   }
 
   _trySpecial(dt,enemies,proj,game) {
@@ -718,11 +781,12 @@ class Wingmate {
     // Brief retry if the pass is empty or occluded, without a radio call.
     this.specialCd=1.2;
     if (d.special==='loopbomb') {
-      if (this.bombCd>=d.bombCd[0] || game.terrain.courseAt(this.z,52)) return;
+      if (game.wingmates.bombDelay>0 || this.bombCd>=d.bombCd[0] || game.terrain.courseAt(this.z,52)) return;
       const target=this._cluster(enemies);
       if (!target || !supportLane(game,this.mesh.position,target,0,0,2)) return;
       this._loopT=.9;
       this.bombCd=Math.max(this.bombCd,4);
+      game.wingmates.bombDelay=3;
       game.allyBomb(target);
     } else {
       const target=this._target(enemies,game);
@@ -750,15 +814,7 @@ class Wingmate {
   }
 
   _cluster(enemies) {
-    const near = enemies.list.filter((e) => e.alive && !e.dying && e.mesh.position.z > -250 && e.mesh.position.z < this.z-14);
-    if (near.length < 3) return null;
-    let cx = 0, cy = 0, cz = 0;
-    for (const e of near) { cx += e.mesh.position.x; cy += e.mesh.position.y; cz += e.mesh.position.z; }
-    const n = near.length;
-    const c = new THREE.Vector3(cx / n, cy / n, cz / n);
-    let tight = 0;
-    for (const e of near) if (e.mesh.position.distanceTo(c) < 46) tight++;
-    return tight >= 3 ? c : null;
+    return bombGroup(enemies.list,this.mesh.position,this._bombPoint);
   }
 }
 
@@ -772,10 +828,15 @@ export class Wingmates {
 
   reset() {
     this._killLineT=0;
+    this.bombDelay=0;
     this.chatTimer = rand(5, 9);
     this.eventTimer = rand(9, 14);
     for (const w of this.list) {
       w.danger = 0; w.hidden = 0; w.hp = w.maxHp; w._burst=null;
+      w.recharge=0;
+      w.fireCd=rand(.4,1.1);
+      w.bombCd=rand(...w.def.bombCd);
+      w.specialCd=rand(...w.def.specialCd)*.6;
       w._break.remaining=w._break.cooldown=0;
       w.damageCooldown = 0; w.damageFlash = 0; w.targetedBy = 0; w.lastDamage = ''; w.lastComms = {};
       w.marker.material.opacity = 0; w.mesh.visible = true; w.state = 'form'; w.engaged = null;
@@ -800,23 +861,20 @@ export class Wingmates {
     }
   }
 
-  onEnemyKilled(pos,enemy) {
-    for (const w of this.list) {
-      if (w.danger<=0 || w.hidden>0) continue;
-      const nearby=Math.hypot(pos.x-w.x,pos.y-w.y)<48 && Math.abs(pos.z-w.z)<75;
-      if (enemy?.forcedWingmate===w || (nearby && !this.game.terrain.traceCourse(pos,w.mesh.position))) {
-        w.danger = 0;
-        w.hp = Math.max(w.hp, 62);
-        w.marker.material.opacity = 0;
-        this.game.addScore(300);
-        this.game.hud.callout('WINGMATE SAVED', '✈', '#8bffb0');
-        if (w.requestedCover) w.comms(this.game, 'rescued', 2.8);
-        return;
-      }
-    }
+  onEnemyKilled(enemy,fromPlayer) {
+    const w=enemy?.forcedWingmate;
+    if (!w || w.danger<=0 || w.hidden>0) return;
+    w.danger=0;
+    w.marker.material.opacity=0;
+    if (!fromPlayer) return;
+    w.hp=Math.min(w.maxHp,w.hp+12);
+    this.game.addScore(300);
+    this.game.hud.callout('WINGMATE SAVED', '✈', '#8bffb0');
+    if (w.requestedCover) w.comms(this.game,'rescued',2.8);
   }
 
   update(dt, player, enemies, proj) {
+    this.bombDelay=Math.max(0,this.bombDelay-dt);
     for (const w of this.list) w.update(dt, player, enemies, proj, this.game);
 
     this.game.hud.setWingStatus(this._visible
@@ -840,19 +898,20 @@ export class Wingmates {
       const avail = this.list.filter((w) => w.danger <= 0 && w.hidden <= 0);
       if (avail.length) {
         const w = pick(avail);
-        w.danger = 8.5; w.state = 'form'; w.engaged = null;
+        w.danger = 7; w.state = 'form'; w.engaged = null;
         w.marker.material.opacity = 1;
         for (let i = 0; i < 2; i++) {
-          const pursuer = enemies.spawn('lancer', {
-            x: w.x + rand(-10, 10), y: w.y + rand(-4, 4), z: w.z - 28 - i * 12,
-            speed: 0.72 + i * 0.05, fireCd: 0.35 + i * 0.18,
+          // Leave room for the 48-unit muzzle safety limit and for the
+          // pilot to see and break the attack before the first volley.
+          const side=i?1:-1;
+          enemies.spawn('lancer', {
+            side, x:clamp(w.x+side*27,-140,140), y:clamp(w.y+side*8,12,76),
+            z:w.z-122-i*23, speed:.72, fireCd:.82+i*.68,
+            forcedWingmate:w, allyTarget:w,
           });
-          pursuer.forcedWingmate = w;
-          pursuer.allyTarget = w;
-          pursuer.allyTargetT = 9.0;
         }
         w.requestedCover=false;
-        this.game.hud.alert('⚠ WINGMATE IN DANGER', 1.6);
+        this.game.hud.alert(`⚠ COVER ${w.name} · AMBER CHEVRONS`, 1.8);
       }
     }
   }

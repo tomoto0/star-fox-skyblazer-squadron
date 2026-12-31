@@ -50,7 +50,7 @@ export class Hud {
       threatLayer: $('threat-indicators'), incoming: $('incoming-shot'),
       dlg: $('dialogue'), dlgImg: $('dlg-img'), dlgName: $('dlg-name'), dlgControl: $('dlg-control'), dlgText: $('dlg-text'),
       retNear: $('reticle-near'), retFar: $('reticle-far'), lockLayer: $('lock-markers'),
-      killPopups: $('kill-popups'),
+      outpost: $('outpost-tag'), killPopups: $('kill-popups'),
       chargeRing: $('charge-ring'), chargeArc: $('charge-arc'),
       hurt: $('hurt-flash'), white: $('white-flash'), vignette: $('vignette'),
       perfBadge: $('perf-badge'), contextLost: $('context-lost-banner'),
@@ -525,6 +525,20 @@ export class Hud {
     if (isKill) this._killTickT = t; else this._hitTickT = t;
   }
   /** Floating Star Fox-style score/close-kill/counter popup right at the target's screen position */
+  outpost(site,screen) {
+    const el=this.el.outpost;
+    if(!screen || screen.x<52 || screen.y<64 || screen.x>innerWidth-52 || screen.y>innerHeight){
+      if(!el.hidden)el.hidden=true;
+      return;
+    }
+    const lift=clamp(innerHeight*12/(10-site.mesh.position.z),39,118);
+    el.hidden=false;
+    el.style.left=`${Math.round(screen.x)}px`;
+    el.style.top=`${Math.round(screen.y-lift)}px`;
+    if(el.firstElementChild.textContent!==site.mesh.name)el.firstElementChild.textContent=site.mesh.name;
+    el.lastElementChild.style.transform=`scaleX(${site.hp/site.maxHp})`;
+  }
+
   killPop(screen, points, tag = '', style = '') {
     const layer = this.el.killPopups;
     if (!layer || !screen) return;

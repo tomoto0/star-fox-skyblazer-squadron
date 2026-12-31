@@ -34,6 +34,30 @@ iPhone では Safari で開き、共有メニューから「ホーム画面に�
 
 **中断と離脱は異なります。** Wave 5、10、15、20、25 のクリア後に中断すると、次回は Continue から次の Wave に進めます。撃墜、新規出撃、離脱の確定で中断データは消えます。購入履歴、クリア記録、ランキングは残ります。レーザーは各 Wave の開始時に初期状態に戻ります。
 
+### 僚機の役割と救援
+
+| 僚機 | 飛行と支援 |
+| --- | --- |
+| VEGA | 低空から左右に切り込み、撃破間近の敵を連射で仕留めます。 |
+| NOVA | 自機の側面を守り、仲間に向かうミサイルを通常射撃の合間にも迎撃します。 |
+| KIT | 高い位置から上空の敵を狙います。敵が3機以上密集すると、旋回しながら爆撃することがあります。 |
+
+「COVER」と僚機名が表示されたら、琥珀色の二重矢印に挟まれた追手を狙います。自分で1機撃破すると300点、救援した僚機はHPが最大12回復します。仲間が追手を倒した場合も包囲は解けます。僚機の援護射撃や爆撃では自機のコンボや撃破時のHP回復は発動しません。
+
+僚機は自分を狙う弾や生物との接触でダメージを受けます。被弾後4秒経ち、追跡もロックも受けていない間にHPがゆっくり回復します。HPが35％以下になると深追いをやめ、尽きるといったん離脱して修理後に再合流します。
+
+### 岸壁の隠し基地
+
+各 Wave の両側に、通常ルートから少し外れた破壊目標があります。岩の間に光る琥珀色の菱形が目印です。基地側に機体を寄せ、遮蔽物の切れ目からレーザーか C のミサイルを当てます。近くでボムを起爆する方法もあります。基地を見送ってもクリアできます。
+
+| 施設 | 目印 | 基本得点 |
+| --- | --- | ---: |
+| Radar Relay | 回転する反射板 | 1,800 |
+| Cliff Battery | 予告発光して斉射する連装砲 | 2,200 |
+| Arms Depot | 3 区画の弾薬ラック。破壊時に誘爆 | 2,600 |
+
+基本得点には通常敵と同じ Wave 補正と得点アップグレードが適用されます。破壊後も岸壁と基礎には衝突判定が残ります。
+
 ## 開発環境
 
 Node.js 20.19 以上、npm、WebGL 2 対応ブラウザを用意し、リポジトリのルートで実行します。
@@ -67,6 +91,8 @@ The [store bundler](server/bundles.mjs) strips `serverOnly:` from both browser b
 | --- | --- |
 | 起動、画面、セーブ | [映像](opening.js)・[起動](src/main.js)・[出撃メニュー](src/ui/sortie.js)・[保存形式](src/game/checkpoints.js) |
 | 進行、敵、衝突 | [ゲーム本体](src/game/game.js)・[Wave 台本](src/game/waves.js)・[機体とボス](src/entities/)・[接触判定](src/game/contact.mjs) |
+| 僚機 | [行動と救援](src/entities/wingmates.js)・[照準と被弾](src/game/support.mjs)・[機体別の装備](src/refit/wingEquipment.mjs) |
+| 隠し基地 | [配置と射線](src/world/outpostPlan.mjs)・[3D モデル](src/world/outpostMesh.mjs)・[戦闘と破壊](src/world/outposts.mjs) |
 | 景観、コース | [地形](src/world/terrain.js)・[通過ルート](src/world/course.mjs)・[地形メッシュ](src/world/landforms.mjs)・[空](src/world/skyMeshes.mjs) |
 | 英語の無線と効果音 | [優先順位](src/core/flightRadio.mjs)・[状況別の台詞](src/core/fieldLines.mjs)・[撃墜時の抽選](src/core/radio.mjs)・[音声処理](src/core/audio.js) |
 | サーバーとテスト | [HTTP](server.mjs)・[API](server/api.mjs)・[テスト](tools/tests/) |

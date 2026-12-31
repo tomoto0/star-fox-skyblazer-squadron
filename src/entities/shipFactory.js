@@ -1,4 +1,5 @@
 import { scanBar } from '../world/relay.mjs';
+import { foreplane, noseAssembly, scanner, splitFin } from '../refit/wingEquipment.mjs';
 import { platform } from '../refit/battalion.mjs';
 import { clone as cloneRig } from 'three/addons/utils/SkeletonUtils.js';
 import { proximityMine } from '../refit/ordnance.mjs';
@@ -801,7 +802,8 @@ export function buildArwing(opts = {}) {
   hull.add(stripe);
 
   // Sculpted shoulder G-Diffuser intakes + glowing cooling fins + articulated dorsal air-brakes!
-  const airBrakes = [];
+  const airBrakes = [], canards=[];
+  let radar=null;
   for (const s of [-1, 1]) {
     const intake = taperBox(0.48, 0.48, 0.72, 0.70, 2.65, DARKNAVY, { map: shipArmorTex, topPinch: 0.82 });
     intake.position.set(s * 1.15, 0.06, 1.45);
@@ -832,16 +834,9 @@ export function buildArwing(opts = {}) {
   hull.add(noseMid);
   mount(hull, 'Sightline', 0, .246, -3.586);
   const noseTipLen = variant === 'hunter' ? 3.7 : 2.95;
-  const noseCone = cone(0.48, noseTipLen, 8, BODY, { map: hullTex, flat: true });
-  noseCone.rotation.x = -Math.PI / 2;
-  noseCone.rotation.y = Math.PI / 4;
-  noseCone.position.set(0, -0.05, -4.82 - noseTipLen * 0.46);
-  hull.add(noseCone);
-  const noseCap = cone(0.17, 1.12, 8, WING, { flat: true });
-  noseCap.rotation.x = -Math.PI / 2;
-  noseCap.rotation.y = Math.PI / 4;
-  noseCap.position.set(0, -0.05, -4.82 - noseTipLen * .96 + .41);
-  hull.add(noseCap);
+  const nose=noseAssembly(noseTipLen+.16,BODY,WING,ENG);
+  nose.position.set(0,-.035,-4.74);
+  hull.add(nose);
   for (const s of [-1, 1]) {
     const nStripe = box(0.13, 0.13, 2.1, WING, { flat: true });
     nStripe.position.set(s * 0.54, 0.14, -3.62);
@@ -896,18 +891,22 @@ export function buildArwing(opts = {}) {
       mount(hull,'Strake',s*.471,.927,1.991,s).rotation.z=-s*.18;
     }
   } else if (variant === 'escort') {
-    const radDome = cyl(0.72, 0.86, 0.28, 12, BODY, { map: hullTex, flat: true });
+    const radDome = cyl(0.72, 0.86, 0.28, 32, BODY, { map: hullTex, flat: true });
     radDome.position.set(0, 1.06, 1.65);
     hull.add(radDome);
     mount(hull,'Radome',0,1.17,1.65).rotation.x=-Math.PI/2;
-    const radRing = new THREE.Mesh(new THREE.TorusGeometry(0.78, 0.07, 5, 14), toonMat(0x143022, { emissive: ENG, emissiveIntensity: 1.6, flat: true }));
+    const radRing = new THREE.Mesh(new THREE.TorusGeometry(0.78, 0.07, 8, 36), toonMat(0x143022, { emissive: ENG, emissiveIntensity: 1.6, flat: true }));
     radRing.rotation.x = Math.PI / 2;
     radRing.position.set(0, 1.08, 1.65);
     hull.add(radRing);
+    radar=new THREE.Group();
+    radar.position.set(0,1.37,1.65);
+    radar.add(scanner(WING));
+    hull.add(radar);
   } else if (variant === 'ace') {
     for (const s of [-1, 1]) {
       mount(hull,'Ramjet',s*.68,.926,2.35,s);
-      const topNoz = cyl(0.18, 0.22, 0.26, 8, 0xfff4c2, { emissive: ENG, emissiveIntensity: 2.1 });
+      const topNoz = cyl(0.18, 0.22, 0.26, 20, 0xfff4c2, { emissive: ENG, emissiveIntensity: 2.1 });
       topNoz.rotation.x = Math.PI / 2;
       topNoz.position.set(s * 0.68, 0.95, 3.45);
       hull.add(topNoz);
@@ -1058,7 +1057,7 @@ export function buildArwing(opts = {}) {
     gunBarrel.position.set(1.42, -0.26, -1.35 - gunLen * 0.24);
     wg.add(gunBarrel);
     const coilMat = toonMat(0x143028, { emissive: isRival ? 0xff4d6d : 0x54ff9e, emissiveIntensity: 1.25, flat: true });
-    const gunCoil = new THREE.Mesh(new THREE.TorusGeometry(0.20, 0.055, 5, 10), coilMat);
+    const gunCoil = new THREE.Mesh(new THREE.TorusGeometry(0.20, 0.055, 7, 20), coilMat);
     gunCoil.position.set(1.42, -0.26, -2.05);
     wg.add(gunCoil);
     const muzzle = glowSprite(isRival ? 0xff4d6d : 0x72ffbe, 0.65, 0.78);
@@ -1101,9 +1100,8 @@ export function buildArwing(opts = {}) {
     wg.add(tip);
     wg.userData.fin = tip;
     if (variant === 'ace') {
-      const lowerTip = taperBox(0.22, 1.35, 0.18, 1.10, 0.96, DARKWING, { topPinch: 0.65 });
-      lowerTip.position.set(span - 0.16, -0.56, tipZ + 0.15);
-      lowerTip.rotation.z = 0.58;
+      const lowerTip=splitFin(WING,DARKWING);
+      lowerTip.position.set(span-.18,0,tipZ);
       wg.add(lowerTip);
     }
     const nav = glowSprite(sign > 0 ? 0x42ff82 : 0xff4d66, 1.0, 0.88);
@@ -1136,12 +1134,21 @@ export function buildArwing(opts = {}) {
   // Hunter (VEGA) extra forward nose canards + Rival Thorne Wolfen-grade interceptor blades & crimson intakes
   if (variant === 'hunter' || isRival) {
     for (const s of [1, -1]) {
-      const canard = taperBox(1.55, 0.12, 1.20, 0.14, 0.78, WING, { flat: true });
-      canard.position.set(s * 1.08, -0.08, -3.18);
-      canard.rotation.y = s * -0.45;
-      canard.rotation.z = s * 0.15;
-      hull.add(canard);
-      if (variant === 'hunter') {
+      if (isRival) {
+        const canard=taperBox(1.55,.12,1.20,.14,.78,WING,{flat:true});
+        canard.position.set(s*1.08,-.08,-3.18);
+        canard.rotation.y=-s*.45;
+        canard.rotation.z=s*.15;
+        hull.add(canard);
+      } else {
+        const pivot=new THREE.Group();
+        pivot.position.set(s*.45,-.055,-3.34);
+        pivot.rotation.order='ZXY';
+        pivot.rotation.z=s*.156;
+        pivot.scale.x=s;
+        pivot.add(foreplane(WING));
+        canards.push(pivot);
+        hull.add(pivot);
         const sensor=mount(hull,'Pitot',s*1.126,.034,-3.029,s);
         sensor.scale.set(s*.75,.66,.649);
         sensor.rotation.y=-s*.212;
@@ -1176,11 +1183,11 @@ export function buildArwing(opts = {}) {
     return anchor;
   }
   const tipL = trailAnchor(wingL), tipR = trailAnchor(wingR);
-  const noseAnchor = new THREE.Object3D(); noseAnchor.position.set(0, -0.02, -7.85); g.add(noseAnchor);
+  const noseAnchor = new THREE.Object3D(); noseAnchor.position.set(0, -.035, -4.90-noseTipLen); g.add(noseAnchor);
 
   g.userData = {
     engineGlow: glowGroup, engineGlows, enginePetals, enginePlumes, turbineRing, tailplanes,
-    wingL, wingR, flapL, flapR, airBrakes, weaponPods,
+    wingL, wingR, flapL, flapR, airBrakes, weaponPods, radar, canards,
     tipL, tipR, noseAnchor, hull,
   };
   return g;

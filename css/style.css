@@ -221,6 +221,12 @@ body { font-family: 'Nunito', 'Exo 2', sans-serif; user-select: none; -webkit-us
 .reticle.hit-tick { stroke: #fff4b8; filter: drop-shadow(0 0 10px rgba(255,215,90,1)); }
 .reticle.kill-tick { stroke: #ff6248; filter: drop-shadow(0 0 14px rgba(255,80,40,1)); }
 
+#outpost-tag {
+  position:absolute; pointer-events:none; z-index:5; transform:translate(-50%,-100%);
+  background:#110e1dda; color:#ffe4a3; padding:3px 7px 6px; border-radius:4px;
+  white-space:nowrap; font:800 12px/1.2 'Exo 2', sans-serif; letter-spacing:1px;
+}
+#outpost-tag i { position:absolute; left:0; bottom:0; width:100%; height:3px; background:#ffb339; transform-origin:left; }
 #kill-popups { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 6; }
 .kill-pop {
   position: absolute; left: 0; top: 0; transform: translate(-50%, -50%);
@@ -1455,6 +1461,8 @@ body.touch-device #bomb-prompt .bp-key { display: none; }
 
 
 /* ---------- v56 lightweight perf HUD, counter/intercept pops & recovery ---------- */
+.kill-pop.outpost-pop { color:#fff1b7; text-shadow:0 2px 5px #180900, 0 0 12px #ed6229; }
+.kill-pop.outpost-pop small { color:#ffcf61; background:#150e1be0; padding:3px 6px; border-radius:4px; font-size:12px; letter-spacing:1px; }
 .kill-pop.counter-kill {
   color: #9effef;
   text-shadow: 0 0 18px rgba(72, 245, 224, 1), 0 2px 6px rgba(0, 0, 0, .92);

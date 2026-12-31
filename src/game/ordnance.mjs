@@ -135,13 +135,18 @@ export function supportLane(game,origin,aim,flight,scroll,pad=0) {
 export function clipWorldShot(game, shot, pad=0) {
   const a=shot.previous, b=shot.mesh.position, scroll=game.terrain._scrollStep;
   let limit=1, surface=0;
-  game.forEachWorldObstacle((x,y,z,r,h,_damage,_mesh,metal)=>{
+  shot.outpost=null;
+  game.forEachWorldObstacle((x,y,z,r,h,_damage,obstacle,metal)=>{
     const t=wallTime(a,b,x,y,z,r+pad,h+pad,scroll);
-    if (t<=limit) {limit=t;surface=metal ? 2:1;}
+    if (t<=limit) {
+      limit=t;
+      surface=metal ? 2:1;
+      shot.outpost=obstacle?.isOutpost ? obstacle : null;
+    }
   }, Math.min(a.z+scroll,b.z)-pad, Math.max(a.z+scroll,b.z)+pad);
   shot.until=limit;
   const course=game.terrain.traceCourse(a,b,pad,true,limit,shot);
-  if (course) return course.metal ? 2:1;
+  if (course) {shot.outpost=null;return course.metal ? 2:1;}
   if (surface) b.lerpVectors(a,b,limit);
   return surface;
 }

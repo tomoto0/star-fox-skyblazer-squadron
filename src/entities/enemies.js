@@ -119,7 +119,21 @@ function bracketTexture(style = 'corner') {
   ctx.clearRect(0, 0, 128, 128);
   ctx.strokeStyle = '#ffffff';
   ctx.lineCap = 'square';
-  if (style === 'lock') {
+  if (style === 'pursuit') {
+    // Double chevrons on the attacking craft, not on the pilot to save.
+    // Leave the centre and all four green lock corners unobstructed.
+    ctx.lineWidth=6;
+    ctx.lineJoin='round';
+    for (const s of [-1,1]) {
+      for (const x of [44,57]) {
+        ctx.beginPath();
+        ctx.moveTo(64+s*x,48);
+        ctx.lineTo(64+s*(x-12),64);
+        ctx.lineTo(64+s*x,80);
+        ctx.stroke();
+      }
+    }
+  } else if (style === 'lock') {
     ctx.lineWidth = 7;
     const m = 14, len = 28;
     ctx.beginPath();
@@ -855,12 +869,20 @@ export class Enemies {
         }
       }
 
-      if (!selfZ) {
+      const pursues=e.type==='lancer' && e.forcedWingmate;
+      if (pursues) {
+        // Two scripted interceptors hold separate firing lanes, even on
+        // boost. Never slide behind their own target or fire backwards.
+        const w=e.forcedWingmate;
+        p.z=damp(p.z,w.z-98-e.side*13-(scroll-46)*.22,2.1,dt);
+        e.x0=damp(e.x0,clamp(w.x+e.side*28,-135,135),2.3,dt);
+        e.y0=damp(e.y0,clamp(w.y+e.side*7,11,71),2.1,dt);
+      } else if (!selfZ) {
         p.z += scroll * dt * e.speed * zRate + (e.type === 'turret' || e.ground ? 0 : 7 * dt * zRate);
       }
 
       // Actively converge airborne fighters into the player's close forward sightline
-      if (!e.ground && !selfZ && p.z < -36 && e.type!=='siegecarrier' && e.type!=='dreadwing') {
+      if (!pursues && !e.ground && !selfZ && p.z < -36 && e.type!=='siegecarrier' && e.type!=='dreadwing') {
         const wantX = clamp(player.x + e.flankOffset, -120, 120);
         const wantY = clamp(player.y + e.yOffset, 10, 74);
         e.x0 = damp(e.x0, wantX, e.lingering ? 0.88 : 0.58, dt);
@@ -1074,6 +1096,22 @@ export class Enemies {
           break;
         }
         case 'lancer': {
+          if (pursues) {
+            const w=e.forcedWingmate;
+            p.x=damp(p.x,e.x0+8*Math.sin(e.age*2.7+e.phase),4.8,dt);
+            p.y=damp(p.y,e.y0+6*Math.cos(e.age*2.1+e.phase),4.2,dt);
+            e.mesh.lookAt(w.mesh.position);
+            e.mesh.rotation.z=clamp((p.x-e.x0)*.045,-.7,.7);
+            e.fireCd-=dt;
+            if (e.fireCd<=0 && w.danger>.95) {
+              if (this.terrain?.traceCourse(p,w.mesh.position,1)) e.fireCd=.22;
+              else {
+                this._aimedShot(e,player,proj,'homing',.45);
+                e.fireCd=2.15;
+              }
+            }
+            break;
+          }
           // Razor wing-over slash cutting diagonally across the nose, snapping a full roll on pull-out!
           const enter = clamp(e.age * 0.92, 0, 1);
           const prevX = p.x, prevY = p.y;
@@ -2807,7 +2845,7 @@ export class Enemies {
     g.add(hpBg);
 
     e.mesh.add(g);
-    e.marker = { g, frame, lock, hpBg, hpFill, boxSize, profile: p };
+    e.marker = { g, frame, lock, hpBg, hpFill, boxSize, profile: p, pursuit:false };
   }
 
   _updateMarker(e, player, game) {
@@ -2824,10 +2862,14 @@ export class Enemies {
     const isLocked = game._isLocked ? game._isLocked(e) : (game._chargeLock?.ref === e);
     const imminent = e.fireCd < 0.45 && z > -265 && z < -30;
     const t = e.age;
-    const base = m.profile.color;
-    const col = isLocked ? 0x5effa8 : imminent ? 0xff2845 : base;
+    const pursuit=e.forcedWingmate?.danger>0;
+    if (pursuit!==m.pursuit) {
+      m.frame.material.map=bracketTexture(pursuit?'pursuit':m.profile.style);
+      m.pursuit=pursuit;
+    }
+    const col=pursuit ? 0xffb934 : isLocked ? 0x5effa8 : imminent ? 0xff2845 : m.profile.color;
     m.frame.material.color.setHex(col);
-    m.frame.material.opacity = isLocked ? 0.18 : imminent ? 0.94 : 0.48;
+    m.frame.material.opacity=pursuit ? .96 : isLocked ? .18 : imminent ? .94 : .48;
     const pulse = 1 + (imminent ? Math.sin(t * 20) * 0.12 : 0);
     m.frame.scale.set(m.boxSize * pulse, m.boxSize * pulse, 1);
 
@@ -2884,7 +2926,11 @@ export class Enemies {
       e.allyTarget = e.forcedWingmate;
       e.allyTargetT = 0.25;
     } else {
-      if (e.forcedWingmate && e.forcedWingmate.danger <= 0) e.forcedWingmate = null;
+      if (e.forcedWingmate) {
+        e.forcedWingmate=e.allyTarget=null;
+        e.allyTargetT=2;
+        e.fireCd=Math.max(e.fireCd,.85);
+      }
       if (e.allyTarget && (!valid(e.allyTarget) || e.allyTarget.targetedBy>=1 ||
           e.mesh.position.z>e.allyTarget.z-46)) {
         e.allyTarget=null;

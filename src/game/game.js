@@ -1,5 +1,6 @@
 import { CRUISE as BASE_SCROLL, advanceDrive, resetDrive } from './drive.mjs';
 import { ramDistance, resolveObstacle, WingSweep } from './contact.mjs';
+import { supportDamage } from './support.mjs';
 import { incomingShot, closestSquared, intercepts, clipWorldShot, detonateCharge } from './ordnance.mjs';
 import { briefings, radio, lossCall, lessons, lessonHint, lessonCue } from '../core/radio.mjs';
 import { FlightRadio } from '../core/flightRadio.mjs';
@@ -37,6 +38,7 @@ import { Pickups } from '../entities/pickups.js';
 import { Wingmates } from '../entities/wingmates.js';
 import { RivalDuel } from '../entities/rival.js';
 import { BOSS_BY_WAVE } from '../entities/bosses.js';
+import { Outposts } from '../world/outposts.mjs';
 import { HazardField } from '../world/hazards.mjs';
 import { WAVES, FINAL_WAVE, FREE_THROUGH } from './waves.js';
 import { createEmptyRanks, computeBuildStats, rollUpgradeChoices, formatUpgradeBadges } from './upgrades.js';
@@ -118,6 +120,7 @@ export class Game {
     this.waterMirror = new WaterMirror();
     this.terrain.reflectSky(this.sky.uniforms);
     this.hazards = new HazardField(this.scene);
+    this.outposts = new Outposts();
     this.props = new Props(this.scene, this);
     this.atmosphere = new Atmosphere(this.scene);
     this.particles = new Particles(this.scene);
@@ -496,6 +499,7 @@ export class Game {
   }
 
   _returnToTitle() {
+    this.outposts.clear();
     this.terrain.endCourse();
     this.hud.setCourse(null);
     this.movie?.reset();
@@ -582,7 +586,6 @@ export class Game {
         }
       }
     }
-    if (pos) this.wingmates.onEnemyKilled(pos,e);
   }
   _breakCombo() {
     if (this.combo >= 2) this.hud.setCombo(0);
@@ -665,6 +668,7 @@ export class Game {
     this._wreck?.destroy();
     this._wreck=null;
     this.hazards.clear();
+    this.outposts.clear();
     this._pendingClear = null;
     if (this.rival.active) this.rival.end();
   }
@@ -711,11 +715,13 @@ export class Game {
     this._resetWeapons();
     this._breakCombo();
     this._applyZone(spec.zone, n === 1 ? 0 : 3, n);
+    this.outposts.begin(n,spec);
+    this._candidatesFrame = -1;
     for (const wing of this.wingmates.list) wing.formUp(this);
     this.hud.clearDialogue();
     this.hud.setCourse(null);
     // Clear the opening label before a boosted pilot reaches the first trap.
-    this.hud.banner(`WAVE ${n}`, courseName(n).toUpperCase(),spec.zone.frontier && !spec.boss ? 1.12 : 2.6);
+    this.hud.banner(`WAVE ${n}`, courseName(n).toUpperCase(),spec.boss ? 2.6 : 1.12);
     this.hud.hideBoss();
     this.input.setTouchEnabled(true);
     this.lessonIndex=0;
@@ -1269,6 +1275,7 @@ export class Game {
     // Every credited kill shares one loot roll, including wingmate fire.
     const wipe = this.enemies.noteSquadKill(e);
     this._dropLoot(e, !!wipe);
+    this.wingmates.onEnemyKilled(e,fromPlayer);
     if (fromPlayer) {
       this._onKill(pos, e);
       this.hud.hitConfirm(true);
@@ -1336,8 +1343,7 @@ export class Game {
     this.particles.bombBlast(pos.x, pos.y, pos.z, 0.85);
     this.debris.burst(pos.x, pos.y, pos.z, { count: 5, scale: 1.15, speed: 1.2 });
     this.shake = Math.min(this.shake + 0.7, 1.6);
-    this._areaDamage(pos, 66, 6, true);
-    this.wingmates.reportKill();
+    this._areaDamage(pos, 66, 6, false);
   }
 
   /** Late waves add crossfire and homing weapons. Taper single-hit scaling after Wave 6. */
@@ -1475,13 +1481,19 @@ export class Game {
     this._wasBraking = isBrake;
   }
 
+  _aimDistance(candidate,reticle) {
+    const pos=candidate.pos(),screen=this._toScreen(pos);
+    if(!screen)return Infinity;
+    // A large battery can fill the reticle while its centre is off to one side.
+    const radius=candidate.ref.isOutpost ? innerHeight*7/(this.camera.position.z-pos.z) : 0;
+    return Math.max(0,Math.hypot(screen.x-reticle.x,screen.y-reticle.y)-radius);
+  }
+
   _findAimAssistTarget(farScreen) {
     if (!farScreen) return null;
     let best = null, bestD = 145;
     for (const c of this._lockCandidates()) {
-      const s = this._toScreen(c.pos());
-      if (!s) continue;
-      const d = Math.hypot(s.x - farScreen.x, s.y - farScreen.y);
+      const d = this._aimDistance(c,farScreen);
       if (d < bestD) { bestD = d; best = c; }
     }
     return best;
@@ -1534,6 +1546,7 @@ export class Game {
     this._candidatesFrame = this._frameNum;
     const out = this._candidatesCache;
     out.length = 0;
+    this.outposts.targets(out,this.player);
     for (const e of this.enemies.list) {
       if (!e.dying && !e.screened && e.mesh.position.z > -330 && e.mesh.position.z < -24) {
         out.push({ pos: () => e.mesh.position, alive: true, ref: e });
@@ -1576,9 +1589,7 @@ export class Game {
       let best = null, bestD = 170;
       for (const c of this._lockCandidates()) {
         if (this._isLocked(c.ref)) continue;
-        const s = this._toScreen(c.pos());
-        if (!s) continue;
-        const d = Math.hypot(s.x - farScreen.x, s.y - farScreen.y);
+        const d = this._aimDistance(c,farScreen);
         if (d < bestD) { bestD = d; best = c; }
       }
       if (best) {
@@ -1662,6 +1673,7 @@ export class Game {
   forEachWorldObstacle(cb, near, far) {
     this.terrain.forEachObstacle(cb,near,far);
     this.props.forEachObstacle(cb,near,far);
+    this.outposts.forEachObstacle(cb,near,far);
   }
 
   // Stop at the first solid face before checking proximity fuses. Sweeping
@@ -1675,7 +1687,7 @@ export class Game {
     }
     if (shot.target?.alive && sweptContact(a,b,shot.target.pos(),7,b)) hit=true;
     if (this.boss?.alive && this.boss.hitLaser(a,b,bossReach)) hit=true;
-    if (hit) return 'target';
+    if (hit || shot.outpost?.alive) return 'target';
     if (wall) this._wallSound(wall,b);
     if (wall===2) this.particles.structureHit(b.x,b.y,b.z,1.3);
     if (wall===1) this.particles.terrainChip(b.x,b.y,b.z,this.zone.id,1.12);
@@ -1720,6 +1732,11 @@ export class Game {
           consumed = true;
           break;
         }
+      }
+      if (!consumed && b.outpost?.alive) {
+        this._recordHit();
+        this.outposts.hit(this,b.outpost,b.dmg*(this.build?.heavyDmgMul??1),bp);
+        consumed = true;
       }
       if (!consumed && this.boss?.alive) {
         const hit = this.boss.hitLaser(b.previous, bp, 1.8);
@@ -1840,6 +1857,10 @@ export class Game {
             break;
           }
         }
+        if (!hitCounter && b.outpost?.alive) {
+          this.outposts.hit(this,b.outpost,5.5*refMul,bp);
+          hitCounter = true;
+        }
         if (!hitCounter && this.boss?.alive) {
           const hit = this.boss.hitLaser(b.previous,bp,2.8);
           if (hit) {
@@ -1919,7 +1940,7 @@ export class Game {
       // boost turn. A fast round can cross the entire ship in one tick.
       if (intercepts(b.previous,b.mesh.position,w.previous,w.mesh.position,(b.radius ?? .9)+3.4,b.until)) {
         b.active = false; b.mesh.visible = false; b.targetWingmate = null;
-        const damage = b.radius > 1.5 ? 12 : 7;
+        const damage = supportDamage(b.btype,b.radius);
         if (w.takeDamage(damage, this, b.btype)) {
           const bp = b.mesh.position;
           this.particles.impact(bp.x, bp.y, bp.z, b.btype, 0.8);
@@ -2006,6 +2027,7 @@ export class Game {
 
   /* ================= all-range rival duel (2-tier escalating) ================= */
   startRivalDuel(afterWave, tier = 1) {
+    this.outposts.clear();
     this.terrain.endCourse();
     this.hud.clearDialogue();
     this.hud.setCourse(null);
@@ -2034,6 +2056,7 @@ export class Game {
   }
 
   _areaDamage(center, radius, dmg, fromPlayer) {
+    if(fromPlayer)this.outposts.blast(this,center,radius,dmg);
     for (const e of [...this.enemies.list]) {
       if (e.dying) continue;
       if (center.distanceTo(e.mesh.position) < radius + e.radius) {
@@ -2111,6 +2134,7 @@ export class Game {
 
   _spawnBoss(name) {
     this.hazards.clear();
+    this.outposts.clear();
     this.terrain.endCourse();
     this.hud.setCourse(null);
     this.bossSpawned = true;
@@ -2155,6 +2179,7 @@ export class Game {
     if (this.state !== 'playing') return;
     this.state = 'waveclear';
     this.hazards.clear();
+    this.outposts.clear();
     this.hud.clearDialogue();
     this.hud.setCourse(null);
     this.input.setTouchEnabled(false);
@@ -2526,6 +2551,7 @@ export class Game {
         this.wingSweep.start(dt);
         this.player.update(dt, this.input, this);
         this.wingSweep.end();
+        this.outposts.update(this,dt,audio);
         this._updateWeapons(dt);
       }
       this.enemies.update(dt, scroll, this.player, this.proj, this);
@@ -2715,6 +2741,8 @@ export class Game {
       if (s) lockPos.push(s);
     }
     this.hud.locks(lockPos);
+    const focus=this.outposts.focus;
+    this.hud.outpost(focus,focus && this._toScreen(focus.mesh.position));
 
     // Off-screen threat edge indicators (flanking attackers & incoming homing/heavy rounds)
     const W = innerWidth, H = innerHeight, pad = 34;

@@ -47,3 +47,65 @@ export function chooseBreak(wing,rounds,scroll,floorMin,plan) {
   }
   return soon<.62;
 }
+
+// A lock is real only while a pursuer can still act. Neutralising the pair
+// via scenery or friendly fire must not award a rescue to the player.
+export function underPursuit(wing,list) {
+  return list.some(e=>e.forcedWingmate===wing && e.alive && !e.dying);
+}
+
+export function supportDamage(type,radius) {
+  if (type==='rail' || type==='superwave') return 15;
+  if (radius>1.5) return 12;
+  if (['missile','homing','torpedo','swarm','pursuit'].includes(type)) return 10;
+  return 7;
+}
+
+export function restoreShield(wing,dt) {
+  const repairing=wing.hidden>0;
+  if (!repairing && (wing.danger>0 || wing.targetedBy>0 || wing.recharge>0)) return;
+  wing.hp=Math.min(wing.maxHp,wing.hp+(repairing?11:.65)*dt);
+}
+
+// Lower scores win. A pilot in distress is a higher priority than a
+// convenient second shot at a contact another wing is already engaging.
+export function targetCost(wing,e) {
+  const p=e.mesh.position,role=wing.def.role;
+  const rescue=e.allyTarget && e.allyTarget!==wing && e.allyTarget.hidden<=0;
+  const delta=p.y-wing.y;
+  let cost=Math.hypot(p.x-wing.x,delta)+(wing.z-p.z)*.45;
+  if (rescue) cost-=(role==='escort'?67:31)+(e.allyTarget.danger>0?42:0);
+  if (role==='point') {
+    if (e.hp<=3) cost-=24;
+    if (p.y<34) cost-=12;
+  } else if (role==='cover') {
+    if (!rescue && p.y<18) return Infinity;
+    if (p.y>=42) cost-=21;
+  }
+  return cost;
+}
+
+// Choose the tightest local group instead of averaging unrelated flights.
+// Only run on a ready bomb rack. Reuse the caller's point for every pass.
+export function bombGroup(list,origin,out) {
+  const eligible=e=>e.alive && !e.dying && e.mesh.position.z> -250 &&
+    e.mesh.position.z<origin.z-14;
+  let most=2,best=Infinity;
+  for(const seed of list){
+    if(!eligible(seed))continue;
+    const c=seed.mesh.position;
+    let x=0,y=0,z=0,count=0;
+    for(const e of list){
+      if(!eligible(e))continue;
+      const p=e.mesh.position;
+      if(c.distanceToSquared(p)>40*40)continue;
+      count++;x+=p.x;y+=p.y;z+=p.z;
+    }
+    const range=c.distanceToSquared(origin);
+    if(count>most || (count===most && count>=3 && range<best)){
+      most=count;best=range;
+      out.set(x/count,y/count,z/count);
+    }
+  }
+  return most>=3?out:null;
+}
