@@ -433,6 +433,7 @@ export class Hud {
   _makeWingRow(w) {
     const el = document.createElement('div'); el.className = 'wing-row';
     const img = document.createElement('img'); img.className = 'wing-pic';
+    img.alt = ''; // The adjacent name identifies this pilot.
     img.src = PORTRAITS[w.name] ?? PORTRAITS.REX;
     const info = document.createElement('div'); info.className = 'wing-info';
     const name = document.createElement('div'); name.className = 'wing-name'; name.textContent = w.name;

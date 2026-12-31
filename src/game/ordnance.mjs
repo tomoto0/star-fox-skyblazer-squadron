@@ -8,6 +8,8 @@ export const SUPPORT_SPEED = 520;
 export function detonateCharge(game, shot) {
   if (!shot.active) return;
   shot.active = shot.mesh.visible = false;
+  // A lock stores a closure over the complete target. Park only the rocket.
+  shot.target = shot.outpost = null;
   const p = shot.mesh.position;
   if (game.boss?.alive && game.boss.hitTest(p, 8)) game.boss.addScorch(p);
   const radius = 27 * (shot.radMul ?? 1);

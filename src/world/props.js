@@ -1,3 +1,4 @@
+import { releaseTree } from '../core/release.mjs';
 import { scanBar, turnArray } from './relay.mjs';
 import { facility as modelFacility, batchSite } from './airfield.mjs';
 import { hardware } from '../refit/hardware.js';
@@ -128,17 +129,12 @@ const _box = new THREE.Box3();
 const _bc = new THREE.Vector3();
 const _bs = new THREE.Vector3();
 
-function disposeTree(root) {
-  if (!root) return;
-  root.traverse((o) => {
-    if (o.geometry && !o.geometry.userData?.shared) o.geometry.dispose?.();
-    if (o.material) {
-      const mats = Array.isArray(o.material) ? o.material : [o.material];
-      for (const m of mats) {
-        if (m && !m.userData?.shared) m.dispose?.();
-      }
-    }
-  });
+// Keep the empty holders and imported templates for the next sortie.
+function emptySlot(slot) {
+  releaseTree(slot.holder);
+  slot.holder.clear();
+  slot.colliders.length = 0;
+  slot.inner = slot.site = slot.rotors = null;
 }
 
 function pbr(color, emissive = 0x000000, intensity = 0, opts = {}) {
@@ -820,6 +816,13 @@ export class Props {
     if (this.ready) this._reseed();
   }
 
+  releaseStage() {
+    this.zone = null; // Late loader callbacks may cache a model but must not rebuild a retired stage.
+    for (const slot of this.propSlots) emptySlot(slot);
+    for (const slot of this.heroSlots) emptySlot(slot);
+    for (const slot of this.shipSlots) slot.colliders.length = 0;
+  }
+
   _reseed() {
     if (this._propsReady) for (const s of this.propSlots) this._rollProp(s);
     if (this._shipsReady) for (const s of this.shipSlots) this._rollShip(s);
@@ -868,12 +871,7 @@ export class Props {
   }
 
   _rollProp(slot) {
-    if (slot.inner) {
-      slot.holder.remove(slot.inner);
-      disposeTree(slot.inner);
-      slot.inner = null;
-    }
-    slot.colliders.length = 0;
+    emptySlot(slot);
     const z = this.zone || {};
     const pool = ZONE_PROP_POOLS[z.id] ?? KENNEY;
     const name = pick(pool);
@@ -959,12 +957,7 @@ export class Props {
 
   /** Place a rare, intricately detailed hero megasite citadel well outside the flight lane. */
   _rollHero(slot) {
-    for (let i = slot.holder.children.length - 1; i >= 0; i--) {
-      const ch = slot.holder.children[i];
-      slot.holder.remove(ch);
-      disposeTree(ch);
-    }
-    slot.colliders.length = 0;
+    emptySlot(slot);
     const zoneId = this.zone?.id ?? 'dune';
     // Medium-grand citadel scale: impressive landmark silhouette without dominating the whole lane
     const size = zoneId === 'sea' ? rand(96, 128) : rand(92, 122);

@@ -21,8 +21,8 @@ const {outputFiles}=await build({
   minify:true, platform:'browser',target:'es2022',legalComments:'inline',
   define:{__SKY_FULL__:'true',__SKY_SITES__:'true'},
 });
-// Keep the complete game under the Sites 64 MiB Git transfer limit.
-// Only the standalone edition uses the compact AAC soundtrack.
+// Compact only the in-game soundtrack for this standalone edition.
+// Keep both MP4s intact, including the 83 MB, 26-wave opening.
 const code=outputFiles[0].text.replace(/(assets\/audio\/music\/[\w-]+)\.mp3/g,'$1.m4a');
 if (/\/api\/(?:media|account|waves)|Stripe Checkout|access-pay/.test(code)) throw Error('Store dependency in static game');
 for(let i=13;i<=FINAL_WAVE;i++){

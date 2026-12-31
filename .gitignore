@@ -22,6 +22,9 @@ coverage/
 # Public all-wave edition is deployed separately from the store.
 /dist/
 
+# Keep the full-resolution PV master local. The game uses squadron-flight.mp4.
+Skyblazer-Squadron-PV.mp4
+
 # Source distribution archives and engine-specific sample packages.
 # Runtime-ready files are already extracted under assets/ and are tracked.
 assets/*.zip

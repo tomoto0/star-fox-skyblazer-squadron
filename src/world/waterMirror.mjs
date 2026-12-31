@@ -151,15 +151,29 @@ export class WaterMirror {
       renderer.setRenderTarget(prev);
       renderer.setClearColor(this.clear,alpha);
     }
+    this.bindings=u;
     u.riverImage.value=this.target.texture;
     u.riverProjection.value.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
     u.riverStrength.value=1;
   }
+  reset() {
+    this._release(0);
+    if(this.bindings){
+      this.bindings.riverImage.value=null;
+      this.bindings.riverStrength.value=0;
+      this.bindings=null;
+    }
+  }
+  releaseTarget() {
+    this.reset();
+    this.target?.dispose();
+    this.target = null;
+  }
   dispose() {
+    this.releaseTarget();
     this.scene.clear();
     this.pool.length=0;
     this.solid.dispose();
     this.unpainted.dispose();
-    this.target?.dispose();
   }
 }

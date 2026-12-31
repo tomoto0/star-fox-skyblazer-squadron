@@ -163,7 +163,7 @@ for (const [who,id,duration,text] of lines) {
 // Choose the recording and button label together when the lesson starts.
 const controls = {
   move:   ['WASD / ARROWS', 'DRAG STICK', 'LEFT STICK'],
-  fire:   ['HOLD SPACE', 'HOLD FIRE', 'HOLD A / RT'],
+  fire:   ['HOLD SPACE', 'AUTO-FIRE ON', 'HOLD A / RT'],
   aim:    ['MAGNETIC LASERS', 'MAGNETIC LASERS', 'MAGNETIC LASERS'],
   charge: ['HOLD C · RELEASE', 'HOLD LOCK · RELEASE', 'HOLD X / LT · RELEASE'],
   double: ['← ←  /  → →', 'TAP ROLL', 'LB / RB · ROLL'],
@@ -177,10 +177,12 @@ const controls = {
 const device = input => input.gamepad?.connected ? 2 : input.touch?.enabled ? 1 : 0;
 
 export function lessonHint(action,input) {
+  if (action === 'fire' && input.touch?.enabled) return controls.fire[1];
   return controls[action][device(input)];
 }
 
 export function lessonCue(cue,input) {
+  if (cue?.id === 'kit-coach-fire' && input.touch?.enabled) return touchFireLesson;
   return cue?.lesson==='double' ? rollCalls[device(input)] : cue;
 }
 
@@ -225,6 +227,12 @@ for (const [wave,event,who,duration,text] of flightLines) {
   if (wave) waveCalls[wave][event]=cue;
   else (reactions[event]??={})[who]=cue;
 }
+
+// Keep KIT's timing and recorded voice, without asking touch pilots to hold a button.
+const touchFireLesson = {
+  ...lessons[1].find(cue => cue.id === 'kit-coach-fire'),
+  ...reactions.overdrive.KIT,
+};
 
 // The polar briefings reuse two recorded manoeuvre calls. Shared calls
 // retain their audio ID, duration and original speaker.

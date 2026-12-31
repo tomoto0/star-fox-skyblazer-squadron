@@ -262,22 +262,13 @@ export class Sky {
   }
 
   _initPhotoSky() {
-    const loader = new RGBELoader();
-    const skyboxes = {
+    this.skyLoader = new RGBELoader();
+    this.skyPaths = {
       sky_sea: './assets/skyboxes/sea_harbour_sunset_1k.hdr',
       sky_day: './assets/skyboxes/gorge_valley_1k.hdr',
       sky_sunset: './assets/skyboxes/ember_industrial_sunset_1k.hdr',
       sky_desert: './assets/skyboxes/dune_goegap_1k.hdr',
     };
-    this.skyTex = {};
-    for (const [key, path] of Object.entries(skyboxes)) {
-      const t = loader.load(path);
-      t.mapping = THREE.EquirectangularReflectionMapping;
-      t.colorSpace = THREE.LinearSRGBColorSpace;
-      t.anisotropy = 4;
-      t.userData.skyboxOnly = true;
-      this.skyTex[key] = t;
-    }
     const geo = new THREE.SphereGeometry(1560, 40, 28);
     this.photoDomes = [];
     for (let i = 0; i < 2; i++) {
@@ -294,12 +285,12 @@ export class Sky {
       const m = new THREE.Mesh(geo, mat);
       m.renderOrder = -99;
       m.frustumCulled = false;
-      m.userData = { op: 0, dur: 2.5 };
+      m.userData = { op: 0, dur: 2.5, key: null };
+      m.visible = false;
       this.scene.add(m);
       this.photoDomes.push(m);
     }
     this._photoFront = 0;
-    this._skyKey = null;
   }
 
   /** Sci-fi Lylat sky signature: giant hazy ringed planet in upper-right sky + mountain horizon ridge */
@@ -486,16 +477,46 @@ export class Sky {
     this.scene.add(this.skyDecor);
   }
 
+  // Keep one HDR panorama, plus the fading predecessor during a transition.
+  // A late load fills its own DataTexture and cannot replace a newer dome.
+  _retirePhoto(dome) {
+    dome.visible = false;
+    dome.userData.key = null;
+    dome.userData.op = dome.material.opacity = 0;
+    if (dome.material.map) {
+      dome.material.map.dispose();
+      dome.material.map = null;
+      // The cached uniforms also reference the decoded HDR pixels.
+      dome.material.dispose();
+    }
+  }
+
+  releasePhotos() {
+    for (const dome of this.photoDomes) this._retirePhoto(dome);
+  }
+
   setPhoto(key, dur = 2.5, opacity = 0.22) {
-    if (!this.skyTex || key === this._skyKey || !this.skyTex[key]) return;
-    const back = this.photoDomes[this._photoFront ^ 1];
+    if (!this.skyPaths[key]) return;
     const front = this.photoDomes[this._photoFront];
-    back.material.map = this.skyTex[key];
-    back.material.needsUpdate = true;
-    back.userData.op = opacity * .52; back.userData.dur = Math.max(dur, 0.001);
-    front.userData.op = 0; front.userData.dur = Math.max(dur, 0.001);
+    if (front.userData.key === key) {
+      front.userData.op = opacity * .52;
+      return;
+    }
+    const back = this.photoDomes[this._photoFront ^ 1];
+    if (back.userData.key !== key) {
+      this._retirePhoto(back);
+      const map = this.skyLoader.load(this.skyPaths[key]);
+      map.mapping = THREE.EquirectangularReflectionMapping;
+      map.colorSpace = THREE.LinearSRGBColorSpace;
+      map.anisotropy = 4;
+      back.material.map = map;
+      back.material.needsUpdate = true;
+      back.userData.key = key;
+    }
+    back.userData.op = opacity * .52;
+    front.userData.op = 0;
+    front.userData.dur = back.userData.dur = Math.max(dur, .001);
     this._photoFront ^= 1;
-    this._skyKey = key;
   }
 
   _buildClouds() {
@@ -650,10 +671,11 @@ export class Sky {
     for (const m of this.photoDomes) {
       m.position.copy(camera.position);
       const u = m.userData;
-      if (m.material.opacity !== u.op) {
-        const step = dt / u.dur;
-        m.material.opacity += Math.sign(u.op - m.material.opacity) * Math.min(step, Math.abs(u.op - m.material.opacity));
-      }
+      if (!m.material.map) continue;
+      const step = dt / u.dur;
+      m.material.opacity += Math.sign(u.op - m.material.opacity) * Math.min(step, Math.abs(u.op - m.material.opacity));
+      if (u.op === 0 && m.material.opacity === 0) this._retirePhoto(m);
+      else m.visible = !!m.material.map.image?.data;
     }
     for (const c of this.weather.group.children) {
       c.position.x += c.userData.drift * dt;

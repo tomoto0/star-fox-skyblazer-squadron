@@ -1,0 +1,27 @@
+1
+00:00:00,340 --> 00:00:02,668
+NOVA   Follow the blue lights through the arches.
+
+2
+00:00:10,090 --> 00:00:11,867
+VEGA   Canyon narrows. Cut back hard!
+
+3
+00:00:20,160 --> 00:00:21,688
+KIT   See that gap? Mine.
+
+4
+00:00:36,053 --> 00:00:38,310
+KIT   Look at the armor on that thing!
+
+5
+00:00:46,797 --> 00:00:49,384
+NOVA   Sable’s here. Don’t chase him into a turn.
+
+6
+00:01:01,707 --> 00:01:03,714
+VEGA   Breaking high. I’ll cut them off.
+
+7
+00:01:10,160 --> 00:01:13,042
+VEGA   Last climb, squadron. Let’s bring everyone home.

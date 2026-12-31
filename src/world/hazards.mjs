@@ -216,6 +216,9 @@ class Warning {
     this.tail.visible=a.kind==='meteor';
     fullGame: this.boulder.geometry=this.tail.visible?specimen('Iron'):this.stone;
     this.base.material.color.setHex(a.shape.tint);
+    // Jets already telegraph through the ground ripple, spray and HUD.
+    // Re-enable both arcs when this pooled slot next holds a falling rock.
+    this.marker.visible=this.other.visible=!a.shape.jet;
     this.marker.material.color.setHex(a.shape.tint);
     this.vent.material.emissive.setHex(a.kind==='magma'?0xc53805:0x07526d);
     this.vent.position.set(a.x,.45,0);this.vent.scale.setScalar(a.radius);
@@ -233,12 +236,15 @@ class Warning {
     this.root.position.z=p.z;
     this.u.clock.value=t;
     this.u.activeHeight.value=Math.max(4,p.y);
-    const pulse=.5+.5*Math.cos(10*t), size=a.radius*(1.16+.1*pulse);
-    this.marker.material.opacity=.88*Math.max(0,Math.min(1,(d-26)/64));
-    for(const marker of [this.marker,this.other]){
-      marker.position.set(a.x,a.shape.jet?a.y*.48:a.y,1);
-      marker.scale.set(size,a.shape.jet?a.y*.48:a.shape.wild?a.height:size,1);
-      marker.rotation.z=(marker===this.marker?0:Math.PI)+(a.shape.jet||a.shape.wild?0:t*1.8);
+    const pulse=.5+.5*Math.cos(10*t);
+    if (this.marker.visible) {
+      const size=a.radius*(1.16+.1*pulse);
+      this.marker.material.opacity=.88*Math.max(0,Math.min(1,(d-26)/64));
+      for(const marker of [this.marker,this.other]){
+        marker.position.set(a.x,a.y,1);
+        marker.scale.set(size,a.shape.wild?a.height:size,1);
+        marker.rotation.z=(marker===this.marker?0:Math.PI)+(a.shape.wild?0:t*1.8);
+      }
     }
     this.base.position.set(a.x,1.2,0);
     this.base.scale.setScalar(a.radius*(1.18+.36*pulse));

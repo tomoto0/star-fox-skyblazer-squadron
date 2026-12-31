@@ -1,3 +1,4 @@
+import { releaseTree } from '../core/release.mjs';
 import { flightRoute } from './route.mjs';
 import { batchSite } from './airfield.mjs';
 import { geode } from './outcrops.mjs';
@@ -1469,6 +1470,7 @@ export class Terrain {
     this.stage = wave;
     this.stageVariant = (wave - 1) % 3;
     this._courseTime=0;
+    for (const mark of this.impactMarks) mark.visible = false;
     this.campaign = !!spec;
     this.approach = !!spec?.boss;
     this._nextVirtual = -NUM_CHUNKS * CHUNK_LEN;
@@ -1481,12 +1483,18 @@ export class Terrain {
     });
   }
 
+  releaseStage() {
+    this.campaign = false;
+    for (const chunk of this.chunks) this._clear(chunk);
+    this.zone = null;
+    for (const mark of this.impactMarks) mark.visible = false;
+  }
+
   endCourse() {
     this.campaign = false;
     for (const chunk of this.chunks) {
       if (chunk.userData.course || chunk.userData.pass) {
         this._clear(chunk);
-        chunk.userData.course = chunk.userData.pass = chunk.userData.portal = null;
         this._addFloor(chunk,this.zone);
       }
     }
@@ -1860,38 +1868,29 @@ export class Terrain {
 
   /* ---------- chunk population ---------- */
   _clear(chunk) {
-    for (let i = chunk.children.length - 1; i >= 0; i--) {
-      const o = chunk.children[i];
-      chunk.remove(o);
-      o.traverse?.((n) => {
-        if (n.geometry && !n.userData.shared && !n.geometry.userData?.shared) n.geometry.dispose?.();
-        if (n.material) {
-          const mats = Array.isArray(n.material) ? n.material : [n.material];
-          for (const m of mats) {
-            if (m && !m.userData?.shared) m.dispose?.();
-          }
-        }
-      });
-    }
-    chunk.userData.obstacles.length = 0;
+    releaseTree(chunk);
+    chunk.clear();
+    // endCourse also retires chunks without repopulating them. Invalidate
+    // the bank reflection list and every cached pointer to the old portal.
+    const data = chunk.userData;
+    data.obstacles.length = 0;
+    this._probe.section = null;
+    data.distant = undefined;
+    data.bankMeshes = data.course = data.pass = data.portal = null;
+    data.trapWave = data.traps = null;
+    data.vapour = [];
     // drop this chunk's glow + rotor refs so they don't leak on recycle
     this.glows = this.glows.filter((gr) => gr.chunk !== chunk);
     this.rotors = this.rotors.filter((r) => r.chunk !== chunk);
-    for (const fx of this.naturalEffects) if (fx.chunk === chunk) fx.mat?.dispose?.();
     this.naturalEffects = this.naturalEffects.filter((fx) => fx.chunk !== chunk);
   }
 
   _populate(chunk) {
-    chunk.userData.distant = undefined;
-    chunk.userData.bankMeshes=null;
-    chunk.userData.vapour=[];
     this._clear(chunk);
     const z = this.zone;
     if (!z) return;
     const chunkOrd = Math.abs(Math.round(chunk.userData.virtualZ / CHUNK_LEN));
     const kind = this.campaign ? sectionType(chunkOrd,this.approach) : 'scenery';
-    chunk.userData.course = chunk.userData.pass = chunk.userData.portal = null;
-    chunk.userData.trapWave=null;
     if(!z.frontier && this.campaign) {
       distantLandmarks(chunk,z,chunkOrd,this.stage,this.vistaMat);
       const array=chunk.getObjectByName('Relay azimuth');

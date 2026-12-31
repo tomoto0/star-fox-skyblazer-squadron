@@ -1,3 +1,4 @@
+import { releaseTree } from '../core/release.mjs';
 import { WingRaids, lockChance, pickWing, lockLimit, availableWing, wingLane } from '../game/wingPressure.mjs';
 import { ArcVolley } from './arcVolley.mjs';
 import { platform } from '../refit/battalion.mjs';
@@ -26,6 +27,15 @@ const FORMATION_SCALE = [null, 1.04, 1.08, 1.12, 1.18, 1.24, 1.30, 1.38, 1.46, 1
 const WAVE_HP_SCALE   = [null, 1.00, 1.10, 1.20, 1.32, 1.46, 1.62, 1.78, 1.96, 2.16, 2.38, 2.62, 2.86, 3.12, 3.38, 3.65, 3.95];
 const HP_BAR_GEO = new THREE.PlaneGeometry(1, 1);
 HP_BAR_GEO.userData.shared = true;
+function barMaterial(color, opacity = 1) {
+  const mat = new THREE.MeshBasicMaterial({
+    color, opacity, transparent: opacity < 1, depthTest: false, depthWrite: false, fog: false,
+  });
+  mat.userData.shared = true;
+  return mat;
+}
+const HP_BG = barMaterial(0x0e1424, .78);
+const HP_FILL = [0xff2d4e, 0xff6e3a, 0xffb84a].map(color => barMaterial(color));
 
 /* Enlarged collision radii matching the bigger V60 enemy silhouettes, plus
  * destruction `tier` ('small' | 'medium' | 'heavy') driving explosion scale,
@@ -110,10 +120,11 @@ const ALLY_TARGET_CAPABLE = new Set([
   'breacher', 'valkyrie', 'vanguard', 'kraken', 'silo', 'wyrm', 'scorpion',
 ]);
 
-/* ---- Crisp Star Fox-style tactical corner brackets (no noisy HOSTILE text boxes!) ---- */
-const BRACKET_CACHE = new Map();
-function bracketTexture(style = 'corner') {
-  if (BRACKET_CACHE.has(style)) return BRACKET_CACHE.get(style);
+// Normal enemies have no outline. Only a missile lock or a wingmate's
+// pursuit pair needs a sprite. Share the two immutable materials.
+const markerMaterials = new Map();
+function markerMaterial(style) {
+  if (markerMaterials.has(style)) return markerMaterials.get(style);
   const c = document.createElement('canvas');
   c.width = 128; c.height = 128;
   const ctx = c.getContext('2d');
@@ -134,7 +145,7 @@ function bracketTexture(style = 'corner') {
         ctx.stroke();
       }
     }
-  } else if (style === 'lock') {
+  } else {
     ctx.lineWidth = 7;
     const m = 14, len = 28;
     ctx.beginPath();
@@ -151,39 +162,23 @@ function bracketTexture(style = 'corner') {
     ctx.moveTo(24, 64); ctx.lineTo(36, 64);
     ctx.moveTo(92, 64); ctx.lineTo(104, 64);
     ctx.stroke();
-  } else if (style === 'heavy') {
-    // Bold octagonal heavy target corners
-    ctx.lineWidth = 6;
-    const m = 18, len = 26;
-    ctx.beginPath();
-    ctx.moveTo(m, m + len); ctx.lineTo(m, m); ctx.lineTo(m + len, m);
-    ctx.moveTo(128 - m - len, m); ctx.lineTo(128 - m, m); ctx.lineTo(128 - m, m + len);
-    ctx.moveTo(m, 128 - m - len); ctx.lineTo(m, 128 - m); ctx.lineTo(m + len, 128 - m);
-    ctx.moveTo(128 - m - len, 128 - m); ctx.lineTo(128 - m, 128 - m); ctx.lineTo(128 - m, 128 - m - len);
-    ctx.stroke();
-  } else {
-    // Sleek minimal tactical target corners (keeps focus on the 3D craft!)
-    ctx.lineWidth = 5;
-    const m = 24, len = 20;
-    ctx.beginPath();
-    ctx.moveTo(m, m + len); ctx.lineTo(m, m); ctx.lineTo(m + len, m);
-    ctx.moveTo(128 - m - len, m); ctx.lineTo(128 - m, m); ctx.lineTo(128 - m, m + len);
-    ctx.moveTo(m, 128 - m - len); ctx.lineTo(m, 128 - m); ctx.lineTo(m + len, 128 - m);
-    ctx.moveTo(128 - m - len, 128 - m); ctx.lineTo(128 - m, 128 - m); ctx.lineTo(128 - m, 128 - m - len);
-    ctx.stroke();
   }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  BRACKET_CACHE.set(style, t);
-  return t;
+  const mat = new THREE.SpriteMaterial({
+    map: t, color: style === 'lock' ? 0x5effa8 : 0xffb934, transparent: true,
+    opacity: .96, depthTest: false, depthWrite: false, fog: false,
+  });
+  mat.userData.shared = true;
+  markerMaterials.set(style, mat);
+  return mat;
 }
 
-function markerProfile(type, ground = false) {
-  if (type === 'mine') return { style: 'corner', color: 0xff3558, scale: 0.95, class: 'mine' };
-  if (HEAVY_TYPES.has(type)) return { style: 'heavy', color: 0xff9f43, scale: 1.45, class: 'heavy' };
-  if (ELITE_TYPES.has(type)) return { style: 'corner', color: 0xda7eff, scale: 1.15, class: 'elite' };
-  if (ground) return { style: 'corner', color: 0xffc454, scale: 1.05, class: 'ground' };
-  return { style: 'corner', color: 0xff5268, scale: 1.0, class: 'hostile' };
+function markerScale(type, ground) {
+  if (type === 'mine') return .95;
+  if (HEAVY_TYPES.has(type)) return 1.45;
+  if (ELITE_TYPES.has(type)) return 1.15;
+  return ground ? 1.05 : 1;
 }
 
 export class Enemies {
@@ -2825,46 +2820,31 @@ export class Enemies {
     game?.hud?.alert?.('⚠ MULTI-VECTOR AMBUSH!', 1.65);
   }
 
-  /** Crisp tactical targeting bracket + diegetic HP bar (only shown when damaged) */
   _addMarker(e) {
-    const p = markerProfile(e.type, e.ground);
     const g = new THREE.Group();
-    const boxSize = Math.max(9.5, e.radius * 2.15) * p.scale;
+    const boxSize = Math.max(9.5, e.radius * 2.15) * markerScale(e.type, e.ground);
+    let pursuit = null;
+    if (e.forcedWingmate) {
+      pursuit = new THREE.Sprite(markerMaterial('pursuit'));
+      pursuit.scale.set(boxSize, boxSize, 1);
+      pursuit.visible = false;
+      g.add(pursuit);
+    }
 
-    const frame = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: bracketTexture(p.style), color: p.color, transparent: true, opacity: 0.62,
-      depthTest: false, depthWrite: false, fog: false,
-    }));
-    frame.scale.set(boxSize, boxSize, 1);
-    g.add(frame);
-
-    const lock = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: bracketTexture('lock'), color: 0x5effa8, transparent: true, opacity: 0,
-      depthTest: false, depthWrite: false, fog: false,
-    }));
-    lock.scale.set(boxSize * 1.28, boxSize * 1.28, 1);
-    g.add(lock);
-
-    // Compact diegetic HP bar using ONE shared unit PlaneGeometry (zero geometry alloc/leak!)
+    // Only the bar transforms and the selected palette vary per enemy.
     const hpW = Math.max(7.0, e.radius * 1.65);
-    const hpBg = new THREE.Mesh(
-      HP_BAR_GEO,
-      new THREE.MeshBasicMaterial({ color: 0x0e1424, transparent: true, opacity: 0.78, depthTest: false, depthWrite: false, fog: false })
-    );
+    const hpBg = new THREE.Mesh(HP_BAR_GEO, HP_BG);
     hpBg.scale.set(hpW, 0.85, 1);
     hpBg.position.set(0, e.radius * 1.15 + 1.8, 0);
     hpBg.visible = false;
-    const hpFill = new THREE.Mesh(
-      HP_BAR_GEO,
-      new THREE.MeshBasicMaterial({ color: 0xff6252, depthTest: false, depthWrite: false, fog: false })
-    );
+    const hpFill = new THREE.Mesh(HP_BAR_GEO, HP_FILL[2]);
     hpFill.scale.set(0.95, 0.62, 1);
     hpFill.position.z = 0.02;
     hpBg.add(hpFill);
     g.add(hpBg);
 
     e.mesh.add(g);
-    e.marker = { g, frame, lock, hpBg, hpFill, boxSize, profile: p, pursuit:false };
+    e.marker = { g, pursuit, lock: null, hpBg, hpFill, boxSize };
   }
 
   _updateMarker(e, player, game) {
@@ -2879,22 +2859,16 @@ export class Enemies {
     m.g.visible = inViewBand && e.alive && !e.dying && !e.screened;
     if (!m.g.visible) return;
     const isLocked = game._isLocked ? game._isLocked(e) : (game._chargeLock?.ref === e);
-    const imminent = e.fireCd < 0.45 && z > -265 && z < -30;
-    const t = e.age;
-    const pursuit=e.forcedWingmate?.danger>0;
-    if (pursuit!==m.pursuit) {
-      m.frame.material.map=bracketTexture(pursuit?'pursuit':m.profile.style);
-      m.pursuit=pursuit;
-    }
-    const col=pursuit ? 0xffb934 : isLocked ? 0x5effa8 : imminent ? 0xff2845 : m.profile.color;
-    m.frame.material.color.setHex(col);
-    m.frame.material.opacity=pursuit ? .96 : isLocked ? .18 : imminent ? .94 : .48;
-    const pulse = 1 + (imminent ? Math.sin(t * 20) * 0.12 : 0);
-    m.frame.scale.set(m.boxSize * pulse, m.boxSize * pulse, 1);
-
-    m.lock.material.opacity = isLocked ? 0.96 : 0;
-    const lockScale = m.boxSize * (1.22 + Math.sin(t * 14) * 0.08);
-    m.lock.scale.set(lockScale, lockScale, 1);
+    if (m.pursuit) m.pursuit.visible = e.forcedWingmate?.danger > 0;
+    if (isLocked) {
+      if (!m.lock) {
+        m.lock = new THREE.Sprite(markerMaterial('lock'));
+        m.g.add(m.lock);
+      }
+      m.lock.visible = true;
+      const size = m.boxSize * (1.22 + Math.sin(e.age * 14) * .08);
+      m.lock.scale.set(size, size, 1);
+    } else if (m.lock) m.lock.visible = false;
 
     // Show crisp HP bar once damaged (or on heavy ships / locked targets)
     const ratio = clamp(e.hp / Math.max(1, e.maxHp), 0, 1);
@@ -2904,7 +2878,7 @@ export class Enemies {
       if (game?.camera) m.hpBg.quaternion.copy(game.camera.quaternion);
       m.hpFill.scale.x = Math.max(0.02, 0.95 * ratio);
       m.hpFill.position.x = -(1 - ratio) * 0.475;
-      m.hpFill.material.color.setHex(ratio > 0.55 ? 0xffb84a : ratio > 0.28 ? 0xff6e3a : 0xff2d4e);
+      m.hpFill.material = HP_FILL[ratio > .55 ? 2 : ratio > .28 ? 1 : 0];
     }
   }
 
@@ -3336,17 +3310,7 @@ export class Enemies {
     e.alive = false;
     e.dying = false;
     this.scene.remove(e.mesh);
-    // Dispose per-enemy cloned hit-flash materials, marker materials & procedural geometry (preserves shared GLB templates!)
-    e.mesh.traverse((n) => {
-      if (n.isSkinnedMesh && e.mesh.userData.hasSkeleton) n.skeleton?.dispose();
-      if (n.geometry && !n.geometry.userData?.shared) n.geometry.dispose?.();
-      if (n.material) {
-        const mats = Array.isArray(n.material) ? n.material : [n.material];
-        for (const m of mats) {
-          if (m && !m.userData?.shared) m.dispose?.();
-        }
-      }
-    });
+    releaseTree(e.mesh, e.mesh.userData.hasSkeleton);
     const i = this.list.indexOf(e);
     if (i >= 0) this.list.splice(i, 1);
   }

@@ -12,7 +12,6 @@ export class Input {
 
     this.pressedThisFrame = new Set();
     this._virtualKeys = new Map();
-    this.onTouchAction = null;
 
     // Double-tap barrel roll tracker (A/D or ArrowLeft/ArrowRight within 250ms)
     this._lastTap = { dir: 0, t: 0 };
@@ -269,7 +268,7 @@ export class Input {
     this.stickEl.addEventListener('pointercancel', releaseStick);
     this.stickEl.addEventListener('lostpointercapture', () => this._resetStick());
 
-    for (const button of this.touchEl.querySelectorAll('[data-touch], [data-touch-action]')) {
+    for (const button of this.touchEl.querySelectorAll('[data-touch]')) {
       button.addEventListener('pointerdown', (e) => {
         if (ignore(e)) return;
         this._capturePointer(button, e.pointerId);
@@ -277,9 +276,7 @@ export class Input {
         if (!pointers) this.touch.buttonPointers.set(button, pointers = new Set());
         pointers.add(e.pointerId);
         button.classList.add('is-held');
-        const code = button.dataset.touch;
-        if (code) this._pressVirtual(code, e.pointerId);
-        if (button.dataset.touchAction) this.onTouchAction?.(button.dataset.touchAction);
+        this._pressVirtual(button.dataset.touch, e.pointerId);
       });
       const releaseButton = (e) => {
         const pointers = this.touch.buttonPointers.get(button);
@@ -290,8 +287,7 @@ export class Input {
           this.touch.buttonPointers.delete(button);
           button.classList.remove('is-held');
         }
-        const code = button.dataset.touch;
-        if (code) this._releaseVirtual(code, e.pointerId);
+        this._releaseVirtual(button.dataset.touch, e.pointerId);
       };
       button.addEventListener('pointerup', releaseButton);
       button.addEventListener('pointercancel', releaseButton);
@@ -344,7 +340,7 @@ export class Input {
     const pointers = this.touch.buttonPointers.get(button);
     if (!pointers) return;
     const code = button.dataset.touch;
-    if (code) for (const pointerId of pointers) this._releaseVirtual(code, pointerId);
+    for (const pointerId of pointers) this._releaseVirtual(code, pointerId);
     this.touch.buttonPointers.delete(button);
     button.classList.remove('is-held');
   }
@@ -379,7 +375,11 @@ export class Input {
     if (this.down('KeyW', 'ArrowUp')) y += 1;
     return y || this.touch.moveY || this.gamepad.moveY;
   }
-  get firing() { return this.down('Space', 'MouseLeft') || this.gamepad.firing || !!this.settings.autoFire; }
+  // Touch flight always fires. Never persist this override as a desktop preference.
+  get firing() {
+    if (this.touch.capable) return this.touch.enabled;
+    return this.down('Space', 'MouseLeft') || this.gamepad.firing || !!this.settings.autoFire;
+  }
   get chargeHeld() { return this.down('KeyC') || !!this.mouse.rightDown || this.gamepad.chargeHeld; }
   get boosting() { return this.down('MetaLeft', 'MetaRight', 'Boost') || this.gamepad.boosting; }
   get braking() { return this.down('AltLeft', 'AltRight', 'Brake') || this.gamepad.braking; }

@@ -7,15 +7,17 @@ window.flightOpening = new Promise(resolve => {
   const skip = document.getElementById('opening-skip');
   const progress = root.querySelector('progress');
   const query = new URLSearchParams(location.search);
+  const controls = new AbortController();
+  const options = { signal: controls.signal };
   let finished = false, timer, lastTime = 0;
 
   function finish(select = true) {
     if (finished) return;
     finished = true;
     clearTimeout(timer);
-    window.removeEventListener('keydown', keys, true);
-    document.removeEventListener('visibilitychange', visibility);
+    controls.abort();
     film.pause();
+    film.removeAttribute('poster');
     film.removeAttribute('src');
     film.load();
     root.remove();
@@ -65,18 +67,18 @@ window.flightOpening = new Promise(resolve => {
     film.muted = !film.muted;
     label();
     play();
-  });
-  skip.addEventListener('click', () => finish());
-  film.addEventListener('ended', () => finish());
-  film.addEventListener('error', () => finish());
+  }, options);
+  skip.addEventListener('click', () => finish(), options);
+  film.addEventListener('ended', () => finish(), options);
+  film.addEventListener('error', () => finish(), options);
   film.addEventListener('timeupdate', () => {
     if (film.currentTime > lastTime) watch();
     lastTime = film.currentTime;
     if (film.duration>0) progress.value = lastTime/film.duration;
-  });
-  document.addEventListener('visibilitychange', visibility);
-  window.addEventListener('keydown',keys,true);
-  film.src = './assets/video/squadron-flight.mp4';
+  }, options);
+  document.addEventListener('visibilitychange', visibility, options);
+  window.addEventListener('keydown', keys, { ...options, capture: true });
+  film.src = './assets/video/squadron-flight.mp4?v=flight-48';
   label();
   watch();
   play();

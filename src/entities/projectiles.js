@@ -381,7 +381,8 @@ export class Projectiles {
 
   clearEnemyBullets(cb) {
     for (const b of this.ebullets) {
-      if (b.active) { cb?.(b.mesh.position); b.active = false; b.mesh.visible = false; b.targetWingmate = null; }
+      if (b.active) { cb?.(b.mesh.position); b.active = b.mesh.visible = false; }
+      b.targetWingmate = b.outpost = null;
     }
   }
 
@@ -435,7 +436,7 @@ export class Projectiles {
         particles.missileTrail(c.tail.x, c.tail.y, c.tail.z, c.trailCol);
       }
       c.life -= dt;
-      if (c.life <= 0) { c.active = false; c.mesh.visible = false; }
+      if (c.life <= 0) { c.active = c.mesh.visible = false; c.target = c.outpost = null; }
     }
     for (const b of this.bombs) {
       if (!b.active) continue;

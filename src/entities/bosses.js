@@ -1,3 +1,4 @@
+import { releaseTree } from '../core/release.mjs';
 import { spillwayArray } from '../refit/bossWorks.mjs';
 import { pursuitDepth } from '../game/drive.mjs';
 import { zenithArk } from '../refit/frontierFleet.mjs';
@@ -793,16 +794,7 @@ class BossBase {
     this.arsenal?.destroy();
     this._bossShots.length=0;
     this.scene.remove(this.group);
-    this.group.traverse((n) => {
-      if (n.isInstancedMesh) n.dispose();
-      if (n.geometry && !n.geometry.userData?.shared) n.geometry.dispose?.();
-      if (n.material) {
-        const mats = Array.isArray(n.material) ? n.material : [n.material];
-        for (const m of mats) {
-          if (m && !m.userData?.shared) m.dispose?.();
-        }
-      }
-    });
+    releaseTree(this.group);
   }
 
   _tryBodyModel() {

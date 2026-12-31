@@ -112,9 +112,6 @@ export class Game {
 
     /* ---------- systems ---------- */
     this.input = new Input(canvas);
-    this.input.onTouchAction = (action) => {
-      if (action === 'pause' && (this.state === 'playing' || this.paused)) this._togglePause();
-    };
     this.sky = new Sky(this.scene);
     this.terrain = new Terrain(this.scene);
     this.waterMirror = new WaterMirror();
@@ -153,7 +150,8 @@ export class Game {
     this.pmrem = new THREE.PMREMGenerator(this.renderer);
     this.pmrem.compileEquirectangularShader();
     this.scene.environmentIntensity = 0.65;
-    this._envCache = {};
+    this._envTarget = null;
+    this._envKey = null;
 
     /* ---------- state ---------- */
     this.state = 'title';
@@ -166,6 +164,7 @@ export class Game {
     this._chargeLock = null;
     this._chargeLocks = [];
     this._candidatesCache = [];
+    this._aimTargets = new WeakMap();
     this._candidatesFrame = -1;
     this._frameNum = 0;
     this._waveClearTimer = null;
@@ -200,7 +199,8 @@ export class Game {
 
     this.resetRun();
     this._refreshUnlockUI();
-    this._applyZone(WAVE_ZONE[1], 0, 1);
+    // The initial menu is HTML. Build the requested course only on launch.
+    this.zone = null;
     this._bindKeys();
 
     addEventListener('resize', () => {
@@ -295,7 +295,7 @@ export class Game {
   }
   onContextRestored() {
     this.hud.setContextLost(false);
-    this._envCache = {};
+    this._releaseEnvironment();
     if (this.zone) this._applyEnv(this.zone);
     this._syncGraphicsMode(true);
   }
@@ -499,8 +499,22 @@ export class Game {
   }
 
   _returnToTitle() {
-    this.outposts.clear();
-    this.terrain.endCourse();
+    // The score, game-over and exit screens all converge here. No render
+    // follows on the title, so nothing else will evict the last draw list.
+    this._clearCombat();
+    this.terrain.releaseStage();
+    this.props.releaseStage();
+    this.sky.releasePhotos();
+    this._releaseEnvironment();
+    this.waterMirror.releaseTarget();
+    // Drop the full-resolution color/depth buffers while the menu is up.
+    // Three re-allocates storage on first use, preserving passes and shaders.
+    for (const target of [this.composer.renderTarget1, this.composer.renderTarget2,
+      this.bloom.renderTargetBright, ...this.bloom.renderTargetsHorizontal,
+      ...this.bloom.renderTargetsVertical]) target.dispose();
+    this.zone = this.waveSpec = null;
+    this.events = [];
+    this.wingmates.setVisible(false);
     this.hud.setCourse(null);
     this.movie?.reset();
     audio.setMovie(false);
@@ -655,6 +669,7 @@ export class Game {
     this.wingmates.setVisible(true);
     if (checkpoint?.pendingArmory) {
       this.wave = FREE_THROUGH;
+      this._applyZone(WAVE_ZONE[this.wave], 0, this.wave);
       return this._openUpgradeSelect(this.wave+1,{source:'boss'});
     }
     this.loadWave(this.wave);
@@ -689,8 +704,26 @@ export class Game {
     }
   }
 
-  _beginWave(n,spec) {
+  _clearCombat() {
     this._cancelEncounter();
+    if (this.boss) { this.boss.destroy(); this.boss = null; }
+    this.enemies.clear();
+    this.pickups.clear();
+    this.particles.clear();
+    audio.damage.reset();
+    this.debris.clear();
+    this.proj.clearEnemyBullets();
+    this._resetWeapons();
+    for (const wing of this.wingmates.list) {
+      wing.engaged = wing._burst = null;
+      wing._salvoTargets.clear();
+    }
+    this.waterMirror.reset();
+    this.renderer.renderLists.dispose();
+  }
+
+  _beginWave(n,spec) {
+    this._clearCombat();
     this.wave = n;
     this.player.queuedRoll = 0;
     this.player.laserLevel = 1;
@@ -704,19 +737,9 @@ export class Game {
     this.eventIdx = 0;
     this.bossSpawned = false;
     this.waveStats = { kills: 0, shots: 0, hits: 0, rings: 0 };
-    // defensive: make sure nothing from a prior wave lingers
-    if (this.boss) { this.boss.destroy(); this.boss = null; }
-    this.enemies.clear();
-    this.pickups.clear();
-    this.particles.clear();
-    audio.damage.reset();
-    this.debris.clear();
-    this.proj.clearEnemyBullets();
-    this._resetWeapons();
     this._breakCombo();
     this._applyZone(spec.zone, n === 1 ? 0 : 3, n);
     this.outposts.begin(n,spec);
-    this._candidatesFrame = -1;
     for (const wing of this.wingmates.list) wing.formUp(this);
     this.hud.clearDialogue();
     this.hud.setCourse(null);
@@ -743,6 +766,7 @@ export class Game {
       for (const shot of pool) {
         shot.active = shot.mesh.visible = false;
         if ('target' in shot) shot.target = null;
+        shot.outpost = null;
       }
     }
     if (this.player.charging) audio.chargeEnd(false);
@@ -750,7 +774,16 @@ export class Game {
     this.player.charge = 0;
     this._chargeLock = null;
     this._chargeLocks.length = 0;
+    this._candidatesCache.length = 0;
+    this._candidatesFrame = -1;
+    this.hud.locks([]);
+    this.hud.charge(0, 0, 0);
+  }
 
+  _releaseEnvironment() {
+    this.scene.environment = null;
+    this._envTarget?.dispose();
+    this._envTarget = this._envKey = null;
   }
 
   /** Build a 100%-WebGL-safe procedural sky-gradient PMREM reflection map per zone.
@@ -758,8 +791,7 @@ export class Game {
    * without FloatType HDR compatibility issues! */
   _applyEnv(zone) {
     const key = zone?.id;
-    if (!key) return;
-    if (this._envCache[key]) { this.scene.environment = this._envCache[key]; return; }
+    if (!key || key === this._envKey) return;
     const c = document.createElement('canvas');
     c.width = 128; c.height = 64;
     const g = c.getContext('2d');
@@ -782,13 +814,19 @@ export class Game {
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.mapping = THREE.EquirectangularReflectionMapping;
-    const rt = this.pmrem.fromEquirectangular(tex);
-    tex.dispose();
-    this._envCache[key] = rt.texture;
-    this.scene.environment = rt.texture;
+    // All zones use a 128×64 source. Reuse a single render target, including
+    // its framebuffer, instead of retaining a texture per visited zone.
+    try {
+      this._envTarget = this.pmrem.fromEquirectangular(tex, this._envTarget);
+      this._envKey = key;
+      this.scene.environment = this._envTarget.texture;
+    } finally {
+      tex.dispose();
+    }
   }
 
   _applyZone(zone, blendDur, wave = this.wave) {
+    if (!this.zone) blendDur = 0;
     this.zone = zone;
     this.sky.setZone(zone, blendDur);
     this.sky.setStage(wave);
@@ -839,12 +877,13 @@ export class Game {
   _applySettings() {
     const s = this.settings;
     this.input.settings.invertY = s.invertY;
+    const autoFire = this.input.touch.capable || s.autoFire;
     this.input.settings.autoFire = s.autoFire;
     this.input.settings.sensitivity = s.sensitivity;
     audio.setMuted(s.muted);
     audio.setVolume(s.volume);
     this.movie?.syncAudio();
-    this.hud.setQuickTools({ autoFire: s.autoFire, muted: s.muted || !s.volume });
+    this.hud.setQuickTools({ autoFire, muted: s.muted || !s.volume });
 
     const setToggle = (id, on) => {
       const btn = $(id);
@@ -854,7 +893,8 @@ export class Game {
       btn.setAttribute('aria-pressed', on ? 'true' : 'false');
     };
     setToggle('opt-invert-y', s.invertY);
-    setToggle('opt-autofire', s.autoFire);
+    setToggle('opt-autofire', autoFire);
+    $('opt-autofire').disabled = this.input.touch.capable;
     setToggle('opt-audio', !s.muted && s.volume > 0);
     setToggle('opt-perf-hud', s.showPerf);
     const volEl = $('opt-volume');
@@ -890,6 +930,7 @@ export class Game {
     audio.ui();
   }
   _toggleAutoFire(announce = true) {
+    if (this.input.touch.capable) return;
     this.settings.autoFire = !this.settings.autoFire;
     this._saveSettings();
     this._applySettings();
@@ -997,12 +1038,6 @@ export class Game {
   }
 
   _quitToTitle() {
-    if(this._pendingClear?.kind==='boss'){
-      this.particles.clear();
-      this.debris.clear();
-      audio.damage.reset();
-    }
-    this._cancelEncounter();
     this.paused = false;
     if (this._waveClearTimer) { clearTimeout(this._waveClearTimer); this._waveClearTimer = null; this._waveClearFinish = null; }
     $('wave-results')?.classList.add('hidden');
@@ -1010,12 +1045,6 @@ export class Game {
     $('pause-screen').setAttribute('aria-hidden', 'true');
     $('upgrade-screen')?.classList.add('hidden');
     $('upgrade-screen')?.setAttribute('aria-hidden', 'true');
-    if (this.boss) { this.boss.destroy(); this.boss = null; }
-    this.enemies.clear();
-    this.pickups.clear();
-    this.proj.clearEnemyBullets();
-    this.wingmates.setVisible(false);
-    this.hud.clearDialogue();
     this.hud.hideBoss();
     this.hud.setThreats([]);
     this.hud.incoming(null);
@@ -1159,6 +1188,7 @@ export class Game {
     };
     bindHudBtn('btn-hud-autofire', () => this._toggleAutoFire(true));
     bindHudBtn('btn-hud-mute', () => this._toggleMute());
+    // Open on click so the tap cannot also dismiss the newly visible backdrop.
     bindHudBtn('btn-hud-pause', () => this._togglePause());
     bindHudBtn('btn-hud-exit', () => this._requestExit());
 
@@ -1449,8 +1479,8 @@ export class Game {
       this._chargeLock = null;
     }
 
-    // hold space / left mouse: rapid fire
-    if (this.input.firing && !p.charging && p.fireCd <= 0) {
+    // On touch, the main gun keeps firing while the pilot holds LOCK.
+    if (this.input.firing && (!p.charging || this.input.touch.enabled) && p.fireCd <= 0) {
       const baseCd = p.laserLevel >= 4 ? 0.080 : p.laserLevel === 3 ? 0.085 : p.laserLevel === 2 ? 0.105 : 0.115;
       const rateMul = (this.build?.fireRateMul ?? 1) * (this.overdriveT > 0 ? 1.32 : 1);
       p.fireCd = Math.max(0.042, baseCd / rateMul);
@@ -1541,6 +1571,18 @@ export class Game {
     return false;
   }
 
+  // Magnetism and multi-lock share a descriptor for the lifetime of a
+  // target. Weak keys let despawned craft leave without a per-frame scan.
+  _aimTarget(ref, isWeak = false, isRival = false) {
+    let handle = this._aimTargets.get(ref);
+    if (!handle) {
+      handle = { ref, isWeak, isRival, alive: true,
+        pos: () => isWeak ? ref._lockPos : isRival ? ref.pos : ref.mesh.position };
+      this._aimTargets.set(ref, handle);
+    }
+    return handle;
+  }
+
   _lockCandidates() {
     if (this._candidatesFrame === this._frameNum) return this._candidatesCache;
     this._candidatesFrame = this._frameNum;
@@ -1549,7 +1591,7 @@ export class Game {
     this.outposts.targets(out,this.player);
     for (const e of this.enemies.list) {
       if (!e.dying && !e.screened && e.mesh.position.z > -330 && e.mesh.position.z < -24) {
-        out.push({ pos: () => e.mesh.position, alive: true, ref: e });
+        out.push(this._aimTarget(e));
       }
     }
     if (this.boss?.alive) {
@@ -1557,12 +1599,12 @@ export class Game {
         if (w.alive && w.active) {
           const wpVec = w._lockPos || (w._lockPos = new THREE.Vector3());
           w.worldPos(wpVec);
-          out.push({ pos: () => wpVec, alive: true, ref: w, isWeak: true });
+          out.push(this._aimTarget(w, true));
         }
       }
     }
     if (this.rival?.active && this.rival.hp > 0 && this.rival.pos.z < -16) {
-      out.push({ pos: () => this.rival.pos, alive: true, ref: this.rival, isRival: true });
+      out.push(this._aimTarget(this.rival, false, true));
     }
     return out;
   }
@@ -2475,7 +2517,7 @@ export class Game {
     }
     // The title and flight selector have opaque painted backdrops. Keep
     // controller navigation live without simulating a second, hidden flight.
-    if (this.state === 'title' || this.state === 'mode' || this.state === 'options') {
+    if (!this.zone || this.state === 'title' || this.state === 'mode' || this.state === 'options') {
       this.input.endFrame();
       return;
     }
@@ -2799,7 +2841,7 @@ export class Game {
   render() {
     // The pause controls are HTML. A resize, quality change or restored
     // WebGL context invalidates the still frame via _resizeBloom.
-    if (this.state === 'title' || this.state === 'mode' || this.state === 'options' ||
+    if (!this.zone || this.state === 'title' || this.state === 'mode' || this.state === 'options' ||
         this.state === 'movie' || (this.paused && this._pausedFrame)) return;
     this.terrain.vapour.update(this.terrain.chunks,this._qualityIndex);
     this.waterMirror.draw(this.renderer,this.camera,this.terrain,this._qualityIndex);
