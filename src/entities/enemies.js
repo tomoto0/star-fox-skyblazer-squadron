@@ -1,3 +1,4 @@
+import { WingRaids, lockChance, pickWing, lockLimit, availableWing, wingLane } from '../game/wingPressure.mjs';
 import { ArcVolley } from './arcVolley.mjs';
 import { platform } from '../refit/battalion.mjs';
 import { hulls } from '../game/breakup.mjs';
@@ -104,7 +105,7 @@ const SMALL_REGULAR_TYPES = new Set(['drone', 'lancer', 'ray', 'relaydrone', 'sc
 const ALLY_TARGET_CAPABLE = new Set([
   'kestrel', 'scarab', 'nautilus', 'skate', 'weaver',
   'drone', 'relaydrone', 'lancer', 'ray', 'turret', 'seeker', 'sniper', 'strafer',
-  'flak', 'aabattery', 'saucer', 'carrier', 'skyraider', 'scout', 'fighter', 'skytalon', 'harrier',
+  'flak', 'aabattery', 'launcher', 'hovertank', 'quadtank', 'saucer', 'carrier', 'skyraider', 'scout', 'fighter', 'skytalon', 'harrier',
   'phantom', 'trilobite', 'cannon', 'shorecannon', 'siegecarrier',
   'breacher', 'valkyrie', 'vanguard', 'kraken', 'silo', 'wyrm', 'scorpion',
 ]);
@@ -198,7 +199,8 @@ export class Enemies {
     this._pendingShots = [];
     this.arcs=new ArcVolley(scene);
     this.killCount = 0;
-    this.difficultyWave = 1;
+    this.wave = this.difficultyWave = 1;
+    this.wingRaids=new WingRaids();
     this.ambushTimer = rand(3.5, 5.2);
     this._squads = new Map();
     this._squadSeq = 0;
@@ -211,7 +213,10 @@ export class Enemies {
 
   get aliveCount() { return this.list.filter((e) => !e.dying).length; }
 
-  setDifficultyWave(wave) { this.difficultyWave = clamp(wave | 0, 1, 16); }
+  setDifficultyWave(wave) {
+    this.wave=wave;
+    this.difficultyWave=clamp(wave | 0,1,16);
+  }
 
   /** immediately spawn one enemy */
   spawn(type, opts = {}) {
@@ -301,6 +306,7 @@ export class Enemies {
       allyTarget: opts.allyTarget ?? null,
       forcedWingmate: opts.forcedWingmate ?? null,
       allyTargetT: 0,
+      wingRaid: !!opts.wingRaid,
       squadId: opts.squadId ?? null,
       // Curved 3D multi-vector entry trajectory (rear overtake, lateral cut-in, sky dive, spiral surround)
       entryMode: opts.entryMode ?? null,
@@ -313,6 +319,7 @@ export class Enemies {
       pos() { return this.mesh.position; },
     };
 
+    if (e.wingRaid) e.lingerDur=0;
     if (e.baseScale !== 1) mesh.scale.setScalar(e.baseScale);
 
     const HOVER = { hovertank: 3.5, quadtank: 3.0, gunboat: 1.8, frigate: 2.2, silo: 0.2 };
@@ -717,6 +724,7 @@ export class Enemies {
     // Progressive multi-vector ambushes: water/surface breachers, sky dive-bombers, left/right raiders & edge missile salvos!
     if (patrol && !busy) this._updateAmbushDirector(dt, player, proj, game);
 
+    if (patrol && !game.bossSpawned) this.wingRaids.update(game);
     const wingmates = game.wingmates?.list ?? [];
     const earlyBarrage = this.difficultyWave <= 3;
     // Only accelerate ordinary weapon cooldowns. Keep movement, warnings,
@@ -1049,6 +1057,7 @@ export class Enemies {
           e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -250 && p.z < -28) {
             e.fireCd = earlyBarrage ? rand(0.95, 1.48) : rand(1.25, 2.05);
+            if (this._wingSalvo(e,game)) break;
             const atk = e.attackIdx++ % 3;
             if (atk!==2 && this.arcs.begin(e,player,this.difficultyWave,arcRoom,game)) break;
             if (atk === 0) {
@@ -1132,6 +1141,7 @@ export class Enemies {
           e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -245 && p.z < -28) {
             e.fireCd = earlyBarrage ? rand(1.2, 1.85) : rand(1.5, 2.3);
+            if (this._wingSalvo(e,game)) break;
             const atk = e.attackIdx++ % 3;
             if (atk!==2 && this.arcs.begin(e,player,this.difficultyWave,arcRoom,game)) break;
             if (atk === 0) {
@@ -1184,6 +1194,7 @@ export class Enemies {
           e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -270 && p.z < -34) {
             e.fireCd = earlyBarrage ? rand(1.35, 2.05) : rand(1.65, 2.45);
+            if (this._wingSalvo(e,game)) break;
             const atk = e.attackIdx++ % 3;
             if (atk!==2 && this.arcs.begin(e,player,this.difficultyWave,arcRoom,game)) break;
             if (atk === 0) {
@@ -1438,6 +1449,7 @@ export class Enemies {
           e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -280 && p.z < -28) {
             e.fireCd = rand(1.9, 2.7);
+            if (this._wingSalvo(e,game)) break;
             const atk = e.attackIdx++ % 3;
             if (atk!==2 && this.arcs.begin(e,player,this.difficultyWave,arcRoom,game)) break;
             if (atk === 0) {
@@ -1460,6 +1472,7 @@ export class Enemies {
           e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -290 && p.z < -30) {
             e.fireCd = rand(2.4, 3.3);
+            if (this._wingSalvo(e,game)) break;
             const atk = e.attackIdx++ % 3;
             if (atk!==2 && this.arcs.begin(e,player,this.difficultyWave,arcRoom,game)) break;
             if (atk === 0) {
@@ -1488,6 +1501,7 @@ export class Enemies {
           e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -280 && p.z < -28) {
             e.fireCd = rand(1.75, 2.45);
+            if (this._wingSalvo(e,game)) break;
             const atk = e.attackIdx++ % 3;
             if (atk!==2 && this.arcs.begin(e,player,this.difficultyWave,arcRoom,game)) break;
             if (atk === 0) {
@@ -1506,6 +1520,7 @@ export class Enemies {
           e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -280 && p.z < -28) {
             e.fireCd = rand(2.7, 3.6);
+            if (this._wingSalvo(e,game)) break;
             const atk = e.attackIdx++ % 3;
             if (atk === 0) {
               const missiles = this.difficultyWave >= 8 ? 3 : 2;
@@ -1646,9 +1661,10 @@ export class Enemies {
             e.wpT = rand(0.82, 1.38);
             e.side = -e.side;
             const highYoYo = Math.random() < 0.42;
+            const mark=e.allyTarget ?? player;
             e.wp.set(
-              clamp(player.x + e.side * rand(30, 86), -142, 142),
-              clamp(player.y + (highYoYo ? rand(18, 34) : rand(-14, 14)), 10, 78),
+              clamp(mark.x + e.side * rand(30, 86), -142, 142),
+              clamp(mark.y + (highYoYo ? rand(18, 34) : rand(-14, 14)), 10, 78),
               p.z
             );
             if (Math.random() < 0.45 && e.rollBurst <= 0) { e.rollBurst = 0.44; e.rollDir = e.side; }
@@ -1662,6 +1678,7 @@ export class Enemies {
           e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -255 && p.z < -28) {
             e.fireCd = e.type === 'skytalon' ? rand(1.55, 2.25) : rand(1.4, 2.05);
+            if (this._wingSalvo(e,game)) break;
             const atk = e.attackIdx++ % 3;
             if (atk!==2 && this.arcs.begin(e,player,this.difficultyWave,arcRoom,game)) break;
             if (atk === 0) {
@@ -1854,6 +1871,7 @@ export class Enemies {
           e.fireCd -= reloadDt;
           if (e.fireCd <= 0 && p.z > -280 && p.z < -28) {
             e.fireCd = rand(1.9, 2.75);
+            if (this._wingSalvo(e,game)) break;
             const atk = e.attackIdx++ % 3;
             if (atk!==2 && this.arcs.begin(e,player,this.difficultyWave,arcRoom,game)) break;
             if (atk === 0) {
@@ -1874,6 +1892,7 @@ export class Enemies {
           if (e.fireCd <= 0 && p.z > -280 && p.z < -28) {
             const heavy = e.type === 'trilobite';
             e.fireCd = heavy ? rand(1.9, 2.7) : rand(2.0, 2.85);
+            if (this._wingSalvo(e,game)) break;
             const atk = e.attackIdx++ % 3;
             if (atk!==2 && this.arcs.begin(e,player,this.difficultyWave,arcRoom,game)) break;
             if (atk === 0) {
@@ -2931,29 +2950,24 @@ export class Enemies {
         e.allyTargetT=2;
         e.fireCd=Math.max(e.fireCd,.85);
       }
-      if (e.allyTarget && (!valid(e.allyTarget) || e.allyTarget.targetedBy>=1 ||
-          e.mesh.position.z>e.allyTarget.z-46)) {
+      const w=e.allyTarget;
+      if (w && (!availableWing(w) || w.targetedBy>=lockLimit(w,this.wave) ||
+          e.mesh.position.z>w.z-48)) {
         e.allyTarget=null;
         e.allyTargetT=.48;
       }
-      // A failed selection has a cooldown too. Rerolling every frame
-      // made the chance of a pilot being picked depend on refresh rate.
-      e.allyTargetT -= dt;
-      if (e.allyTargetT <= 0) {
-        e.allyTarget = null;
-        e.allyTargetT = rand(0.85, 1.45);
-        const inAttackBand = e.mesh.position.z > -275 && e.mesh.position.z < -26;
-        const candidates = inAttackBand ? wingmates.filter((w) => valid(w)
-          && w.danger <= 0 && (w.targetedBy ?? 0) < 1
-          && e.mesh.position.z<w.z-55
-          && Math.abs(w.z - e.mesh.position.z) < 220
-          && Math.hypot(w.x - e.mesh.position.x, w.y - e.mesh.position.y) < 220) : [];
-        const allyTargetChance = this.difficultyWave <= 3 ? .36 : .40;
-        if (candidates.length && Math.random() < allyTargetChance) {
-          const least = Math.min(...candidates.map((w) => w.targetedBy ?? 0));
-          const pool = candidates.filter((w) => (w.targetedBy ?? 0) === least);
-          e.allyTarget = pick(pool);
-          e.allyTargetT = rand(2.6, 4.4);
+      // A dedicated attacker makes one pass and disengages on a lost
+      // lock. It cannot transfer its scheduled salvo to the player.
+      if (!e.wingRaid) {
+        e.allyTargetT-=dt;
+        const p=e.mesh.position;
+        if (e.allyTargetT<=0 && p.z> -282 && p.z< -70) {
+          e.allyTarget=null;
+          e.allyTargetT=rand(.85,1.45);
+          if (Math.random()<lockChance(this.wave,e.ground)) {
+            e.allyTarget=pickWing(wingmates,p,this.wave);
+            if(e.allyTarget)e.allyTargetT=rand(2.6,4.4);
+          }
         }
       }
     }
@@ -2965,6 +2979,24 @@ export class Enemies {
     return w && w.hidden <= 0 && w.mesh.visible && w.hp > 0
       ? out.set(w.x, w.y, w.z)
       : out.set(player.x, player.y, PLAYER_Z);
+  }
+
+  _wingSalvo(e,game) {
+    const w=e.allyTarget;
+    if (!w) return e.wingRaid;
+    const gun=e.mesh.userData.gunnery;
+    const guided=e.ground?'missile':this.wave>=10?'swarm':'homing';
+    const second=e.ground?(e.type==='launcher'?'missile':'flak'):'bolt';
+    const release=type=>{
+      if (!e.alive || e.dying || !availableWing(w) || e.allyTarget!==w) return;
+      const origin=gun?.sight() ?? e.mesh.position;
+      if (wingLane(game,e,w,origin)) this._aimedShot(e,game.player,game.proj,type,.78,origin);
+    };
+    release(guided);
+    if (this.wave>=3 || e.wingRaid) this._scheduleShot(.34,()=>release(second));
+    if (this.wave>=11 && w.hp>w.maxHp*.35 && !game.hazards.imminent)
+      this._scheduleShot(.69,()=>release(guided));
+    return true;
   }
 
   _fireTankPair(gun, player, proj) {
@@ -3349,6 +3381,7 @@ export class Enemies {
     this.queue.length = 0;
     this._pendingShots.length = 0;
     this.arcs.clear();
+    this.wingRaids.reset();
     this._squads.clear();
     this.eliteTimer = rand(5.5, 9.0);
     this.ambushTimer = rand(3.5, 5.2);
