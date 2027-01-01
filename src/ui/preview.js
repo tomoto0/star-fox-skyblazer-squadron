@@ -1,5 +1,7 @@
+import { aimHangarCamera } from './hangarCamera.mjs';
 import * as T from 'three';
-import { buildFighter, spinRotors } from '../refit/advancedFleet.mjs';
+import { buildFighter } from '../refit/advancedFleet.mjs';
+import { animateAirframe } from '../refit/vectorFleet.mjs';
 import { releaseTree } from '../core/release.mjs';
 
 // Only one preview context, separate from the suspended cockpit renderer.
@@ -19,6 +21,7 @@ export class Preview {
     this.yaw=.72;
     this.canvas.onpointerdown=e=>{
       this.canvas.setPointerCapture(e.pointerId);
+      if (!this.interacted && this.motion) this.yaw=this.model.rotation.y;
       this.grab=e.clientX;
       this.interacted=true;
     };
@@ -49,17 +52,14 @@ export class Preview {
     const {clientWidth:w,clientHeight:h}=this.canvas;
     if (!w || !h) return;
     this.renderer.setSize(w,h,false);
-    this.camera.aspect=w/h;
-    this.camera.position.set(0,.64,-1).setLength(Math.max(22,31/this.camera.aspect));
-    this.camera.lookAt(0,0,-.5);
-    this.camera.updateProjectionMatrix();
+    aimHangarCamera(this.camera,this.model,w/h);
     this.draw(performance.now());
   }
   draw(time) {
     const t=this.motion&&!this.interacted?time/1000:0;
     this.model.rotation.y=this.yaw+Math.sin(t*.51)*.21;
     this.model.position.y=.18*Math.sin(t*1.3);
-    spinRotors(this.model.userData,t*1.15);
+    animateAirframe(this.model.userData,t*1.15,.35+.35*Math.sin(t));
     this.renderer.render(this.scene,this.camera);
     this.last=time;
   }

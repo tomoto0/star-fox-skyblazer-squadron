@@ -1,7 +1,8 @@
 import { PLAYER_Z, resetDrive } from '../game/drive.mjs';
 import * as THREE from 'three';
 import { assembly } from '../refit/workshop.mjs';
-import { buildFighter, spinRotors } from '../refit/advancedFleet.mjs';
+import { buildFighter } from '../refit/advancedFleet.mjs';
+import { animateAirframe } from '../refit/vectorFleet.mjs';
 import { releaseTree } from '../core/release.mjs';
 import { audio } from '../core/audio.js';
 import { clamp, damp, rand, _v1 } from '../core/util.js';
@@ -434,7 +435,7 @@ export class Player {
     const flicker = 0.92 + Math.sin(this.time * 42) * 0.08;
     const gs = flicker * (0.85 + (this.speedFactor - 0.5) * 0.72);
 
-    spinRotors(m.userData,this.time*4.2);
+    animateAirframe(m.userData,this.time*4.2,this.charge);
     const glows = m.userData.engineGlows;
     for (const g of glows) {
       g.scale.setScalar(g.userData.glowSize * Math.min(gs, 1.4));
@@ -494,7 +495,7 @@ export class Player {
     if (m.userData.weaponPods) {
       const over = (game?.overdriveT ?? 0) > 0;
       const crimson = !!game?.build?.crimsonLasers;
-      const podCol = over ? 0xffe466 : crimson ? 0xff5a80 : this.laserLevel >= 4 ? 0xffc844 : this.laserLevel >= 3 ? 0x59d4ff : this.laserLevel === 2 ? 0x54ffbe : 0x54ff9e;
+      const podCol = over ? 0xffe466 : crimson ? 0xff5a80 : game?.finishes?.includes('violet') ? 0xbd83ff : this.laserLevel >= 4 ? 0xffc844 : this.laserLevel >= 3 ? 0x59d4ff : this.laserLevel === 2 ? 0x54ffbe : 0x54ff9e;
       const recoilKick = this.recoilT > 0 ? 1.8 : 0;
       for (const wp of m.userData.weaponPods) {
         wp.slide.position.z = 0.19 * Math.sin(Math.PI * this.recoilT / 0.08);

@@ -123,6 +123,7 @@ The [store bundler](server/bundles.mjs) strips `serverOnly:` from both browser b
 
 - 自機の基準位置は `z = -20`。前方は負の Z、地形は正の Z にスクロールします。遠景の描画を省く場合も、衝突判定とコース進行は更新します。
 - Blender の原型は [tools](tools/) 内の Python と対応する `.blend` です。岩壁の再生成例は `blender -b -t 2 --python-exit-code 1 -P tools/escarpments.py`。保存前に手作業の変更を退避し、原型と `src/refit/*Data.mjs` を一緒に更新します。
+- Pilot HQ の新型 5 機は [vector_fleet.blend](tools/vector_fleet.blend) の機種別コレクションで確認できます。[生成スクリプト](tools/vector_fleet.py) を編集し、`blender -b --factory-startup --python-exit-code 1 -P tools/vector_fleet.py` を実行すると、原型と `src/refit/vectorFleetData.mjs` を上書きします。[ゲーム側](src/refit/vectorFleet.mjs) は選択した機体を展開し、左右でメッシュを共有します。`node --test tools/tests/flight51.mjs` で面の向き、翼端、塗装、格納庫での回転表示を検査できます。
 - 僚機音声を差し替えたら `python3 tools/voice_levels.py` で音量データを再生成します。撃墜時には 3 人から 1 人を選び、その人の 3 種類の叫びから直前と異なる 1 本を流します。音声は OpenAI Sound で制作しました。
 - オープニングは全 26 Wave の戦闘、9 つのボス戦、僚機の英語通信をオリジナル曲に合わせて編集した PV です。1080p、30 fps、H.264 / AAC、約 83 MB。先頭から順に再生でき、スキップ時は動画の読み込みを打ち切ります。
 

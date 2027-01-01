@@ -2761,6 +2761,9 @@ export class Game {
     cam.rotation.z += clamp(-P.vx * 0.0012, -0.09, 0.09) + P.rollAngle * 0.022;
     const wantFov = 65 + boostK * 9 + this.camKick * 3.0;
     cam.fov = damp(cam.fov, wantFov, 5.5, dt);
+    // Leave room for the swept-back tips at full brake on narrow phones.
+    // Keep the chase distance, speed-dependent FOV and physical span intact.
+    cam.zoom = this.fighter === 'skyblazer' ? 1 : Math.min(1, cam.aspect / .68);
     cam.updateProjectionMatrix();
     this.bloom.strength = 0.34 + Math.max(boostK, 0) * 0.22 + this.camKick * 0.14;
   }
