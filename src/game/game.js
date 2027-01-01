@@ -1,3 +1,4 @@
+import { laserReady, laserOrigin, rocketOrigin, laserTint } from './flightWeapons.mjs';
 import { CRUISE as BASE_SCROLL, advanceDrive, resetDrive } from './drive.mjs';
 import { ramDistance, resolveObstacle, WingSweep } from './contact.mjs';
 import { supportDamage } from './support.mjs';
@@ -8,7 +9,7 @@ import { DamageEffects } from '../refit/damageEffects.mjs';
 import { locateStrike, surface } from './breakup.mjs';
 import { WaterMirror } from '../world/waterMirror.mjs';
 import { courseName } from '../world/course.mjs';
-import { killReward } from './balance.mjs';
+import { killReward, patrolDamage } from './balance.mjs';
 import { EndingMovie } from '../ui/endingMovie.js';
 import { weakDamage } from '../entities/volley.mjs';
 import { BossArsenal } from '../entities/bossArsenal.mjs';
@@ -1394,14 +1395,11 @@ export class Game {
 
   /** Late waves add crossfire and homing weapons. Taper single-hit scaling after Wave 6. */
   _enemyDamage(btype = 'orb', radius = 0.9) {
-    const progress=clamp(this.wave ?? 1,1,16)-1;
-    const waveMul=1+Math.min(progress,5)*.08+Math.max(0,progress-5)*.04;
-    const bossMul=this.boss?.alive ? 1.05 : 1;
     let base = 7;
     if (btype === 'superwave' || btype === 'rail') base = 15;
     else if (btype === 'heavy' || btype === 'flak' || btype === 'cluster' || btype === 'mortar' || btype === 'wave' || radius > 1.5) base = 12;
     else if (btype === 'homing' || btype === 'missile' || btype === 'swarm' || btype === 'torpedo' || btype === 'pursuit' || btype === 'boomerang') base = 10;
-    return Math.round(base * waveMul * bossMul);
+    return patrolDamage(this.wave ?? 1,base,this.boss?.alive);
   }
 
   damagePlayer(dmg, src = '', meta = null) {
@@ -1470,7 +1468,6 @@ export class Game {
   /* ================= weapons ================= */
   _updateWeapons(dt) {
     const p = this.player;
-    p.fireCd -= dt;
 
     // hold C / right mouse: charge a multi-lock missile volley
     if (this.input.chargeHeld) {
@@ -1498,12 +1495,9 @@ export class Game {
     }
 
     // On touch, the main gun keeps firing while the pilot holds LOCK.
-    if (this.input.firing && (!p.charging || this.input.touch.enabled) && p.fireCd <= 0) {
-      const baseCd = p.laserLevel >= 4 ? 0.080 : p.laserLevel === 3 ? 0.085 : p.laserLevel === 2 ? 0.105 : 0.115;
-      const rateMul = (this.build?.fireRateMul ?? 1) * (this.overdriveT > 0 ? 1.32 : 1);
-      p.fireCd = Math.max(0.042, baseCd / rateMul);
-      this._fireLasers();
-    }
+    const firing=this.input.firing && (!p.charging || this.input.touch.enabled);
+    const rate=(this.build?.fireRateMul ?? 1) * (this.overdriveT>0 ? 1.32 : 1);
+    if (laserReady(p,dt,firing,rate)) this._fireLasers();
 
     // B: launch a bomb; press B again while one is airborne to manually detonate (大爆発)
     if (this.input.justPressed('KeyB')) {
@@ -1559,8 +1553,10 @@ export class Game {
 
   _fireLasers() {
     const p = this.player;
-    const muzzle = new THREE.Vector3(); p.muzzle(muzzle);
-    const aim = new THREE.Vector3(); p.aimFar(aim);
+    const muzzle=p.muzzle(this._laserCentre ??= new THREE.Vector3());
+    const rig=p.mesh.userData;
+    const barrel=this._gunSocket ??= new THREE.Vector3();
+    const aim=p.aimFar(this._laserAim ??= new THREE.Vector3());
     // gentle aim assist: snap to a target near the far reticle
     const farScreen = this._toScreen(aim);
     const best = this._findAimAssistTarget(farScreen);
@@ -1569,13 +1565,14 @@ export class Game {
     const baseDmg = lvl >= 4 ? 2.15 : lvl === 3 ? 1.75 : lvl === 2 ? 1.25 : 1;
     const dmg = baseDmg * (this.build?.laserDmgMul ?? 1) * (this.overdriveT > 0 ? 1.25 : 1);
     const offsets = lvl >= 4 ? [-3.4, -1.15, 1.15, 3.4] : lvl === 3 ? [-2.6, 0, 2.6] : lvl === 2 ? [-1.8, 1.8] : [0];
-    const style = this.overdriveT > 0 ? 'overdrive' : this.build?.crimsonLasers ? 'crimson' : this.finishes?.includes('violet') ? 'violet' : null;
+    const style = this.overdriveT > 0 ? 'overdrive' : this.build?.crimsonLasers ? 'crimson' : this.finishes?.includes('violet') ? 'violet' : rig.airframe ?? null;
     for (const s of offsets) {
-      const origin = s === 0 ? muzzle : _v3.copy(muzzle).setX(muzzle.x + s);
+      const origin=laserOrigin(rig,muzzle,s,offsets.length,rig.fireSide,barrel);
       if (!this.proj.fireLaser(origin, aim, dmg, lvl, style)) continue;
       this._recordShot();
       this.particles.laserMuzzle(origin.x, origin.y + 0.1, origin.z - 1, Math.min(lvl, 3));
     }
+    if (rig.airframe) rig.fireSide=!rig.fireSide;
     p.recoilT = 0.08;
 
     audio.laser(Math.min(lvl, 3));
@@ -1664,16 +1661,26 @@ export class Game {
     const p = this.player;
     p.muzzle(_v1);
     const locks = this._chargeLocks;
-    const tint = this.build?.crimsonLasers ? 0xff597a : this.overdriveT > 0 ? 0xffcf55 : 0x53dfff;
+    const rig=p.mesh.userData;
+    const tint = this.build?.crimsonLasers ? 0xff597a : this.overdriveT > 0 ? 0xffcf55 :
+      rig.airframe ? laserTint(rig.airframe,1) : 0x53dfff;
     this.particles.ring(_v1.x, _v1.y, _v1.z - 4, {
       from: 0.4, radius: 3 + Math.min(locks.length, 5), color: tint, dur: 0.24, opacity: 0.46
     });
-    p.muzzle(_v1);
+    const socket=this._rocketSocket ??= new THREE.Vector3();
     const cOpts = {
+      viper:rig.airframe==='viper',
       dmgMul: (this.build?.chargeDmgMul ?? 1) * (this.overdriveT > 0 ? 1.25 : 1),
       radMul: this.build?.chargeRadMul ?? 1,
       crimson: !!this.build?.crimsonLasers,
       overdrive: this.overdriveT > 0,
+    };
+    const launch=(index,target,vx,vy)=>{
+      if (rig.airframe) rocketOrigin(rig,index,socket);
+      else p.muzzle(socket);
+      if (!this.proj.fireCharge(socket,target,vx,vy,cOpts)) return;
+      this._recordShot();
+      if (rig.rails?.[index]) this.particles.flash(socket.x,socket.y,socket.z,.7,tint);
     };
     if (locks.length > 0) {
       const n = locks.length;
@@ -1691,10 +1698,10 @@ export class Game {
         const fanStep = n <= 3 ? 72 : Math.max(36, 160 / Math.max(1, n - 1));
         const fanX = n === 1 ? 0 : (i - (n - 1) * 0.5) * fanStep;
         const fanY = n >= 3 ? Math.sin((i / (n - 1)) * Math.PI) * 34 : 0;
-        if (this.proj.fireCharge(_v1, target, fanX, fanY, cOpts)) this._recordShot();
+        launch(i,target,fanX,fanY);
       }
     } else {
-      if (this.proj.fireCharge(_v1, null, 0, 0, cOpts)) this._recordShot();
+      launch(0,null,0,0);
     }
     audio.chargeEnd(true);
   }
@@ -1762,8 +1769,11 @@ export class Game {
 
   _collisions(dt) {
     const P = this.player;
-    const start = (this._collisionStart ??= new THREE.Vector3()).set(this._startX,this._startY,PLAYER_Z);
-    const playerPos = (this._collisionCenter ??= new THREE.Vector3()).set(P.x, P.y, PLAYER_Z);
+    const start = (this._collisionStart ??= new THREE.Vector3()).set(this._startX,this._startY,this._startZ);
+    // Phantom's narrow keel clears near misses by enemy fire. The wings,
+    // terrain clearance, roll counters and ram test keep their own volumes.
+    const shotRadius=P.radius*(this.build?.shotRadiusMul ?? 1);
+    const playerPos = (this._collisionCenter ??= new THREE.Vector3()).set(P.x, P.y, PLAYER_Z+P.zShift);
 
     // Clip both sides' shots before target tests so a tunnel wall provides cover.
     for (const pool of [this.proj.lasers,this.proj.alasers,this.proj.ebullets]) {
@@ -1980,7 +1990,7 @@ export class Game {
           this._deflectPopCd = 0.45;
           this.hud.killPop(this._toScreen(playerPos), 5, 'DEFLECT!', 'counter-kill');
         }
-      } else if (d < (b.radius ?? 0.9) + P.radius) {
+      } else if (d < (b.radius ?? 0.9) + shotRadius) {
         b.active = false; b.mesh.visible = false; b.splitT = 0;
         const bp = b.mesh.position;
         this.particles.impact(bp.x, bp.y, bp.z, b.btype, b.radius > 1.5 ? 1.3 : 1);
@@ -2067,8 +2077,8 @@ export class Game {
       audio.shieldScrape(clamp((point.x-P.x)/10,-.78,.78));
     }
     if (struck) {
-      if (struck.isStructure) this.particles.structureHit(P.x, P.y, PLAYER_Z, 1.35);
-      else this.particles.terrainChip(P.x, P.y, PLAYER_Z, this.zone?.id, 1.25);
+      if (struck.isStructure) this.particles.structureHit(P.x, P.y, playerPos.z, 1.35);
+      else this.particles.terrainChip(P.x, P.y, playerPos.z, this.zone?.id, 1.25);
       if (P.invuln <= 0) {
         const crashPan = clamp((struck.cx - P.x) / 14, -0.82, 0.82);
         if (P.rolling) {
@@ -2081,7 +2091,7 @@ export class Game {
           P.invuln = 0.45;
         } else {
           this.damagePlayer(struck.dmg, 'crash', { pan: crashPan, isStructure: struck.isStructure });
-          this.explodeAt(_v1.set(P.x, P.y, PLAYER_Z), false);
+          this.explodeAt(_v1.set(P.x, P.y, playerPos.z), false);
         }
       }
     }
@@ -2613,6 +2623,7 @@ export class Game {
     if (playing) {
       this._startX = this.player.x;
       this._startY = this.player.y;
+      this._startZ = PLAYER_Z + this.player.zShift;
       if (this.state === 'playing' && !this._pendingClear) {
         this.wingSweep.start(dt);
         this.player.update(dt, this.input, this);
@@ -2843,7 +2854,7 @@ export class Game {
       const bp = b.mesh.position;
       if (this.state==='playing' && (b.gravity || b.curveX || b.btype==='shard' || b.btype==='bolt' ||
           b.btype==='venom' || b.btype==='rail' || b.btype==='flak' || b.btype==='superwave')) {
-        const seconds=incomingShot(b,P,PLAYER_Z,scroll,_v1);
+        const seconds=incomingShot(b,P,PLAYER_Z+P.zShift,scroll,_v1);
         if (seconds<eta && !this.terrain.traceCourse(bp,_v1)) {
           eta=seconds;
           target.copy(_v1);

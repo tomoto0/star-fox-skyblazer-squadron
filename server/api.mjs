@@ -1,6 +1,7 @@
 import { careerAction, worldBoard } from './career.mjs';
 import { RequestError, identify, sessionKey, SESSION_SECONDS, signIn, saveProgress } from './store.mjs';
-import { checkout, fulfill } from './checkout.mjs';
+import { checkout, cancelFighterOrder, fulfill } from './checkout.mjs';
+import { fighterPrices, FULL_SKU } from './products.mjs';
 import { WAVES, FINAL_WAVE } from '../src/game/waves.js';
 
 function json(res, status, payload) {
@@ -58,11 +59,11 @@ export function createAPI({db, stripe, secret, live=false, origin}) {
         let pending = false, retryPayment = false;
         if (pilot && !pilot.unlocked) {
           const [[order]] = await db.execute(
-            "SELECT state FROM sky_orders WHERE pilot=? ORDER BY state IN ('creating','open','pending') DESC, created_at DESC LIMIT 1",[pilot.id]);
+            "SELECT state FROM sky_orders WHERE pilot=? AND sku=? ORDER BY state IN ('creating','open','pending') DESC, created_at DESC LIMIT 1",[pilot.id,FULL_SKU]);
           pending = order?.state === 'pending';
           retryPayment = order?.state === 'failed' || order?.state === 'expired';
         }
-        return json(res,200,{pilot, pending, retryPayment, accounts:!!db, checkout:available});
+        return json(res,200,{pilot, pending, retryPayment, accounts:!!db, checkout:available,fighterPrices:available?fighterPrices:undefined});
       }
       if (get && /^\/api\/waves\/(1[3-9]|2[0-6])$/.test(path)) {
         const pilot = await identify(db,req);
@@ -99,9 +100,10 @@ export function createAPI({db, stripe, secret, live=false, origin}) {
         return json(res,200,await careerAction(db,pilot,input));
       }
       if (path === '/api/checkpoint') return json(res,200,await saveProgress(db,pilot,input));
-      if (path === '/api/checkout') {
+      if (path === '/api/checkout' || path === '/api/checkout/cancel') {
         limit('pay:'+pilot.id);
         if (!available) throw new RequestError(503,'Checkout is unavailable. Please try again later.');
+        if (path.endsWith('/cancel')) return json(res,200,await cancelFighterOrder(db,stripe,pilot,input));
         return json(res,200,await checkout(db,stripe,origin,pilot,input));
       }
       throw new RequestError(404,'Not found.');

@@ -1,3 +1,4 @@
+import { laserTint } from '../game/flightWeapons.mjs';
 import { PLAYER_Z, resetDrive } from '../game/drive.mjs';
 import * as THREE from 'three';
 import { assembly } from '../refit/workshop.mjs';
@@ -314,9 +315,12 @@ export class Player {
     const KEY_SPEED_Y = 124 * steering * (0.86 + sens * 0.14);
     const POINTER_SPEED_X = 148 * steering * (0.8 + sens * 0.2);
     const POINTER_SPEED_Y = 114 * steering * (0.8 + sens * 0.2);
-    const KEY_AXIS_RESPONSE = 12.5 * (0.85 + sens * 0.15);
+    // Soften small Phantom stick movements while keeping the full-speed
+    // bonus. Scale release damping with top speed to avoid a longer skid.
+    const fine=1-(steering-1)*(1-Math.min(1,Math.hypot(ax,ay)));
+    const KEY_AXIS_RESPONSE = 12.5 * steering * (0.85 + sens * 0.15);
     const KEY_VELOCITY_RESPONSE = 8.4;
-    const TURN_VELOCITY_RESPONSE = 15.5;
+    const TURN_VELOCITY_RESPONSE = 15.5 * steering;
     const POINTER_TARGET_RESPONSE = 7.2 * sens;
     const POINTER_VELOCITY_RESPONSE = 7.0 * (0.85 + sens * 0.15);
     const POINTER_REVERSE_RESPONSE = 10.4;
@@ -330,8 +334,8 @@ export class Player {
     if (ax || ay) {
       this.steerX = damp(this.steerX, ax, KEY_AXIS_RESPONSE, dt);
       this.steerY = damp(this.steerY, ay, KEY_AXIS_RESPONSE, dt);
-      targetVx = this.steerX * KEY_SPEED_X;
-      targetVy = this.steerY * KEY_SPEED_Y;
+      targetVx = this.steerX * KEY_SPEED_X * fine;
+      targetVy = this.steerY * KEY_SPEED_Y * fine;
       coastingX = !ax;
       coastingY = !ay;
       if (ax && this.vx * ax < 0) responseX = TURN_VELOCITY_RESPONSE;
@@ -373,8 +377,8 @@ export class Player {
       this.steerY = damp(this.steerY, 0, KEY_AXIS_RESPONSE, dt);
     }
 
-    this.vx = coastingX ? this._releaseVelocity(this.vx, KEY_SPEED_X, dt) : damp(this.vx, targetVx, responseX, dt);
-    this.vy = coastingY ? this._releaseVelocity(this.vy, KEY_SPEED_Y, dt) : damp(this.vy, targetVy, responseY, dt);
+    this.vx = coastingX ? this._releaseVelocity(this.vx, KEY_SPEED_X, dt*steering) : damp(this.vx, targetVx, responseX, dt);
+    this.vy = coastingY ? this._releaseVelocity(this.vy, KEY_SPEED_Y, dt*steering) : damp(this.vy, targetVy, responseY, dt);
     this.x += this.vx * dt;
     this.y += this.vy * dt;
 
@@ -435,7 +439,11 @@ export class Player {
     const flicker = 0.92 + Math.sin(this.time * 42) * 0.08;
     const gs = flicker * (0.85 + (this.speedFactor - 0.5) * 0.72);
 
-    animateAirframe(m.userData,this.time*4.2,this.charge);
+    if (m.userData.airframe) {
+      this.rotorPhase=((this.rotorPhase||0)+dt*(4.2+bk*9.8-brakeK*2.4))%(2*Math.PI);
+      animateAirframe(m.userData,this.rotorPhase,this.charge,bk,brakeK);
+      this.boostCone.material.color.copy(m.userData.engineTint).lerp(_whiteGlow,.32);
+    } else this.boostCone.material.color.setHex(0x8ef2ff);
     const glows = m.userData.engineGlows;
     for (const g of glows) {
       g.scale.setScalar(g.userData.glowSize * Math.min(gs, 1.4));
@@ -495,7 +503,7 @@ export class Player {
     if (m.userData.weaponPods) {
       const over = (game?.overdriveT ?? 0) > 0;
       const crimson = !!game?.build?.crimsonLasers;
-      const podCol = over ? 0xffe466 : crimson ? 0xff5a80 : game?.finishes?.includes('violet') ? 0xbd83ff : this.laserLevel >= 4 ? 0xffc844 : this.laserLevel >= 3 ? 0x59d4ff : this.laserLevel === 2 ? 0x54ffbe : 0x54ff9e;
+      const podCol=laserTint(over?'overdrive':crimson?'crimson':game?.finishes?.includes('violet')?'violet':m.userData.airframe,this.laserLevel);
       const recoilKick = this.recoilT > 0 ? 1.8 : 0;
       for (const wp of m.userData.weaponPods) {
         wp.slide.position.z = 0.19 * Math.sin(Math.PI * this.recoilT / 0.08);
@@ -572,6 +580,8 @@ export class Player {
       else if (game?.build?.crimsonLasers) col.setHex(0xff9eb4);
       else if (boostK > 0.25) col.setRGB(0.56 + (1 - boostK) * 0.40, 0.94, 1.0);
       else col.setHex(0xf4fbff);
+      if (m.userData.airframe && !(game?.overdriveT>0) && !game?.build?.crimsonLasers)
+        col.lerp(m.userData.engineTint,.48+.36*boostK);
       tr.mesh.material.uniforms.uOpacity.value = 0.36 + boostK * 0.50 + bankMag * 0.18 + (this.rolling ? 0.30 : 0);
     }
 
@@ -625,17 +635,20 @@ export class Player {
         group.position.set(this.x, this.y, PLAYER_Z + this.zShift);
         group.rotation.set(this.time * 0.9, this.time * 1.5, this.rollAngle * 0.5);
         const sc = 1.0 + defK * 0.18 + dmgK * 0.10;
-        group.scale.set(sc * 1.28, sc * 0.82, sc * 1.48);
+        // Titan's extended deflector reaches beyond the plated engine pods.
+        const guard=m.userData.airframe==='titan';
+        const radius=sc*(guard?1+.4*Math.max(rollK,defK):1);
+        group.scale.set(radius * 1.28, radius * .82, radius * 1.48);
         shellMat.uniforms.uTime.value = this.time;
         shellMat.uniforms.uOpacity.value = opacity;
         if (dmgK > defK && dmgK > rollK * 0.8) {
           shellMat.uniforms.uColor.value.setHex(0xff526c);
           cageMat.color.setHex(0xffa676);
         } else if (defK > 0.05) {
-          shellMat.uniforms.uColor.value.setHex(0xa8fff6);
+          shellMat.uniforms.uColor.value.setHex(guard?0xffd465:0xa8fff6);
           cageMat.color.setHex(0xffffff);
         } else {
-          shellMat.uniforms.uColor.value.setHex(0x66e8ff);
+          shellMat.uniforms.uColor.value.setHex(guard?0xffae42:0x66e8ff);
           cageMat.color.setHex(0xa8f5ff);
         }
         cageMat.opacity = clamp(opacity * (defK > 0.1 ? 0.85 : 0.42), 0, 0.85);
@@ -711,7 +724,10 @@ export class Player {
   /* ---- aim helpers (tuned for close-quarters Star Fox combat) ---- */
   aimNear(out) { return out.set(this.x + this.vx * 0.065, this.y + this.vy * 0.075, PLAYER_Z - 48); }
   aimFar(out) { return out.set(this.x + this.vx * 0.13, this.y + this.vy * 0.14, PLAYER_Z - 110); }
-  muzzle(out) { return out.set(this.x, this.y - 0.1, PLAYER_Z - 5.5); }
+  muzzle(out) {
+    const rig=this.mesh.userData;
+    return rig.airframe ? rig.noseAnchor.getWorldPosition(out) : out.set(this.x,this.y-.1,PLAYER_Z-5.5);
+  }
 
   setZoneBounds(zone) {
     const tight = zone.terrain === 'gorge' || zone.terrain === 'ember';

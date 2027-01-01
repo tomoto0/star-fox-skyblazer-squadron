@@ -45,13 +45,17 @@ iPhone では Safari で開き、共有メニューから「ホーム画面に�
 - **Medals** は 15 種類。撃墜、無傷クリア、僚機救援、弾の反射、リング回収などを Wave クリア時と撃墜時に集計し、初めて獲得した勲章ごとに SC が加算されます。
 - **World** でログイン名と異なるコールサインを登録すると、通算・週別・日別の上位 50 人と自分の順位を確認できます。スコア、自機の撃墜数、救援数は 1 回の出撃の最高記録、ボス戦は Wave ごとの最短時間、全クリアは回数です。公開を止めるには **Hide my records** を選びます。
 
-| 機体 | 特徴 |
-| --- | --- |
-| Phantom X | 操舵速度 +16%、レーザー連射速度 +12% |
-| Titan | 最大 HP +35、ロール反射範囲 +20% |
-| Viper | ミサイル威力 +30%、チャージ速度 +25%、同時ロック +1 |
-| Aurora | Boost 回復速度 +50%、最大 HP +12 |
-| Eclipse | レーザー威力 +18%、ボス弱点へのダメージ +22% |
+Manus 版の **Pilot HQ → Hangar** では、未所持の機体を選び、**Buy once** から Stripe で 1 機ずつ購入できます。機体の購入では SC や選択特典を消費しません。Wave 13〜26 のプレイ権はフルゲーム購入に含まれます。購入した機体は同じアカウントでサインインすると復元されます。
+
+| 機体 | 特徴 | 日本円 | 米ドル | ユーロ | 英ポンド |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Phantom X | 操舵速度 +16%、レーザー連射速度 +12%、敵弾に対する被弾半径 −10% | ¥150 | $1.49 | €1.19 | £1.19 |
+| Aurora | Boost 回復速度 +50%、最大 HP +12 | ¥180 | $1.79 | €1.39 | £1.39 |
+| Viper | ミサイル威力 +30%、チャージ速度 +25%、同時ロック +1 | ¥200 | $1.99 | €1.59 | £1.59 |
+| Titan | 最大 HP +35、ロール反射範囲 +20% | ¥230 | $2.29 | €1.79 | £1.79 |
+| Eclipse | レーザー威力 +14%、ボス弱点へのダメージ +15% | ¥250 | $2.49 | €1.99 | £1.99 |
+
+[5機と通常機の比較飛行](docs/flight52.md) に、全 26 Wave の試験条件、調整の根拠と機体別の結果をまとめています。
 
 DB なしのローカル版や静的ビルドは **Device** 表示になり、報酬はそのブラウザ専用です。世界ランキングはオンライン版で利用できます。端末内の機体や SC はアカウントへ移行されません。従来の **Local Ranks** は端末別の上位 30 件です。
 
@@ -104,7 +108,7 @@ FFmpeg が必要です。空の `dist/` に静的サイト一式を出力しま�
 
 ### Store deployment
 
-Use `npm start` with the production settings in [.env.example](.env.example). Follow [Full game access and deployment](PAYMENTS.md) for MySQL, Stripe Checkout, signed webhooks and launch checks. Keep keys on the server. Sign in with the same account to restore a purchase on another device.
+Configure [.env.example](.env.example) on the server. Run `npm run db:migrate` before `npm start`, including on existing installations. This adds the product ID to orders. Follow [Fighter purchases, full game access and deployment](PAYMENTS.md) for MySQL, Stripe Checkout, signed webhooks and launch checks. Keep keys on the server. Sign in with the same account to restore a purchase on another device.
 
 The [store bundler](server/bundles.mjs) strips `serverOnly:` from both browser bundles and `fullGame:` from the free bundle. The server checks access before returning paid waves and media. The packaged ending is the fallback for Manus Storage. Both the opening and the ending support HTTP byte ranges.
 
@@ -123,7 +127,7 @@ The [store bundler](server/bundles.mjs) strips `serverOnly:` from both browser b
 
 - 自機の基準位置は `z = -20`。前方は負の Z、地形は正の Z にスクロールします。遠景の描画を省く場合も、衝突判定とコース進行は更新します。
 - Blender の原型は [tools](tools/) 内の Python と対応する `.blend` です。岩壁の再生成例は `blender -b -t 2 --python-exit-code 1 -P tools/escarpments.py`。保存前に手作業の変更を退避し、原型と `src/refit/*Data.mjs` を一緒に更新します。
-- Pilot HQ の新型 5 機は [vector_fleet.blend](tools/vector_fleet.blend) の機種別コレクションで確認できます。[生成スクリプト](tools/vector_fleet.py) を編集し、`blender -b --factory-startup --python-exit-code 1 -P tools/vector_fleet.py` を実行すると、原型と `src/refit/vectorFleetData.mjs` を上書きします。[ゲーム側](src/refit/vectorFleet.mjs) は選択した機体を展開し、左右でメッシュを共有します。`node --test tools/tests/flight51.mjs` で面の向き、翼端、塗装、格納庫での回転表示を検査できます。
+- Pilot HQ の新型 5 機は [vector_fleet.blend](tools/vector_fleet.blend) の機種別コレクションで確認できます。[生成スクリプト](tools/vector_fleet.py) を編集し、`blender -b --factory-startup --python-exit-code 1 -P tools/vector_fleet.py` を実行すると、原型と `src/refit/vectorFleetData.mjs` を上書きします。[ゲーム側](src/refit/vectorFleet.mjs) は選択した機体を展開し、左右でメッシュを共有します。`node --test tools/tests/flight51.mjs tools/tests/flight52.mjs` で面の向き、翼端、塗装、格納庫での回転表示、噴射口、発射位置、連射速度と接触判定を検査できます。
 - 僚機音声を差し替えたら `python3 tools/voice_levels.py` で音量データを再生成します。撃墜時には 3 人から 1 人を選び、その人の 3 種類の叫びから直前と異なる 1 本を流します。音声は OpenAI Sound で制作しました。
 - オープニングは全 26 Wave の戦闘、9 つのボス戦、僚機の英語通信をオリジナル曲に合わせて編集した PV です。1080p、30 fps、H.264 / AAC、約 83 MB。先頭から順に再生でき、スキップ時は動画の読み込みを打ち切ります。
 

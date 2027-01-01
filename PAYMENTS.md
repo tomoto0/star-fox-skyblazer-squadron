@@ -1,4 +1,4 @@
-# Skyblazer Squadron · Full game access
+# Skyblazer Squadron · Fighter purchases and full game access
 
 ## What players buy
 
@@ -11,6 +11,20 @@ Waves 1–12 are free, including the Wave 12 boss. Once you win, the game saves 
 | EUR | €4 |
 | GBP | £4 |
 
+### Individual fighters
+
+Open **Pilot HQ → Hangar**, choose an unowned fighter and sign in. Select **Buy once**, choose a currency and confirm immediate delivery. Checkout is a single payment. On confirmation the fighter joins your hangar. Select **Equip fighter** when you want to fly it.
+
+| Fighter | USD | JPY | EUR | GBP |
+|---|---:|---:|---:|---:|
+| Phantom X | US$1.49 | ¥150 | €1.19 | £1.19 |
+| Aurora | US$1.79 | ¥180 | €1.39 | £1.39 |
+| Viper | US$1.99 | ¥200 | €1.59 | £1.59 |
+| Titan | US$2.29 | ¥230 | €1.79 | £1.79 |
+| Eclipse | US$2.49 | ¥250 | €1.99 | £1.99 |
+
+Fighter purchases leave campaign access, the current loadout, saved flight, Star Credits and unused gift choices intact. You can still earn any fighter for 5,000 SC or use a Day 30 or full game gift. Each gift pays for one unowned fighter. If you already own all five, there is no remaining fighter to redeem.
+
 Your purchase is linked to your account. On another device, select **SIGN IN** on the title screen and use the same username and password to restore access and your latest checkpoint. After a defeat, your next flight starts at Wave 1. You keep full access.
 
 Before you pay, you must confirm that you want immediate access once payment is confirmed and acknowledge that your right to cancel ends when delivery begins. Digital sales are final and non-refundable, except where required by law.
@@ -20,7 +34,7 @@ Before you pay, you must confirm that you want immediate access once payment is 
 The server uses Node.js and a MySQL-compatible database. Confirm the runtime, connection format and TLS requirements with the host. Manus Storage credentials for video playback are separate from the database credentials.
 
 1. Set `PUBLIC_ORIGIN` to the exact public HTTPS origin without a trailing slash. Store `DATABASE_URL`, `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` in server-side secrets. Separate test and live databases, keys and signing secrets. Enable TLS with certificate verification as required by the database provider.
-2. Use Node.js 20.19 or newer. Run `npm ci` and `npm run db:migrate` before starting this release, including on an existing installation. Check that `sky_careers` and `sky_world` exist. The schema leaves existing tables in place. Use a least-privilege database user for the application after migration.
+2. Use Node.js 20.19 or newer. Run `npm ci` and `npm run db:migrate` before starting this release, including on an existing installation. Check that `sky_careers`, `sky_world` and `sky_orders.sku` exist. The migration adds the column once and labels pre-existing orders `skyblazer-full-v1`. The migration user needs ALTER on an older installation. Use a least-privilege database user for the application after migration.
 3. Start the server with `npm start`. Route all paths to this process over HTTPS. The host supplies `PORT`. For local development without `PUBLIC_ORIGIN` the default is `http://127.0.0.1:8747`. Use the same origin in the browser.
 4. Keep the repository outside the public document root. Purge old cached copies of `/src/`, video, audio and HTML. Disable shared caching of `/api/*` and restricted assets. Forward cookies, Origin, Range, Stripe-Signature and the original request bytes through the reverse proxy.
 
@@ -35,9 +49,11 @@ Register `/api/stripe/webhook` on the public server as the Stripe endpoint. Use 
 | `checkout.session.async_payment_failed` | Mark an unsettled order as failed and allow another attempt. |
 | `checkout.session.expired` | Expire an unsettled order and allow another attempt. |
 
-The signed-in session identifies the buyer. Players choose their currency. The server sets the price in `server/checkout.mjs`. Checkout uses `locale=en`, `mode=payment` and quantity one. Neither `/?checkout=return` nor `/?checkout=cancel` grants access.
+The signed-in session identifies the buyer. Players choose their currency. The server maps the fighter ID to a product and price in [server/products.mjs](server/products.mjs). Amounts are in minor units, including whole yen. Requests without a fighter ID select the campaign. Each session has a pilot ID, order ID, SKU and, for fighter orders, the fighter ID in its metadata. Checkout uses `locale=en`, `mode=payment` and quantity one. Neither `/?checkout=return` nor `/?checkout=cancel` grants access.
 
-The server verifies the signature and checks the environment, order ID, session ID, user ID, SKU, amount, currency and payment state. It records the event ID, settles the order and grants access in one transaction. Repeated or out-of-order notifications cannot duplicate or reverse a settled purchase. For a long delay, compare the Stripe event delivery history with `sky_orders` and resend any missing notifications.
+Orders are independent per pilot and product. A retry reuses the same Stripe idempotency key. To switch currencies the server first expires the previous unpaid Checkout Session. After returning from Checkout, sign in on the same account to resume or choose **Close unpaid order** to free that fighter for SC or a gift. A pending payment must settle first. After a connection error retry the same order and currency. If payment is delayed, use **Check payment status** or reopen the hangar later.
+
+The server verifies the signature and checks the environment, order ID, session ID, user ID, SKU, amount, currency and payment state. It records the event ID, settles the order and grants access in one transaction. A paid fighter order adds only that ID to `sky_careers.progress.ships`. A campaign payment sets `sky_pilots.unlocked`. Repeated or out-of-order notifications cannot duplicate or reverse a settled purchase. For a long delay, compare the Stripe event delivery history with `sky_orders` and resend any missing notifications.
 
 See Stripe’s guides to [Checkout fulfillment](https://docs.stripe.com/checkout/fulfillment), [signature verification](https://docs.stripe.com/webhooks/signature) and [Checkout Session parameters](https://docs.stripe.com/api/checkout/sessions/create).
 
@@ -59,5 +75,5 @@ See Stripe’s guides to [Checkout fulfillment](https://docs.stripe.com/checkout
 ## Before release
 
 - Run `npm test`. Set `SKY_TEST_DATABASE_URL` to a separate test database before running `npm run test:payments`. The latter creates test accounts and orders, mocks Stripe network calls and verifies signatures with the official SDK. Run `npm run test:career` against the same isolated test database to check concurrent redemptions, a 26-wave receipt sequence, saved flights, visibility and ranking ties.
-- In Stripe test mode, verify all four currencies, English Checkout, cancellation, payment failure, signed events, retries, cross-device restoration, Wave 13 entry and HTTP 206 movie playback. Keep test orders separate from live orders.
+- In Stripe test mode, verify the campaign and each fighter, all four currencies, English Checkout, cancellation, payment failure, signed events, retries, cross-device restoration, Wave 13 entry and HTTP 206 movie playback. Keep test orders separate from live orders.
 - For multiple server instances, configure shared sign-in rate limits at the gateway. Application limits are per process. Establish password recovery, support, terms of sale, tax, refund and dispute procedures for each sales region. Access is not revoked automatically.

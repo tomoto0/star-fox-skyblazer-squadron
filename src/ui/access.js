@@ -1,3 +1,4 @@
+import { FighterShop } from './fighterShop.mjs';
 import { LocalCheckpointRepository, validCheckpoint } from '../game/checkpoints.js';
 
 const prices = {usd:'US$5', jpy:'¥500', eur:'€4', gbp:'£4'};
@@ -56,6 +57,7 @@ export class FlightAccess {
     this.repository = account.pilot ? new PilotSaves(account.pilot) : new LocalCheckpointRepository();
     this.panel = $('access-panel');
     this.currency = localCurrency();
+    this.shop = new FighterShop(this,request);
   }
 
   async attach(game) {
@@ -83,6 +85,7 @@ export class FlightAccess {
     if (!status && !query.has('resume')) return;
     history.replaceState(null,'',location.pathname);
     await game.sortie.loading;
+    if (query.has('fighter')) return this.shop.restore(query.get('fighter'),status);
     this.atGate = true;
     if (this.full) return this.resume();
     if (!pilot) return this.auth();
@@ -155,6 +158,7 @@ export class FlightAccess {
     if (this.busy) return;
     clearTimeout(this.timer);
     this.panel.close();
+    this.afterLogin=null;
     if (this.needsReload) return location.replace('/');
     this.game._quitToTitle();
     this.atGate = false;
@@ -241,6 +245,7 @@ export class FlightAccess {
         const {pilot} = await request('account');
         if (!pilot) throw new Error();
         this.needsReload = true;
+        const destination=this.atGate?'/?resume=1':this.afterLogin || '/?pilot=1';
         const row = this.atGate ? this.row : this.game.sortie.selected;
         // Never overwrite a later cloud flight with a guest save during restore.
         if (row && validCheckpoint(row) && (pilot.unlocked || (row.clearedWave<=12 && row.mode==='standard')) &&
@@ -248,11 +253,11 @@ export class FlightAccess {
           const transfer = async () => {
             await new PilotSaves(pilot).write(row);
             try { new LocalCheckpointRepository().clear(); } catch { /* Private browsing. */ }
-            location.replace(this.atGate?'/?resume=1':'/?pilot=1');
+            location.replace(destination);
           };
           try { await transfer(); }
           catch { this.retry('Sign-in succeeded, but your save did not sync.',transfer); }
-        } else location.replace(this.atGate?'/?resume=1':'/?pilot=1');
+        } else location.replace(destination);
       });
     };
   }

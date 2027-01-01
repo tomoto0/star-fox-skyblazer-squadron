@@ -14,8 +14,13 @@ export async function database(uri, { migrate = false } = {}) {
     if (migrate) {
       const sql = await readFile(new URL('schema.sql', import.meta.url), 'utf8');
       for (const query of sql.split(';')) if (query.trim()) await db.query(query);
+      // All orders made before individual fighter sales were for the campaign.
+      const [sku]=await db.query("SHOW COLUMNS FROM sky_orders LIKE 'sku'");
+      if (!sku.length) await db.query(
+        "ALTER TABLE sky_orders ADD COLUMN sku VARCHAR(64) NOT NULL DEFAULT 'skyblazer-full-v1' AFTER pilot");
     }
     await db.query('SELECT id,unlocked,revision FROM sky_pilots LIMIT 0');
+    await db.query('SELECT sku FROM sky_orders LIMIT 0');
     return db;
   } catch (error) {
     await db.end();

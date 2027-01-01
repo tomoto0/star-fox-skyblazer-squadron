@@ -1,3 +1,4 @@
+import { laserTint } from '../game/flightWeapons.mjs';
 import * as T from 'three';
 import { frames } from './vectorFleetData.mjs';
 import { buildThrusterPlume } from './plume.js';
@@ -109,7 +110,7 @@ export function assembleAirframe(ship,extras=[],map=null) {
   hull.name=ship.code+' flight surfaces';
   model.add(hull);
   const d=model.userData;
-  Object.assign(d,{hull,engineGlows:[],enginePlumes:[],engineTint:palette[ION],
+  Object.assign(d,{airframe:ship.id,irises:[],rails:[],spars:[],hull,engineGlows:[],enginePlumes:[],engineTint:palette[ION],
     airBrakes:[],tailplanes:[],weaponPods:[],rotors:[],racks:[]});
   const body=enamel(),coil=enamel();
   const components={};
@@ -143,6 +144,10 @@ export function assembleAirframe(ship,extras=[],map=null) {
     wing.userData.baseRotZ=0;
     // Rig in neutral plane before animation. Preserve the world-space socket
     // transforms as we parent the mirrored hinge chains.
+    const spar=anchor('Wing edge '+side,design.spar);
+    spar.position.x*=s;
+    wing.attach(spar);
+    d.spars.push(spar);
     wing.attach(flap);
     wing.attach(fin);
     fin.attach(tip);
@@ -150,15 +155,25 @@ export function assembleAirframe(ship,extras=[],map=null) {
     d.tailplanes.push(components.Pitch[i]);
     d.airBrakes.push(components.Brake[i]);
     if (components.Rotor) d.rotors.push(components.Rotor[i]);
-    if (components.Rack) d.racks.push(components.Rack[i]);
+    if (components.Rack) {
+      const rack=components.Rack[i];
+      d.racks.push(rack);
+      design.rails.forEach((p,j)=>{
+        const port=anchor('Launch tube '+side+(j+1),p);
+        port.position.x*=s;
+        rack.attach(port);
+        d.rails[2*j+i]=port;
+      });
+    }
     const gunCoil=components.Coil[i],slide=new T.Group();
-    const muzzle=lamp(map,extras.includes('violet')?0xbd83ff:0x76ffbc,.48,.7);
+    const muzzle=lamp(map,laserTint(extras.includes('violet')?'violet':ship.id,1),.48,.7);
     muzzle.position.fromArray(design.gun);
     muzzle.position.x*=s;
     slide.add(components.Slide[i],gunCoil,muzzle);
     hull.add(slide);
     d.weaponPods.push({slide,gunCoil,muzzle,coilMat:coil});
   }
+  for (let i=0;i<design.jets.length;i++) d.irises.push(...components['Iris'+i]);
   for(const [x,y,z,r,paired] of design.jets) for(const s of paired?[1,-1]:[1]){
     const flare=lamp(map,palette[ION],r*2.13,.66);
     const plume=buildThrusterPlume(palette[ION],r*.64,3.7*r);
@@ -171,7 +186,13 @@ export function assembleAirframe(ship,extras=[],map=null) {
   return model;
 }
 
-export function animateAirframe(d,time,charge=0) {
+export function animateAirframe(d,time,charge=0,boost=0,brake=0) {
+  if (!d.airframe) return;
+  // Keep the sign of the mirrored half as the nozzle contracts and opens.
+  for (const iris of d.irises) {
+    const aperture=1+.093*boost-.081*brake;
+    iris.scale.set(Math.sign(iris.scale.x)*aperture,aperture,1+.32*boost-.17*brake);
+  }
   if (d.rotors?.length) {
     d.rotors[0].rotation.z=time;
     d.rotors[1].rotation.z=-time;

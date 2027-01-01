@@ -228,6 +228,26 @@ def engine(x,y,z,r,count=16,paired=True):
         shell([collar(-.94,.935,0),collar(-.74,.91,0),collar(-.16,.825,.07)],
               lambda j,k:RIM if k in (1,3) else (PLATE if i%2 else METAL),(RUBBER,COPPER))
 
+def exhaust_iris():
+    # Chasing view: segmented nozzle lips ride actual axial bearings.
+    # Different actuators fit each engine and retain the central bore.
+    leaves={'phantom':12,'titan':10,'viper':9,'aurora':14,'eclipse':16}[rig['id']]
+    for j,(x,y,z,r,paired) in enumerate(rig['jets']):
+        for i in range(leaves):
+            a=tau*i/leaves
+            def vane(depth,rad,width,twist):
+                return [(x+cos(a+tau*k/leaves)*r*(rad+h),
+                         y+sin(a+tau*k/leaves)*r*(rad+h),z+r*depth)
+                        for k,h in [(twist-width,-.034),(twist-width,.021),
+                                    (twist-.6*width,.065),(twist+.6*width,.065),
+                                    (twist+width,.021),(twist+width,-.034)]]
+            reach=.31 if rig['id']=='phantom' else .15 if rig['id']=='titan' else .22
+            shell([vane(-.39,.827,.44,0),vane(-.117,.806,.435,.04),
+                   vane(.023,.763,.404,.086),vane(reach,.692,.328,.145)],
+                  lambda n,k: LIGHT if n==1 and k==2 else METAL if k in (1,3) else
+                      (VOID if k==5 else TRIM if i%2 else PLATE),(RUBBER,RIM))
+        link('Iris'+str(j),(x,y,z),paired)
+
 def port(x,y,z,r,hexagonal=False):
     tube(x,y,[(z+a*r,b*r,c) for a,b,c in [
         (.74,1,PLATE),(.18,1.04,TRIM),(.03,.98,RIM),(0,.85,METAL),
@@ -286,6 +306,9 @@ def wing(stations,flap,tip,mirror_fin=False):
         stripe.append([(x,y+t*.982+.009,z),(x,y+t*.99+.009,z+.048),
                        (x,y+t*.99+.025,z+.048),(x,y+t*.982+.025,z)])
     shell(stripe,lambda j,i:LIGHT if j%4!=0 else METAL,METAL)
+    # The outer wing can extend beyond the light on an inward-canted fin.
+    x,y,f,b,_,_=stations[-1]
+    rig['spar']=[x,y,f+.4*(b-f)]
     root=stations[0]
     link('Wing',(root[0],root[1],(root[2]+root[3])*.5))
     foil(flap)
@@ -358,6 +381,11 @@ def phantom():
     foil([(.23,1.065,.92,3.27,.13,TRIM),(.91,1.085,1.48,3.49,.092,BODY),
           (1.69,1.09,2.37,3.91,.073,PAINT),(1.78,1.09,2.46,3.95,.069,PEARL),
           (2.29,1.09,3.21,4.05,.032,TRIM)],axis='y',cant=.53)
+    # Two low, swept vortex fences ahead of the vertical stabilisers.
+    for i in range(2):
+        base=1.168+.158*i
+        foil([(.412,base,-.521,.94,.036,METAL),(.586,base,-.115,.878,.03,PAINT),
+              (.72,base,.354,.873,.018,RIM)],axis='y',cant=.184)
     engine(1.195,.19,3.93,.624,14)
     link('Booms')
     wing([(.83,.002,.19,2.85,.238,TRIM),(1.84,.022,-.14,2.91,.198,BODY),
@@ -405,6 +433,10 @@ def titan():
          .336,.563,BODY,TRIM)
     panel(1.432,.666,-1.424,.491,2.565,.286,PAINT)
     hatch(1.36,.829,-1.36,.403,1.174,TRIM)
+    # Riveted shoulder plates shelter the outer exhaust actuators.
+    for j in range(3):
+        panel(1.17+j*.576,3.583,.14,.527,.929,.266,TRIM if j==1 else METAL,axis='x')
+        pin((3.69,.241,1.15+j*.576),(3.754,.241,1.15+j*.576),.081,COPPER,8,.052,LIGHT)
     engine(2.636,.014,3.854,.872,16)
     engine(.662,.119,3.858,.562,12)
     foil([(.45,2.98,.58,3.13,.213,TRIM),(.96,2.98,1.18,3.47,.17,BODY),
@@ -454,10 +486,15 @@ def viper():
     # Four exposed seeker rounds per side. Rounds and clamps share a sliding carriage.
     tile([(1.48,-1.763),(2.873,-1.595),(3.623,-.641),(3.811,2.075),(1.884,2.351)],
          -.174,.229,PLATE,VOID,METAL)
+    rig['rails']=[]
     for i in range(4):
         x=1.856+i*.477
         y=.182+i*.048
         z=-2.843+.335*i
+        rig['rails'].append([x,y,z])
+        # Ceramic tail collars around each individual launch tube.
+        tube(x,y,[(z+3.15,.154,PLATE),(z+3.236,.195,METAL),(z+3.33,.178,TRIM),
+             (z+3.349,.126,RIM),(z+3.351,.087,VOID),(z+3.283,.079,LIGHT)],10,end=(PLATE,TRIM))
         panel(x,y-.236,z+1.948,.421,2.792,.26,TRIM)
         tube(x,y,[(z,.023,METAL),(z+.092,.076,WARNING),(z+.183,.12,WARNING),
             (z+.38,.164,TRIM),(z+.457,.166,METAL),(z+.515,.185,PAINT),
@@ -537,6 +574,12 @@ def aurora():
         shell([blade(.306,0,.298),blade(.496,.024,.316),blade(.811,.167,.359),
                blade(1.012,.284,.417),blade(1.038,.295,.437)],
               lambda k,i:LIGHT if k==3 else (RIM if i==4 else PAINT if j%2 else METAL),PLATE)
+    # Counter-rotating compressor band with intermittent luminous markers.
+    tube(cx,cy,[(.458,.846,TRIM),(.44,.931,RIM),(.532,.917,METAL),(.541,.864,LIGHT)],40,loop=True)
+    for i in range(5):
+        a=tau*i/5
+        x,y=cx+.883*cos(a),cy+.883*sin(a)
+        pin((x,y,.525),(x,y,.575),.058,TRIM,8,.046,WHITE)
     link('Rotor',(cx,cy,.389))
     wing([(4.133,.257,-.332,1.803,.211,TRIM),(4.527,.266,-.512,1.764,.204,PEARL),
           (4.872,.329,-.888,1.602,.182,PAINT),(5.251,.436,-1.471,1.331,.167,PEARL),
@@ -598,6 +641,11 @@ def eclipse():
              .164,.309,TRIM,PLATE,METAL)
         mark(a,.329,-4.99,.069,2.716,LIGHT)
         pin((a,.171,-6.513),(a,.172,-6.939),.108,PAINT,8,.055,WHITE)
+    # Segmented magnetic confinement coils bridge the long twin rails.
+    for j in range(5):
+        z=-5.864+j*.436
+        tube(x,.166,[(z,.114,METAL),(z+.08,.17,TRIM),(z+.137,.146,LIGHT),
+             (z+.115,.102,RIM),(z,.082,VOID)],12,loop=True)
     pin((x,.166,-5.978),(x,.166,-2.673),.069,LIGHT,10)
     for j in range(3):
         panel(x,.063,-5.7+j*.524,.63,.133,.131,COPPER)
@@ -644,6 +692,7 @@ def pack(path):
 
 for build in [phantom,titan,viper,aurora,eclipse]:
     build()
+    exhaust_iris()
     assert not vertices
 # Material colours, a top view and editable axes at the moving parts.
 for screen in bpy.data.screens:

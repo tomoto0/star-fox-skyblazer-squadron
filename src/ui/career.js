@@ -15,6 +15,7 @@ export class PilotCareer {
     this.pending=Promise.resolve();
     this.offset=0;
     this.paid=false;
+    this.orders={};
     this.callsign=null;
   }
   static async connect(access) {
@@ -93,7 +94,9 @@ export class PilotCareer {
         this.ui?.summary();
         throw new Error(message);
       }
-      const changed=this.problem || this.callsign!==(reply.callsign??null) || this.paid!==!!reply.paid ||
+      const ordersChanged=reply.orders && JSON.stringify(this.orders)!==JSON.stringify(reply.orders);
+      if (reply.orders) this.orders=reply.orders;
+      const changed=ordersChanged || this.problem || this.callsign!==(reply.callsign??null) || this.paid!==!!reply.paid ||
         reply.granted || JSON.stringify(this.data)!==JSON.stringify(reply.career);
       this.problem=null;
       this.data=reply.career;

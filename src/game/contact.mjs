@@ -23,7 +23,7 @@ export function resolveObstacle(p, from, to, scroll, x,y,z,r,h) {
     if (!(t>0 && t<1)) return false;
     // Exclude tangencies and a start already touching the surface.
     const u=Math.min(1,t+1e-5);
-    const px=from.x+(to.x-from.x)*u-x, pz=dz+scroll*(1-u);
+    const px=from.x+(to.x-from.x)*u-x, pz=dz+(from.z-to.z+scroll)*(1-u);
     return px*px+pz*pz<radius*radius && Math.abs(from.y+(to.y-from.y)*u-y)<height;
   }
 
@@ -92,8 +92,10 @@ export const ringPierOffset=(radius,tube)=>radius+2.2*tube;
 // fuselage. Sweep their actual banked paths in the moving scenery frame.
 // Only the earliest brush produces feedback, even on a stack of proxies.
 export class WingSweep {
-  constructor({tipL,tipR}) {
-    this.tips=[tipL,tipR].map(anchor=>({anchor,a:new Vector3(),b:new Vector3()}));
+  constructor({tipL,tipR,spars=[]}) {
+    // Inward-canted tips can miss a post that crosses the outer spar.
+    // These additional samples trigger a wing brush, never hull damage.
+    this.tips=[tipL,tipR,...spars].map(anchor=>({anchor,a:new Vector3(),b:new Vector3()}));
     this.point=new Vector3();
     this.cooldown=0;
   }

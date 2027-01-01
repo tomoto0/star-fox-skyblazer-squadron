@@ -252,3 +252,23 @@
   #pilot-desk .hq-fleet button {padding:5px 10px}
   .hq-stage {margin:8px 0}
 }
+
+/* Account Hangar — keep earned unlocks next to the optional cash price. */
+#pilot-desk .hq-money {
+  display:flex; align-items:center; justify-content:space-between; padding:11px 16px;
+  border-color:#79dcff88; color:#dcf3ff; background:linear-gradient(115deg,#193854,#12263f);
+}
+.hq-money b {color:var(--ice)}
+.hq-checkout {display:grid; gap:11px; font-size:14px; scroll-margin:14px}
+.hq-checkout fieldset {border:0; padding:0; min-width:0}
+.hq-checkout legend {font-weight:800; color:var(--ice); margin-bottom:8px}
+.hq-quotes {display:grid; grid-template-columns:repeat(4,1fr); gap:5px}
+.hq-quotes label {position:relative; min-width:0; cursor:pointer}
+#pilot-desk .hq-quotes input {opacity:0; margin:0; min-height:0; position:absolute; inset:0; width:100%; height:100%; cursor:pointer}
+.hq-quotes span {display:block; background:#0e2037; border:1px solid var(--edge); border-radius:9px;
+  padding:8px 0; text-align:center; color:var(--muted); font:700 11px 'Exo 2'}
+.hq-quotes b {display:block; margin-top:4px; font-size:14px; color:white}
+.hq-quotes input:checked+span {color:var(--ice); background:#1a435d; border-color:var(--ice); box-shadow:inset 0 -2px var(--ice)}
+.hq-quotes input:focus-visible+span {outline:2px solid white}
+.hq-consent {display:flex; gap:9px; align-items:flex-start; font-size:13px; color:#d1e2f5; cursor:pointer}
+#pilot-desk .hq-consent input {width:19px; height:19px; min-height:0; padding:0; margin:1px 0; flex:none; accent-color:var(--ice)}

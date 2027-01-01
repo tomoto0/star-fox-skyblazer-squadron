@@ -34,6 +34,7 @@ const pad=n=>String(n).padStart(2,'0');
 export class PilotDesk {
   constructor(account) {
     this.account=account;
+    this.shop=account.access?.shop;
     this.game=account.game;
     this.root=$('pilot-desk');
     this.board='score';
@@ -56,6 +57,7 @@ export class PilotDesk {
     this.root.oncancel=e=>{e.preventDefault();this.close();};
     this.root.onkeydown=e=>{
       e.stopPropagation();
+      if (e.code==='Escape' && this.busy) { e.preventDefault(); return; }
       if (e.code==='Escape' && this.confirm) {
         e.preventDefault();
         this.confirm=null;
@@ -64,6 +66,7 @@ export class PilotDesk {
     };
     this.root.onclick=e=>this.click(e.target.closest('button'));
     this.root.onchange=e=>{
+      if (e.target.name==='currency') return this.shop.currencyChanged(e.target.form);
       if (e.target.id==='hq-board') this.board=e.target.value;
       else if (e.target.id==='hq-boss') this.boss=Number(e.target.value);
       else return;
@@ -71,6 +74,7 @@ export class PilotDesk {
     };
     this.root.onsubmit=e=>{
       e.preventDefault();
+      if (e.target.matches('.hq-checkout')) return this.shop.order(e.target);
       this.change({action:'callsign',name:e.target.elements.callsign.value.trim()});
     };
     this.summary();
@@ -84,11 +88,11 @@ export class PilotDesk {
       ${enabled?bank(data):'<button data-do="login">Sign in →</button>'}`;
     $('hq-balance').innerHTML=enabled?bank(data):'<button data-do="login">Sign in →</button>';
   }
-  show(tab) {
+  show(tab,ship=this.account.data.selected) {
     if (!['title','mode'].includes(this.game.state)) return;
     this.previous=this.game.state;
     this.game.state='desk';
-    this.ship=this.account.data.selected;
+    this.ship=ship;
     this.root.showModal();
     this.select(tab);
     if (this.account.pilot) this.account.refresh().catch(()=>this.draw());
@@ -97,6 +101,7 @@ export class PilotDesk {
   close() {
     if (this.busy) return;
     clearInterval(this.clock);
+    this.shop?.stop();
     this.stopPreview();
     this.root.close();
     $('hq-view').replaceChildren();
@@ -104,6 +109,7 @@ export class PilotDesk {
   }
   stopPreview() { this.preview?.dispose(); this.preview=null; }
   select(tab) {
+    this.shop?.stop();
     if (tab!=='hangar') this.stopPreview();
     this.tab=tab;
     this.confirm=null;
@@ -139,12 +145,31 @@ export class PilotDesk {
     if (!b || this.busy) return;
     const {tab,ship,period,extra,pay}=b.dataset;
     if (tab) return this.select(tab);
-    if (ship) { this.ship=ship; this.confirm=null; this.draw(); return; }
+    if (ship) {
+      this.shop?.stop();
+      this.notice();
+      this.ship=ship; this.confirm=null; this.draw();
+      if (this.account.orders[ship]?.state==='pending') this.shop?.wait(ship);
+      return;
+    }
     if (period) { this.period=period; this.draw(); return; }
     if (extra) return this.change({action:'extra',id:extra});
-    if (pay) { this.confirm=pay; this.draw(); return; }
+    if (pay) {
+      if (pay==='stripe') this.shop.currency=this.account.orders[this.ship]?.currency ?? this.shop.currency;
+      this.confirm=pay;
+      this.notice();
+      this.draw();
+      if (pay==='stripe') this.root.querySelector('.hq-checkout')?.scrollIntoView({block:'nearest'});
+      return;
+    }
     switch (b.dataset.do) {
       case 'close': return this.close();
+      case 'fighter-login':
+        this.close();
+        if (this.game.state==='mode') this.game._cancelMode();
+        return this.shop.signIn(this.ship);
+      case 'fighter-cancel': return this.shop.order(null);
+      case 'fighter-check': return this.shop.wait(this.ship);
       case 'login': case 'local':
         this.close();
         if (this.game.state==='mode') this.game._cancelMode();
@@ -213,10 +238,11 @@ export class PilotDesk {
     if (active) controls=`<span class="hq-active">${icon('check')} Equipped for next sortie</span>`;
     else if (!enabled) controls='<button class="hq-action" data-do="login">Sign in to unlock →</button>';
     else if (owned) controls='<button class="hq-action" data-do="equip">Equip fighter →</button>';
-    else if (this.confirm) controls=`<div class="hq-confirm"><p>Use ${payment} for ${ship.name}? This choice is permanent.</p>
+    else if (this.confirm && this.confirm!=='stripe') controls=`<div class="hq-confirm"><p>Use ${payment} for ${ship.name}? This choice is permanent.</p>
       <button class="hq-action" data-do="buy">Confirm</button><button data-do="cancel">Cancel</button></div>`;
     else controls=`${gifts.map(id=>`<button class="hq-action" data-pay="${id}">Use ${freeName[id]} →</button>`).join('')}
       <button class="${gifts.length?'':'hq-action'}" data-pay="credits" ${d.sc<PRICE?'disabled':''}>${icon('sc')} Unlock · ${cost}</button>`;
+    if (this.shop && !owned && (!this.confirm || this.confirm==='stripe')) controls=this.shop.controls(ship,controls);
     return `<div class="hq-fleet">${SHIPS.map(s=>`<button data-ship="${s.id}" style="--paint:${s.color}" aria-pressed="${this.ship===s.id}">
       <small>${s.code} ${icon(s.id===d.selected?'check':d.ships.includes(s.id)?'hangar':'lock')}</small><b>${s.name}</b></button>`).join('')}</div>
       <div class="hq-stage" style="--paint:${ship.color}">
@@ -228,7 +254,7 @@ export class PilotDesk {
       <div class="hq-caption"><h3>Finishes</h3><span>Shared across your fleet</span></div>
       <div class="hq-finishes">${EXTRAS.map(x=>`<button data-extra="${x.id}" aria-pressed="${d.extras.includes(x.id)}" ${d.days<x.day?'disabled':''}>
         <small>${d.days<x.day?'Day '+x.day:d.extras.includes(x.id)?'On':'Off'}</small>${x.name}</button>`).join('')}</div>
-      <p class="hq-foot">Each fighter costs ${cost}. Day 30 grants one free choice.${device?' Stored on this device.':' Full game owners get a separate free choice.'}</p>`;
+      <p class="hq-foot">Earn any fighter for ${cost}.${this.shop?.prices?' Individual purchases are permanent and do not unlock extra waves.':''} Day 30 grants one free choice.${device?' Stored on this device.':' Full game owners get a separate free choice.'}</p>`;
   }
   medals() {
     const {data:d,enabled,device}=this.account;

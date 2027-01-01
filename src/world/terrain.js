@@ -1584,7 +1584,9 @@ export class Terrain {
 
   avoidCourse(craft,z,pad,player=false,ground=false) {
     const anchors=craft.mesh?.userData;
-    const chunk=this.courseAt(z,anchors ? 18 : pad,anchors ? 12 : Math.max(6,pad));
+    // The course scrolls past the player's actual Boost/Brake depth.
+    const centre=player ? z+craft.zShift : z;
+    const chunk=this.courseAt(centre,anchors ? 18 : pad,anchors ? 12 : Math.max(6,pad));
     if (!chunk) return null;
     const c=chunk.userData.course;
     // A fuselage correction can leave the low wing in the sloped wall.
@@ -1592,9 +1594,9 @@ export class Terrain {
     let impact=null;
     for(let i=0;i<(anchors?.tipL ? 4:1);i++) {
       const x=craft.x, y=craft.y;
-      const hit=this._clearSection(c,chunk.position.z,craft,z,pad,anchors,ground);
+      const hit=this._clearSection(c,chunk.position.z,craft,centre,pad,anchors,ground);
       if (!hit || (x===craft.x && y===craft.y)) break;
-      if (anchors) craft.mesh.position.set(craft.x,craft.y,z+(player?craft.zShift:0));
+      if (anchors) craft.mesh.position.set(craft.x,craft.y,centre);
       if (player && !impact && markScrape(c,hit.section)) {
         impact={cx:x,cy:y,dmg:c.wave<5?9:12,isStructure:c.metal};
       }
@@ -1606,11 +1608,11 @@ export class Terrain {
     const hit=this._probe;
     if (!courseContact(c,depth-z,craft.x,craft.y,pad,hit)) {
       if (!anchors?.tipL) return null;
-      // The centre stays on the rail. Probe the real, animated wing and
-      // nose anchors at their own depths for banked or boosted flybys.
+      // Test the actual fin, nose and outward shoulder at their own depths.
       let contact=false;
-      for (let i=0;i<3;i++) {
-        const anchor=i===0 ? anchors.tipL : i===1 ? anchors.tipR : anchors.noseAnchor;
+      const extra=anchors.spars?.length ?? 0;
+      for (let i=0;i<3+extra;i++) {
+        const anchor=i===0 ? anchors.tipL : i===1 ? anchors.tipR : i===2 ? anchors.noseAnchor : anchors.spars[i-3];
         const tip=anchor.getWorldPosition(this._tip);
         if (!courseContact(c,depth-tip.z,tip.x,tip.y,1.15,hit)) continue;
         hit.x=craft.x+(hit.x-tip.x);

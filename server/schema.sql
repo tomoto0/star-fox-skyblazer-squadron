@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS sky_sessions (
 CREATE TABLE IF NOT EXISTS sky_orders (
   id CHAR(36) PRIMARY KEY,
   pilot CHAR(36) NOT NULL,
+  sku VARCHAR(64) NOT NULL DEFAULT 'skyblazer-full-v1',
   currency CHAR(3) NOT NULL,
   amount INT NOT NULL,
   consent_version VARCHAR(32) NOT NULL,

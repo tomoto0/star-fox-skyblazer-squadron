@@ -50,13 +50,14 @@ export function carrierAltitude(z, station) {
 // next reload when several salvos converge, without slowing rounds already
 // fired or extending a cue that is visible at a muzzle.
 export function nearbyRounds(pool,player,drift) {
+  const plane=-20+(player.zShift || 0);
   let count=0;
   for (const b of pool) {
     if (!b.active || b.deflected || b.targetWingmate) continue;
     const p=b.mesh.position, v=b.vel;
     const closing=v.z+drift;
-    if (closing<=0 || p.z>=-20 || p.z<-20-closing*1.15) continue;
-    const t=(-20-p.z)/closing;
+    if (closing<=0 || p.z>=plane || p.z<plane-closing*1.15) continue;
+    const t=(plane-p.z)/closing;
     const x=p.x+(v.x+.5*b.curveX*t)*t-player.x;
     const y=p.y+(v.y+.5*b.gravity*t)*t-player.y;
     const width=b.homing ? 48:32;
@@ -70,7 +71,15 @@ export function crossfireRate(pool,player,drift,constrained) {
   return reloadForPressure(nearbyRounds(pool,player,drift),constrained);
 }
 
-export function reloadForPressure(count,constrained) {
+// The first ice patrols combine scripted pincers, rear flights and a
+// weaving tunnel. Keep the next unscripted wave out of that same opening.
+export function iceReinforcementsBusy(wave,nearby,active,queued) {
+  return (wave===13 || wave===15) && (nearby>=2 || active+queued>=5);
+}
+
+export function reloadForPressure(count,constrained,wave=0) {
+  if ((wave===13 || wave===15) && count>=2)
+    return constrained ? .40 : count>=4 ? .55 : .78;
   if (count<(constrained?3:5)) return 1;
   return constrained ? .46 : .63;
 }
@@ -79,4 +88,14 @@ export function reloadForPressure(count,constrained) {
 export function leadTime(distance, speed, wave, multiplier = 1) {
   const flight = distance / speed;
   return Math.min(flight, (.30 + .08 * difficulty(wave)) * multiplier);
+}
+
+// Several staggered patrols can hit on opposite sides of the same ice
+// turn. Limit the damage per round there without weakening boss attacks,
+// collisions or weapon tracking. The later scissors retain heavier fire.
+export function patrolDamage(wave,base,boss=false) {
+  const progress=Math.min(16,Math.max(1,wave))-1;
+  const scale=1+Math.min(progress,5)*.08+Math.max(0,progress-5)*.04;
+  const impact=boss ? 1.05 : wave===13 ? .84 : wave===15 ? .82 : wave===19 ? .92 : 1;
+  return Math.round(base*scale*impact);
 }

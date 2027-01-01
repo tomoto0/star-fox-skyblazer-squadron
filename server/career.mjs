@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { fighterOrders } from './products.mjs';
 import { RequestError, transaction } from './store.mjs';
 import { WAVES, FREE_THROUGH, FINAL_WAVE } from '../src/game/waves.js';
 import { checkIn, configure, freshCareer, dayKey, weekKey, recordWave, BOARDS, BOSS_WAVES } from '../src/game/career.mjs';
@@ -59,6 +60,11 @@ export async function careerAction(db,pilot,input,clock=Date.now) {
     let callsign=row?.callsign ?? null, flight=read(row?.flight), anchor=read(row?.anchor);
     const now=clock(), granted=checkIn(career,now);
     const response={granted,earned:[]};
+    if (input.action==='check-in' || input.action==='unlock') {
+      response.orders=await fighterOrders(conn,pilot.id);
+      if (input.action==='unlock' && Object.hasOwn(response.orders,input.id))
+        fail('Finish or cancel the existing checkout for this fighter first.',409);
+    }
     switch(input.action) {
       case 'check-in': break;
       case 'unlock': case 'equip': case 'extra': {
@@ -82,7 +88,7 @@ export async function careerAction(db,pilot,input,clock=Date.now) {
         const wave=save ? save.clearedWave+1 : 1;
         if ((!paid && (wave>FREE_THROUGH || input.mode==='afterburner')) || wave>FINAL_WAVE)
           fail('Full game required.',403);
-        if (input.ship!==career.selected) fail('Your active fighter changed. Reload to sync.',409);
+        if (input.ship!==career.selected || !career.ships.includes(input.ship)) fail('Your active fighter changed. Reload to sync.',409);
         // Only scores previously accepted here can seed a resumed ranked run.
         // A legacy or imported save remains playable with a fresh ranking tally.
         const prior=save && anchor?.wave===save.clearedWave && anchor.mode===save.mode && (anchor.displayScore??anchor.score)===save.score ? anchor : null;

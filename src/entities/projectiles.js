@@ -1,3 +1,4 @@
+import { laserTint } from '../game/flightWeapons.mjs';
 import { guidedRound, nozzleZ } from '../refit/ordnance.mjs';
 import { Kestrel } from '../refit/kestrel.mjs';
 import { DRIFT, SUPPORT_SPEED, FRAGMENT_SPEED, MIN_BURST_RANGE, advanceArc, clusterBurst } from '../game/ordnance.mjs';
@@ -207,7 +208,11 @@ export class Projectiles {
     const isCrimson = style === 'crimson';
     const isOverdrive = style === 'overdrive';
     const isPlasma = level >= 4;
-    const col = isOverdrive ? 0xffe466 : isCrimson ? 0xff4e76 : style === 'violet' ? 0xb573ff : isPlasma ? 0xffc844 : level >= 3 ? 0x59c6ff : 0x54ff9e;
+    const col = laserTint(style,level);
+    const railgun=style==='eclipse', heavy=style==='titan';
+    // Every assignment also resets pooled bolts after a loadout change.
+    b.core.scale.set(heavy?1.22:1,heavy?1.22:1,railgun?1.37:style==='phantom'?1.15:1);
+    b.nose.position.z=railgun?-4.4:style==='phantom'?-3.8:-3.4;
     const ring2Col = isOverdrive ? 0x72f8ff : isCrimson ? 0xffe288 : isPlasma ? 0x64f2ff : 0xd2f7ff;
     b.halo.material.color.set(col);
     b.halo.scale.setScalar(isPlasma || isOverdrive ? 4.4 : 3.4);
@@ -215,16 +220,17 @@ export class Projectiles {
     b.nose.material.color.set(isPlasma || isOverdrive ? 0xfff8d6 : isCrimson ? 0xffdbe4 : level >= 3 ? 0xd8f5ff : 0xe8fff2);
     b.core.material.color.set(isPlasma || isOverdrive ? 0xfffdf0 : isCrimson ? 0xffeef2 : level >= 3 ? 0xe8f8ff : 0xf4fff8);
     b.level = level;
-    b.rail.visible = level >= 2 || isOverdrive || isCrimson;
+    b.rail.visible = level >= 2 || isOverdrive || isCrimson || railgun || heavy;
     b.rail.material.color.set(col);
     b.rail.scale.setScalar(isPlasma || isOverdrive ? 1.62 : level >= 3 ? 1.38 : 1.0);
     b.rail.material.opacity = level >= 3 || isOverdrive ? 0.96 : 0.74;
-    b.rail2.visible = level >= 3 || isOverdrive || isCrimson;
+    b.rail2.visible = level >= 3 || isOverdrive || isCrimson || railgun;
     b.rail2.material.color.set(ring2Col);
     b.rail2.scale.setScalar(isPlasma || isOverdrive ? 1.35 : 1.12);
     const sw = isPlasma || isOverdrive ? 1.44 : level >= 3 ? 1.24 : level === 2 ? 1.08 : 0.96;
     const sl = isPlasma || isOverdrive ? 1.34 : level >= 3 ? 1.18 : 1.0;
-    b.sheath.scale.set(sw, sw, sl);
+    const width=sw*(heavy ? 1.22 : railgun ? .83 : 1);
+    b.sheath.scale.set(width,width,sl*(railgun?1.31:1));
     return b;
   }
 
@@ -256,7 +262,7 @@ export class Projectiles {
     c.trailCd = 0;
     c.dmgMul = opts?.dmgMul ?? 1;
     c.radMul = opts?.radMul ?? 1;
-    const col = opts?.crimson ? 0xff5a80 : opts?.overdrive ? 0xffe268 : 0xffb261;
+    const col = opts?.crimson ? 0xff5a80 : opts?.overdrive ? 0xffe268 : opts?.viper ? 0xbcff63 : 0xffb261;
     c.trailCol = col;
     c.mesh.scale.setScalar(0.95 + (c.radMul - 1) * 0.55);
     c.rocket.orient(c.vel, 0);
@@ -402,7 +408,7 @@ export class Projectiles {
       if (b.rail2.visible) {
         b.rail2.rotation.z -= dt * 16;
         if (particles?.missileTrail && Math.random() < 0.35) {
-          const tCol = b.style === 'overdrive' ? 0xffe268 : b.style === 'crimson' ? 0xff5a80 : b.level >= 4 ? 0xffcc55 : 0x62dcff;
+          const tCol = b.style ? laserTint(b.style,b.level) : b.level>=4 ? 0xffcc55 : 0x62dcff;
           particles.missileTrail(b.mesh.position.x, b.mesh.position.y, b.mesh.position.z + 2.2, tCol, true);
         }
       }

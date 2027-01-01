@@ -7,7 +7,7 @@ import { pursuitDepth } from '../game/drive.mjs';
 import { DRIFT, burstRoom } from '../game/ordnance.mjs';
 import { clearFork, releaseInterceptor, attackOffset } from '../world/intercepts.mjs';
 import { firingVector } from './volley.mjs';
-import { carrierAltitude, formationDue, nearbyRounds, reloadForPressure, crossfireRate, enemyReloadRate, leadTime } from '../game/balance.mjs';
+import { carrierAltitude, iceReinforcementsBusy, formationDue, nearbyRounds, reloadForPressure, crossfireRate, enemyReloadRate, leadTime } from '../game/balance.mjs';
 import { clearRailWindow } from '../world/hazardPath.mjs';
 import { BULLET } from './projectiles.js';
 import { kestrel, scarab, nautilus } from '../refit/frontierFleet.mjs';
@@ -667,7 +667,9 @@ export class Enemies {
 
     // Avoid releasing an overdue ambush, an elite wave and the next
     // scheduled formation simultaneously at the mouth of a narrow pass.
+    const pressure=patrol ? nearbyRounds(proj.ebullets,player,this._drift) : 0;
     const busy=game.hazards?.imminent || !!corridor || this.queue.length>1 || this.list.length>=7 ||
+      iceReinforcementsBusy(game.wave,pressure,this.list.length,this.queue.length) ||
       formationDue(game.events,game.eventIdx,game.waveTimer);
     if (corridor) {
       this.eliteTimer=Math.max(this.eliteTimer??0,1.2);
@@ -731,8 +733,7 @@ export class Enemies {
     const atSplit=fork && Math.abs(split.position.z+fork.z-PLAYER_Z)<94;
     // Space out the next salvo while the pilot commits to a fork.
     const constrained=atSplit || confined || game.hazards?.imminent;
-    const pressure=patrol ? nearbyRounds(proj.ebullets,player,this._drift) : 0;
-    const pace=reloadForPressure(pressure,constrained);
+    const pace=reloadForPressure(pressure,constrained,game.wave);
     // Replace a normal salvo. Reserve the manoeuvring room on a fork,
     // during a creature pass and while other salvos cross the pilot.
     const arcRoom=patrol && !atSplit && pressure<3 && !this.terrain.courseAt(PLAYER_Z,75);
@@ -2986,7 +2987,7 @@ export class Enemies {
     const p = origin ?? gun?.sight() ?? e.mesh.position;
     const w = e.allyTarget && e.allyTarget.hidden <= 0 && e.allyTarget.mesh.visible && e.allyTarget.hp > 0 ? e.allyTarget : null;
     const target = w ?? player;
-    const targetZ = w ? w.z : PLAYER_Z;
+    const targetZ = w ? w.z : PLAYER_Z + (player.zShift ?? 0);
     // Keep a minimum reaction distance on direct burst follow-ups too.
     if (p.z>targetZ-48) return;
     const shotType = w && (type === 'orb' || type === 'bolt') && Math.random() < .70 ? 'homing' : type;

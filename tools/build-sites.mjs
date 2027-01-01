@@ -1,7 +1,7 @@
 // Standalone edition. Never copy this output into the store's document root.
 import { build } from 'esbuild';
 import { execFileSync } from 'node:child_process';
-import { readFile, writeFile, readdir, copyFile, mkdir, stat } from 'node:fs/promises';
+import { readFile, writeFile, readdir, copyFile, mkdir, stat, unlink } from 'node:fs/promises';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WAVES, FINAL_WAVE } from '../src/game/waves.js';
@@ -24,7 +24,7 @@ const {outputFiles}=await build({
 // Compact only the in-game soundtrack for this standalone edition.
 // Keep both MP4s intact, including the 83 MB, 26-wave opening.
 const code=outputFiles[0].text.replace(/(assets\/audio\/music\/[\w-]+)\.mp3/g,'$1.m4a');
-if (/\/api\/(?:media|account|waves)|Stripe Checkout|access-pay/.test(code)) throw Error('Store dependency in static game');
+if (/\/api\/(?:media|account|waves|checkout)|Stripe Checkout|access-pay|<form class="hq-checkout"|fighterPrices|with Stripe/.test(code)) throw Error('Store dependency in static game');
 for(let i=13;i<=FINAL_WAVE;i++){
   const message=WAVES[i].events.find(e=>e.kind==='say')?.args[1];
   if(message && !code.includes(message)) throw Error('Missing local wave '+i);
@@ -48,9 +48,16 @@ async function ship(source,target) {
       !buffer.uri.startsWith('data:') || Math.abs(buffer.byteLength-view.byteOffset-view.byteLength)>3)
     return copyFile(source,target);
   const old=Buffer.from(buffer.uri.split(',')[1],'base64');
-  const jpeg=execFileSync('ffmpeg',['-v','error','-i','pipe:0','-vf','scale=1024:1024:flags=lanczos',
-    '-frames:v','1','-q:v','3','-c:v','mjpeg','-f','image2pipe','pipe:1'],
-    {input:old.subarray(view.byteOffset,view.byteOffset+view.byteLength),maxBuffer:4*1024*1024});
+  // FFmpeg can block while probing a large, single-frame PNG on stdin.
+  // Give it a seekable input and remove the intermediate even on failure.
+  const temp=target+'.source.png';
+  await writeFile(temp,old.subarray(view.byteOffset,view.byteOffset+view.byteLength),{flag:'wx'});
+  let jpeg;
+  try {
+    jpeg=execFileSync('ffmpeg',['-nostdin','-v','error','-i',temp,'-vf','scale=1024:1024:flags=lanczos',
+      '-frames:v','1','-q:v','3','-c:v','mjpeg','-f','image2pipe','pipe:1'],
+      {maxBuffer:4*1024*1024,timeout:30000});
+  } finally { await unlink(temp); }
   const data=Buffer.concat([old.subarray(0,view.byteOffset),jpeg,Buffer.alloc((4-jpeg.length%4)%4)]);
   view.byteLength=jpeg.length;
   image.mimeType='image/jpeg';

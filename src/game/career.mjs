@@ -5,7 +5,7 @@ export const SHIPS = [
     description:'The original squadron fighter. Balanced handling and a familiar gunsight.', perks:['Standard equipment'], mods:{}},
   {id:'phantom', name:'Phantom X', code:'PX-02', role:'Interceptor', color:'#82bcff', engine:0x60afff,
     description:'Forward-swept wings and quick steering for tight gaps and canyon turns.',
-    perks:['+16% steering speed','+12% laser rate'],mods:{steering:1.16,fireRateMul:1.12}},
+    perks:['+16% steering speed','+12% laser rate','10% smaller hit radius against enemy fire'],mods:{steering:1.16,fireRateMul:1.12,shotRadiusMul:.90}},
   {id:'titan', name:'Titan', code:'TN-03', role:'Heavy guard', color:'#ffb454', engine:0xffa347,
     description:'Broad armor plates protect the reactor. A reinforced emitter widens the range of a roll counter.',
     perks:['+35 shield','+20% deflection radius'],mods:{maxHp:35,reflectRadMul:1.2}},
@@ -17,7 +17,7 @@ export const SHIPS = [
     perks:['+50% boost recovery','+12 shield'],mods:{boostRegenMul:1.5,maxHp:12}},
   {id:'eclipse', name:'Eclipse', code:'EC-06', role:'Siege fighter', color:'#ce9aff', engine:0xad68ff,
     description:'Long-range focusing rails punch through heavy formations and strike exposed boss cores.',
-    perks:['+18% laser damage','+22% boss weak-point damage'],mods:{laserDmgMul:1.18,bossWeakMul:1.22}},
+    perks:['+14% laser damage','+15% boss weak-point damage'],mods:{laserDmgMul:1.14,bossWeakMul:1.15}},
 ];
 export const shipById = id => SHIPS.find(ship=>ship.id===id);
 export function fitShip(build, id) {
