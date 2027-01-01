@@ -1,3 +1,4 @@
+import { flower, frond, ivyLeaf, soilPoint, sward } from './botany.mjs';
 import { breakers, trailingPlants } from './flow.mjs';
 import { Color } from 'three';
 import { deposit } from './landforms.mjs';
@@ -22,14 +23,20 @@ function join(g, lo, hi, count) {
 
 function branch(g, x,y,z, dx,dy,dz, r, colour=bark) {
   const start = g.kind.length;
-  const trunk=dy>r*12, n=trunk?9:5, rows=trunk?4:1;
+  const trunk=dy>r*12, n=trunk?9:5, rows=trunk?5:2;
+  const norm=Math.hypot(dx,dy,dz);
+  const phase=.38*x-.67*z;
   for(let j=0;j<=rows;j++) {
-    const t=j/rows;
+    const t=j/rows, bow=Math.sin(t*Math.PI);
+    const u=x+t*dx+bow*(trunk?.82*r*Math.sin(phase):dx*.16);
+    const v=y+t*dy-bow*(trunk?0:dy*.18);
+    const w=z+t*dz+bow*r*Math.cos(phase);
     for(let k=0;k<n;k++){
-      const a=k*TAU/n+.17*t, flare=1+.32*(1-t)**5;
-      const size=r*(1-t*.69)*flare*(.95+.15*Math.cos(k*2.1+z));
-      g.add(x+dx*t+size*Math.cos(a),y+dy*t,z+dz*t+size*Math.sin(a)+r*.22*Math.sin(t*5),
-        colour,1,.76+.31*t+.18*Math.sin(5*a),-9);
+      const a=k*TAU/n+.24*t+phase, flare=1+.44*(1-t)**5;
+      const size=r*(1-t*.69)*flare*(.94+.13*Math.cos(k*2.1+z));
+      const ax=size*Math.cos(a),az=size*Math.sin(a);
+      g.add(u+ax,v-(dx*ax+dz*az)/norm,w+az,colour,1,
+        .58+.35*t+.21*Math.sin(5*a)+.12*Math.sin(a),-9,t);
     }
     if(j)join(g,start+(j-1)*n,start+j*n,n);
   }
@@ -40,7 +47,7 @@ function branch(g, x,y,z, dx,dy,dz, r, colour=bark) {
 function crown(g,rng,x,y,z,w,h,colour,conifer) {
   const lobe=Math.sin(.32*x+.27*z);
   colour=colour.clone().lerp(C(conifer?0x0f3437:0x114838),.19+.16*lobe);
-  w*=conifer?.79:.84;h*=.96;
+  w*=conifer?.76:.77;h*=conifer?.88:.96;
   // Rotate each whorl independently. The tree seed still consumes
   // exactly the original number of samples, even on the distant LOD.
   const turn=x*.94+y*1.71-z*.73;
@@ -61,19 +68,28 @@ function crown(g,rng,x,y,z,w,h,colour,conifer) {
     const j=(k+1)%count;
     g.index.push(stem,first+k,first+j,peak,first+count+j,first+count+k);
     if(k%2===0) {
-      // A forked, folded spray. The raised spine takes sunlight while
-      // the two tips hang below it on pines, or flare up on broadleaves.
+      // A thin shell of lit branch fans reaches beyond the darker heart.
+      // Keep one random draw per fork to preserve the terrain sequence.
       const a=turn+(k+.41)*TAU/count, dx=Math.cos(a),dz=Math.sin(a);
-      const scale=.92+.26*rng(), span=w*scale*(conifer?1.49:1.26);
-      const base=y+h*(conifer?-.44:.06), width=w*(conifer?.31:.47);
-      const lift=h*(conifer?-.42:.21)*scale;
-      const root=first+count+k;
-      const ridge=g.add(x+span*.78*dx,base+h*.42,z+span*.78*dz,colour,1,1.19,-11,species);
-      const left=g.add(x+span*dx+dz*width,base+lift,z+span*dz-dx*width,colour,1,.72,-11,species);
-      const tip=g.add(x+span*1.12*dx,base+lift*.57,z+span*1.12*dz,colour,1,1.17,-11,species);
-      const right=g.add(x+span*.93*dx-dz*width,base+lift-h*.17,z+span*.93*dz+dx*width,colour,1,.86,-11,species);
-      g.index.push(first+k,root,left,left,root,ridge,left,ridge,tip,tip,ridge,right,
-        right,ridge,root,right,root,first+j);
+      const span=w*(.87+.35*rng())*(conifer?1.61:1.41);
+      const width=w*(conifer?.53:.71);
+      const layer=conifer?3:0;
+      const lift=h*(conifer?-.61:.44+.47*Math.sin(a));
+      const start=g.kind.length;
+      for(let t=0;t<=2;t++){
+        const f=t*.5;
+        const run=span*(.29+.84*f), sideways=.29*w*f*Math.sin(a*3);
+        const rise=h*(.06+.41*Math.sin(2.95*f))+lift*f;
+        for(const side of [-1,1]){
+          const cross=side*width*(1-.24*f)+sideways;
+          g.add(x+dx*run-dz*cross,y+rise+cross*.48*Math.sin(a+turn),z+dz*run+dx*cross,
+            colour,1,.51+.76*f+.13*Math.sin(3.7*a+side),layer+side,f);
+        }
+        if(t){
+          const i=start+2*t;
+          g.index.push(i-2,i-1,i,i,i-1,i+1);
+        }
+      }
     }
   }
 }
@@ -90,7 +106,7 @@ function twig(g,x,y,z,dx,dy,dz,r,paint) {
     const u=TAU*i/3, a=Math.cos(u),b=Math.sin(u);
     for(let j=0;j<2;j++) {
       const w=r*(1-j*.71);
-      g.add(x+dx*j+w*(ax*a+bx*b),y+dy*j+w*by*b,z+dz*j+w*(az*a+bz*b),paint,1,.61+.41*j);
+      g.add(x+dx*j+w*(ax*a+bx*b),y+dy*j+w*by*b,z+dz*j+w*(az*a+bz*b),paint,1,.61+.41*j,-9,j);
     }
   }
   for(let i=0;i<3;i++){
@@ -172,7 +188,7 @@ function undergrowth(g,start,count,pole,r,rand) {
       for(let i=0;i<9;i++){
         const a=TAU*i/9, radial=w*(.65+.69*rand());
         g.add(x+radial*Math.cos(a),y+w*(.43*rand()-.31),z+radial*Math.sin(a),
-          cushion,1,.56+.48*rand(),-7);
+          cushion,1,.56+.48*rand(),-7,1);
         g.index.push(n,n+1+i,n+1+(i+1)%9);
       }
       continue;
@@ -199,8 +215,11 @@ function undergrowth(g,start,count,pole,r,rand) {
 export function tree(g, rng, x,y,z, h, wave) {
   const first=g.kind.length;
   const pine = wave===6 || (wave!==22 && rng() < (wave===4?.43:.21));
-  const lean = (rng()-.33)*h*(pine?.09:.28);
-  const foliage = C(pine?0x103b31:0x144f36).lerp(C(wave===22?0x68a635:0x93a746),rng()*(pine?.34:.59));
+  const coast=wave<=3, wet=wave===22;
+  const lean=(rng()-.5)*h*(pine?.086:.23)+(coast?h*(pine?.055:.153):0);
+  const exposure=.5+.5*Math.sin(x*.77+z*.43);
+  const foliage=C(pine?0x133b39:wet?0x095137:0x205130)
+    .lerp(C(pine?0x4e8b68:wet?0x7ca940:coast?0x95aa53:0x7c993e),rng()*(pine?.47:.57));
   const stemH=h*(pine?.94:.62);
   branch(g,x,y-1.8,z,lean,stemH+1.8,0,h*.044);
   const count=pine ? 5:4;
@@ -209,16 +228,17 @@ export function tree(g, rng, x,y,z, h, wave) {
     if(pine) {
       crown(g,rng,x+lean*(.35+t*.67),y+h*(.33+.72*t),z,h*(.245-.18*t),h*.146,foliage,true);
     } else {
-      const extent=h*(.19+.058*rng());
-      const dx=Math.cos(a)*extent, dz=Math.sin(a)*extent;
+      const extent=h*(.182+.09*rng())*(wet?1.17:1);
+      const dx=Math.cos(a)*extent+(coast?h*.094:0), dz=Math.sin(a)*extent;
       const fork=h*(.34+.18*t);
       const cx=x+lean*fork/stemH;
       branch(g,cx,y+fork,z,dx,h*.28,dz,h*.027);
-      crown(g,rng,cx+dx,y+fork+.28*h,z+dz,h*.244,h*(.16+.09*rng()),foliage,false);
+      crown(g,rng,cx+dx,y+fork+.28*h,z+dz,h*(.22+.059*exposure),
+        h*(.14+.12*rng())*(coast?.73:1),foliage,false);
     }
     foliage.lerp(C(0x8fb34e),.043);
   }
-  if(!pine) crown(g,rng,x+lean,y+.84*h,z,h*.26,h*.22,foliage,false);
+  if(!pine)crown(g,rng,x+lean+(coast?.071*h:0),y+(.79+.12*exposure)*h,z,h*.265,h*(coast?.157:.22),foliage,false);
   // Silhouette break-up on large foreground trees. Keep the surrounding
   // terrain stream stable by deriving these sprays from the tree itself.
   if(h>9) {
@@ -227,20 +247,22 @@ export function tree(g, rng, x,y,z, h, wave) {
     const detail=g.index.length;
     woodland(g,x,y,z,h,lean,pine,foliage);
     const cluster=scatter((x*3093+z*79+h*39)|0);
-    const count=pine?39:60;
+    const count=pine?41:55;
+    const fresh=C(pine?0x6ba67d:wet?0x99bd58:0xb0bc56), sprayTone=foliage.clone();
     for(let i=0;i<count;i++){
       const u=i*2.39996+z, t=i/count;
-      const r=pine?.26*(1-.82*t):.30*(1-.56*t*t);
+      const r=pine?.25*(1-.77*t):.28*(1-.47*t*t);
       const a=Math.cos(u),b=Math.sin(u);
       const y0=pine?.36+.69*t:.48+.43*t+.09*cluster();
-      const mid=x+lean*Math.min(1,y0*h/stemH);
+      const mid=x+lean*Math.min(1,y0*h/stemH)+(coast&&!pine?h*.067:0);
       const w=(pine?.36*(1-.64*t):.28)*(.57+.62*cluster());
-      const y1=y0+(pine?-.12:.24*t-.081)+.105*cluster();
+      const y1=y0+(pine?-.119-.023*Math.sin(u):.21*t-.099)+.106*cluster();
+      sprayTone.copy(foliage).lerp(fresh,.035+.26*t*t+.12*Math.sin(u*1.4)**2);
       for(const [across,v] of [[-1,0],[1,0],[.69,1],[-.69,1]]) {
         const dist=h*r*(.49+1.28*v);
         const delta=h*w*across*.54;
         g.add(mid+a*dist-b*delta,y+h*(y1*v+(1-v)*y0+.08*across*Math.sin(i)),
-          z+b*dist+a*delta,foliage,1,.57+.52*v+.34*t,across+(pine?3:0),v);
+          z+b*dist+a*delta,sprayTone,1,.43+.58*v+.35*t,across+(pine?3:0),v);
       }
       const f=g.kind.length-4;
       g.index.push(f,f+1,f+2,f,f+2,f+3);
@@ -279,7 +301,7 @@ export function tree(g, rng, x,y,z, h, wave) {
     }
     // Fans tilt in the vertical plane as well, hiding the seam between the
     // solid inner crown and translucent gaps along its sunlit silhouette.
-    for(let i=0;i<33;i++){
+    for(let i=0;i<28;i++){
       const a=i*2.4+x,t=i/33,dx=Math.cos(a),dz=Math.sin(a);
       const r=h*(pine?.18*(1-.71*t):.26-.11*t*t);
       const y0=y+h*(pine?.34+.57*t:.49+.34*t);
@@ -308,19 +330,31 @@ export function meadow(g,rng,x,y,z,r,wave,trees,detailed=true) {
   for(const [level,width] of [[-1.9,.81],[-.12,1],[.77,.69]]) {
     for(let j=0;j<n;j++){
       const a=j*TAU/n, d=r*width*(.91+.17*rng());
-      g.add(x+d*Math.cos(a),y+level*h+rng()*.7,z+d*Math.sin(a),bed,0,.81+.37*level+.22*rng(),-13);
+      g.add(x+d*Math.cos(a),y+level*h+rng()*.7,z+d*Math.sin(a),bed,0,.81+.37*level+.22*rng(),-13,level<-1?1:level<0?.19:0);
     }
   }
   join(g,start,start+n,n);
   join(g,start+n,start+2*n,n);
-  const pole=g.add(x,y+h,z,bed,0,1.38,-13);
+  const pole=g.add(x,y+h,z,bed,0,1.17,-13);
   for(let j=0;j<n;j++)g.index.push(start+2*n+j,pole,start+2*n+(j+1)%n);
   const offset=TAU*rng();
+  const wet=wave===22;
+  const sun=scatter((x*923+y*51+z*711)|0);
   for(let j=0;j<trees;j++){
-    const a=j*2.4+offset, d=r*(j===0?.06:.29+.27*rng());
-    tree(g,rng,x+d*Math.cos(a),y+.47*h,z+d*Math.sin(a),
-      Math.min(r*1.72,28)*(.57+.59*rng()),wave);
+    const a=j*2.4+offset, d=j===0?.06:.29+.27*rng();
+    const [tx,ty,tz]=soilPoint(g,start,n,a,d/.69);
+    const height=Math.min(r*1.72,28)*(.57+.59*rng());
+    tree(g,rng,tx,ty-.38,tz,height,wave);
+    // Contact shade baked into the ground follows the individual stems,
+    // and is retained even when the meadow switches to distant detail.
+    for(let k=start+n;k<=pole;k++){
+      const dx=g.xyz[k*3]-tx,dz=g.xyz[k*3+2]-tz;
+      const falloff=Math.max(0,1-(dx*dx+dz*dz)/(.34*height*height));
+      const dark=1-.48*falloff;
+      for(let c=0;c<3;c++)g.rgb[k*3+c]*=dark;
+    }
   }
+  sward(g,start,n,r,offset,sun,wet,detailed);
   const bladesAt=g.index.length;
   if (detailed && trees && r>=9 && y>5)
     trailingPlants(g,x,y,z,r,scatter((x*319+y*53+z*47)|0));
@@ -328,14 +362,18 @@ export function meadow(g,rng,x,y,z,r,wave,trees,detailed=true) {
   // Grow fiddleheads from barycentric coordinates on the grass roof.
   // These add no collision volumes and do not alter placement of later trees.
   const fern=scatter((x*771+z*32-y*134)|0);
-  for(let j=0;j<(detailed?14:5);j++){
+  for(let j=0;j<(detailed?14:6);j++){
     const i=(j*7)%n,p=start+2*n+i,q=start+2*n+(i+1)%n;
     const u=.23+.74*fern(),v=fern();
     const at=k=>(1-u)*g.xyz[pole*3+k]+u*((1-v)*g.xyz[p*3+k]+v*g.xyz[q*3+k]);
     const a=j*2.4+z,px=at(0),py=at(1)-.08,pz=at(2);
     for(let k=0;k<6;k++){
       const axis=a+k*2.399,dx=Math.cos(axis),dz=Math.sin(axis);
-      const f=g.kind.length, len=Math.min(r*.24,1.37+fern()*2.24);
+      const f=g.kind.length, len=Math.min(r*.28,1.54+fern()*2.51);
+      if(k%3!==0){
+        frond(g,px,py,pz,axis,len*(wet?1.26:1),1.03-.136*k,grass[(j+k)%3]);
+        continue;
+      }
       for(let m=0;m<=4;m++) {
         const t=m/4, l=len*t*.82;
         const rise=len*t*(1.91-(.69+.84*k/6)*t);
@@ -353,26 +391,24 @@ export function meadow(g,rng,x,y,z,r,wave,trees,detailed=true) {
   }
   for(let i=0;i<(detailed?32:7);i++){
     const a=i*2.4, d=Math.sqrt(rng())*.88;
-    const px=x+r*d*Math.cos(a), pz=z+r*d*Math.sin(a);
-    const py=y+h*(d<.68?.64:1.98-2.24*d)-.45;
+    const [px,ground,pz]=soilPoint(g,start,n,a,d<.69?d/.69:1+(d-.69)/.31);
+    const py=ground-.08;
     const blade=(.9+2.4*rng())*(wave===22?1.54:1);
     for(let k=0;k<5;k++){
       const u=a+k*2.4, dx=Math.cos(u), dz=Math.sin(u);
-      const base=g.add(px-dz*.17,py,pz+dx*.17,stem,1);
-      g.add(px+dz*.17,py,pz-dx*.17,stem,1);
-      g.add(px+dx*blade*.6,py+blade*(.81+.6*rng()),pz+dz*blade*.6,grass[i%4],1,1.2);
+      const base=g.add(px-dz*.103,py,pz+dx*.103,stem,1,.6,-2,0);
+      g.add(px+dz*.103,py,pz-dx*.103,stem,1,.6,-2,0);
+      g.add(px+dx*blade*.6,py+blade*(.81+.6*rng()),pz+dz*blade*.6,grass[i%4],1,1.17,-2,1);
       g.index.push(base,base+1,base+2);
     }
   }
   if(!detailed){g.nearOnly(bladesAt);return;}
   // Wind-bent tufts and flowering seed heads share one rooted fan.
   const blades=scatter(Math.trunc(379*x+317*y+71*z));
-  const flowers=[0xffc265,0xffedab,0xf39a84].map(C);
   for(let j=0;j<Math.min(64,12+2*r);j++) {
     const a=j*2.39996+offset,t=.13+.78*Math.sqrt(blades());
-    const dx=Math.cos(a),dz=Math.sin(a);
-    const bx=x+r*t*dx,bz=z+r*t*dz;
-    const by=y+h*(t<.67?.96-.3*t:2.62-2.79*t)-.58;
+    const [bx,grade,bz]=soilPoint(g,start,n,a,t<.69?t/.69:1+(t-.69)/.31);
+    const by=grade-.06;
     const len=.98+1.92*blades();
     for(let k=0;k<3;k++) {
       const u=a+k*2.1,w=.17+.23*blades();
@@ -383,38 +419,46 @@ export function meadow(g,rng,x,y,z,r,wave,trees,detailed=true) {
         for(const sign of [-1,1]) {
           const width=sign*w*(1-.94*v);
           g.add(bx+c*reach-s*width+.32*v*v,by+len*v*(1.35-.51*v),bz+s*reach+c*width,
-            m?grass[j%4]:stem,1,.56+.61*v);
+            m?grass[j%4]:stem,1,.48+.61*v,-2,v);
         }
       }
       for(let f=first;f<first+4;f+=2)g.index.push(f,f+1,f+2,f+2,f+1,f+3);
     }
-    if(j%4===0){
-      const col=flowers[j%3],ty=by+len*1.12;
-      for(let i=0;i<4;i++) {
-        const u=i*1.57;
-        const b=g.add(bx,ty-.32,bz,col,1);
-        g.add(bx+.51*Math.cos(u),ty,bz+.51*Math.sin(u),col,1,1.45);
-        g.add(bx+.3*Math.cos(u+1.42),ty+.23,bz+.3*Math.sin(u+1.42),col,1,1.18);
-        g.index.push(b,b+1,b+2);
+    if(j%5===0){
+      const tone=(j+wave)%4;
+      for(let k=0;k<3;k++){
+        const [fx,fy,fz]=soilPoint(g,start,n,a+.062*k,Math.min(1.91,t*1.92+.071*k));
+        flower(g,fx,fy-.07,fz,len*(.91+.47*sun()),a+k*2.4,tone);
       }
     }
   }
   undergrowth(g,start,n,pole,r,blades);
-  g.nearOnly(bladesAt);
+  // The narrow roots and ivy tips fall below a pixel before the outer
+  // fringe of the sward. Keep them in the same close-up run as the herbs.
   for(let j=0;j<11;j++) {
     const a=j*2.4+offset, c=Math.cos(a),s=Math.sin(a);
-    const l=(.31+rng()**2)*r;
-    let px=x+r*.86*c, py=y+h*.27, pz=z+r*.86*s;
-    for(let k=1;k<=6;k++){
-      const t=k/6, reach=r*(.86+.15*Math.sin(t*2.36))+.75*Math.sin(k+j);
-      const bx=x+reach*c, by=y-t*l, bz=z+reach*s;
-      const w=1.3*(1-.84*t);
-      g.quad([px-s*w,py,pz+c*w],[px+s*w,py,pz-c*w],[bx+s*w,by,bz-c*w],[bx-s*w,by,bz+c*w],stem,1);
-      const tip=g.add(bx+s*w*2.4,by-1,bz-c*w*2.4,grass[j%3],1);
-      g.index.push(tip-2,tip,tip-3);
-      px=bx;py=by;pz=bz;
+    const length=Math.min((.31+rng()**2)*r,Math.max(2,y+1));
+    let [px,py,pz]=soilPoint(g,start,n,a,1.77);
+    const rootX=px,rootZ=pz,rootY=py;
+    let previous;
+    for(let k=0;k<=6;k++){
+      const t=k/6, reach=r*.145*Math.sin(t*2.19),curl=.52*Math.sin(9*t+j)*t;
+      px=rootX+c*reach-s*curl;
+      py=rootY-t*length;
+      pz=rootZ+s*reach+c*curl;
+      const w=.14*(1-.67*t);
+      const node=g.add(px-s*w,py,pz+c*w,stem,1,.56,-2,t);
+      g.add(px+s*w,py,pz-c*w,stem,1,.68,-2,t);
+      if(k){
+        g.index.push(previous,previous+1,node,node,previous+1,node+1);
+        const sign=k%2?1:-1,span=Math.min(1.28,.09*r)*(1.25-.67*t);
+        const u=a+sign*.93,dx=span*Math.cos(u),dz=span*Math.sin(u);
+        ivyLeaf(g,px,py,pz,dx,dz,t,grass[j%3]);
+      }
+      previous=node;
     }
   }
+  g.nearOnly(bladesAt);
 }
 
 // Streamlines accelerate from the lip, widening and separating into tongues.
@@ -429,15 +473,20 @@ export function cataract(g,rng,x,y,z,side,width,reach) {
   const lip=.56+.046*Math.sin(.75*x);
   const height=y-(y+2)*lip*lip;
   const contact=reach*1.02;
+  // Keep the main jet and its foam apron inside the bank's original
+  // footprint. Both paths must land at the same range, even with a ledge.
+  const mainJet=1.21, landing=1.475/mainJet;
+  const driftAtLip=landing-(1-Math.exp(-4.6));
+  const ledgeEase=1/(1-Math.exp(-4));
   const drop=t=>!tier||t<lip?t*t:lip*lip+(1-lip*lip)*((t-lip)/(1-lip))**2;
   function course(t,run){
-    if(!tier)return run*(1-Math.exp(-4.6*t)+.29*t);
+    if(!tier)return run*(1-Math.exp(-4.6*t)+driftAtLip*t);
     if(t<lip){
       const u=t/lip;
-      return contact*(1-Math.exp(-4*u)+.01832*u)+.4*(run-reach*1.2)*Math.sin(u*Math.PI);
+      return contact*(1-Math.exp(-4*u))*ledgeEase+.4*(run-reach*1.2)*Math.sin(u*Math.PI);
     }
     const u=(t-lip)/(1-lip);
-    return contact+(run*1.28-contact)*(1-Math.exp(-4*u)+.01832*u);
+    return contact+(run*landing-contact)*(1-Math.exp(-4*u))*ledgeEase;
   }
   if(tier){
     deposit(g,'MossShelf','river',x-side*reach*.47,height-width*.088,z,
@@ -451,11 +500,15 @@ export function cataract(g,rng,x,y,z,side,width,reach) {
     const fan=split*width*(.27+.6*spray()),drift=.38+.64*spray();
     let last;
     for(let j=0;j<=22;j++){
-      const t=j/22, start=g.kind.length;
+      // Put a complete row at the intermediate shelf on a two-stage
+      // fall so its surface never bridges the corner in mid-air.
+      const t=tier?(j<=12?lip*j/12:lip+(1-lip)*(j-12)/10):j/22;
+      const start=g.kind.length;
       for(let k=0;k<=5;k++){
         const v=k/5-.5;
         const scallop=.52*Math.sin(v*10+q*9+t*8)+.28*Math.sin(v*24+q*3-t*11);
-        const along=course(t,thrust)+scallop*(.69+t);
+        const billow=Math.sin(16*t+q*.83+v*3.2)*.42+Math.sin(29*t+q)*.15;
+        const along=course(t,thrust)+scallop*(.69+t)+billow*t;
         const apron=tier?Math.exp(-(((t-lip)/.085)**2)):0;
         const finger=.81+.17*Math.cos(6.4*v+t*2.1+q);
         const fork=fan*t*t*(1.13-.4*t)+.82*drift*Math.sin(t*5.1+q)*t;
@@ -469,8 +522,8 @@ export function cataract(g,rng,x,y,z,side,width,reach) {
   }
   // Faster ribbons draw apart at the lip and bend away from the bank.
   // Their origins and the whitewater below use the same fall footprint.
-  const toe=x-side*reach*1.475;
-  (g.vapour??=[]).push([toe,2,z,width*.83,width*.69,0]);
+  const toe=x-side*course(1,reach*mainJet);
+  (g.vapour??=[]).push([toe,2,z,width*.98,Math.min(23,width*.73),0]);
   // Ballistic spray. A shared phase across each droplet keeps the thin
   // streak together, then resets below the foam at the foot of the fall.
   const sprayAt=g.index.length;
@@ -535,14 +588,16 @@ export function cataract(g,rng,x,y,z,side,width,reach) {
       }
     }
   }
+  // Fan spray out over the same arc as the breaking jet. Suppress
+  // large isolated white flecks on the water between the rock toes.
   for(let i=0;i<107;i++) {
     const a=spray()*TAU, r=width*(.24+.42*spray());
     const px=toe+.6*r*Math.cos(a),pz=z+r*Math.sin(a);
-    const phase=spray(),e=.064+spray()*.17;
+    const phase=spray(),e=.051+spray()*.093;
     const vx=.19*Math.cos(a)-side*.46;
     const b=g.add(px-e,-.17,pz,water,6,1,phase,vx);
     g.add(px+e,-.14,pz+e,water,6,1,phase,vx);
-    g.add(px,.17+e,pz,water,6,1,phase,vx);
+    g.add(px,.087+e,pz,water,6,1,phase,vx);
     g.index.push(b,b+1,b+2);
   }
   for(let j=0;j<3;j++){
@@ -560,7 +615,8 @@ export function cataract(g,rng,x,y,z,side,width,reach) {
   // to the water, keeping the top porous instead of closing a solid dome.
   for(let i=0;i<19;i++) {
     const u=i*2.4, spread=.12+.57*rng(), swell=width*.19*(.55+.67*rng());
-    const X=toe+Math.sin(u)*spread*width*.66,Z=z+Math.cos(u)*spread*width*1.33;
+    // The flow spreads parallel to the bank, with shorter cross-stream crests.
+    const X=toe+Math.sin(u)*spread*width*.48,Z=z+Math.cos(u)*spread*width*1.33;
     const h=swell*(.38+.47*rng());
     const a=Math.cos(u),b=Math.sin(u);
     for(let j=0;j<=8;j++){
@@ -571,7 +627,7 @@ export function cataract(g,rng,x,y,z,side,width,reach) {
         const r=swell*(.86+.73*arc+.51*Math.sin(angle));
         const along=v*swell*1.6;
         const y=-.34+1.1*h*arc*jerk*(1-Math.cos(angle+.37))*.64;
-        g.add(X+.77*(a*r-b*along),y,Z+b*r+a*along,water,6,.99,-2,t);
+        g.add(X+.62*(a*r-b*along),y,Z+b*r+a*along,water,6,.99,-2,t);
         if(j&&k){
           const n=first+k;
           g.index.push(n-6,n-5,n,n-6,n,n-1);
@@ -615,7 +671,7 @@ export function riverShelf(g,x,z,r,side,seed) {
           const reach=t*spread;
           const rib=q*(.12*length*m+.01);
           g.add(tx+dx*reach-dz*rib,4+h+.18*m*(1-Math.abs(q)),tz+dz*reach+dx*rib,frond,1,
-            (.5+.58*t+.29*m)*(1+.18*q));
+            (.5+.58*t+.29*m)*(1+.18*q),q-4,t);
         }
         if(k)for(let d=0;d<2;d++){
           const b=n+(k-1)*3+d;
@@ -678,18 +734,20 @@ function meadowEdge(g,start,n,x,y,z,r,wave){
     const dx=(px-x)/r,dz=(pz-z)/r;
     const len=Math.min(12,r*(drape?.32:.17))*(.3+.81*rand());
     if(j%3===1)continue;
-    let bx=px,by=py,bz=pz;
-    for(let k=1;k<6;k++){
+    let last;
+    for(let k=0;k<6;k++){
       const t=k/5,d=Math.sin(t*2.21)*len*.28;
-      const tx=px+d*dx,ty=py-len*t,tz=pz+d*dz+.11*Math.sin(k+j);
+      const tx=px+d*dx,ty=py-len*t,tz=pz+d*dz+.11*t*Math.sin(k+j);
       const w=(1.15-t)*Math.min(1.23,r*.053);
-      g.quad([bx-dz*w,by,bz+dx*w],[bx+dz*w,by,bz-dx*w],
-        [tx+dz*w*.75,ty,tz-dx*w*.75],[tx-dz*w*.75,ty,tz+dx*w*.75],moss,1,1-.47*t);
-      const s=k%2?1:-1;
-      g.quad([tx,ty,tz],[tx+w*dx,ty+.37*w,tz+w*dz],
-        [tx+w*(dx*1.8-s*dz),ty-.64*w,tz+w*(dz*1.8+s*dx)],
-        [tx-w*dz*s,ty-.48*w,tz+w*dx*s],k===1?tip:moss,1,.79+.37*rand());
-      bx=tx;by=ty;bz=tz;
+      const stroke=.033+w*.13;
+      const node=g.add(tx-dz*stroke,ty,tz+dx*stroke,moss,1,.64,-2,t);
+      g.add(tx+dz*stroke,ty,tz-dx*stroke,moss,1,.77,-2,t);
+      if(k){
+        g.index.push(last,last+1,node,node,last+1,node+1);
+        const s=k%2?1:-1;
+        ivyLeaf(g,tx,ty,tz,w*(1.28*dx-s*dz),w*(1.28*dz+s*dx),t,k===1?tip:moss,.79+.37*rand());
+      }
+      last=node;
     }
   }
   // Fine seeded grasses on the sloping outer band, rooted by interpolation.

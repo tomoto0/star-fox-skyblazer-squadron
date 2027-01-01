@@ -171,7 +171,22 @@ vec3 bedColour(vec3 albedo,vec3 p,vec3 normal,float wet,float heat,float depth){
   moss=clamp(moss+.41*drape*colony,0.,1.);
   col=mix(col,mix(vec3(.023,.055,.014),turf,.45+.51*colony),moisture*moss*.79);
   col=mix(col,vec3(.168,.21,.059)*(.57+.87*crust.a)*ao,fringe*moisture*.69);
+  // Capillary moisture follows the porous beds up from the water.
+  // Reuse the relief map channels for fine lichen and shaded moss lips.
+  float rim=smoothstep(.23,.67,normal.y+.19*lamina+.21*(grit.r-.5));
+  float gritDetail=1.-smoothstep(87.,325.,depth);
+  float sod=moisture*rim*smoothstep(.28,.73,moss+.27*seep.r+.22*colony);
+  float undercut=1.-smoothstep(.042,.173,seep.g+.094*(crust.r-.5));
+  vec3 matColour=mix(vec3(.024,.058,.029),vec3(.17,.25,.048),colony)*(.43+.66*crust.b);
+  col=mix(col,matColour*ao,.61*sod);
+  col*=1.-.29*undercut*scarp*moisture*(.31+.69*gritDetail);
+  float speck=smoothstep(.58,.88,crust.a+.37*(grit.b-.5));
+  float bloom=fringe*gritDetail*speck*(.36+.64*rim);
+  col+=vec3(.15,.139,.056)*bloom*moisture;
+  float wrack=1.-smoothstep(.16,1.87,abs(p.y-1.8+1.58*(erosion.r-.4)+.77*crust.b));
   col=mix(col,col*vec3(.41,.53,.64)+.025*vec3(.4,.83,1.),shore*wet);
+  col+=vec3(.079,.094,.087)*wrack*wet*gritDetail*(.43+.74*speck);
+  col*=.94+.09*ao-.078*fracture*gritDetail;
   col+=heat*vec3(.73,.097,.012)*(1.-seam)*smoothstep(.49,.8,erosion.b)*(.38+shore);
   // The downthrown side of a mineral seam exposes a pale lip. Narrow
   // scratches fade into the albedo when their projected width shrinks.

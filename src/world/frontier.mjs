@@ -1,3 +1,4 @@
+import { cliffGarden } from './botany.mjs';
 import { squall, lavaFountain, meteorTrains, flowVertex, flowFragment } from './flow.mjs';
 import { deposit } from './landforms.mjs';
 import { columns, desertShelf, drift, lavaChute, rockBridge } from './geology.mjs';
@@ -88,6 +89,7 @@ export class Landscape {
     const rings=jade?[1,.89,.83,.84,.74,.67,.72,.68,.62,.64,.69,.72,.64]:
       mesa?[1,.86,.69,.68,.72,.53,.54,.49,.52,.59,.56,.7,.73,.62]:
       [1,.79,.66,.57,.41,.37,.31,.25];
+    const firstRow=this.kind.length;
     let last=-1,y0=-5;
     for (let i=0;i<rings.length;i++) {
       const t=i/(rings.length-1);
@@ -125,6 +127,19 @@ export class Landscape {
     }
     const pole=this.add(x,height+1,z,jade?C(0x708938):top,0);
     for(let j=0;j<sides;j++)this.index.push(last+j,pole,last+(j+1)%sides);
+    if(jade && collide){
+      // Exposed shelves on the channel side of a limestone tower.
+      // Wait for the last ring so the pillar's topology stays contiguous.
+      for(let i=0;i<9;i++){
+        const row=[1,3,6,9,11][i%5];
+        const azimuth=(x>0?Math.PI:0)+1.17*Math.sin(i*2.4+teeth);
+        const column=(Math.round(azimuth*sides/TAU)+sides)%sides;
+        const at=(firstRow+row*sides+column)*3;
+        const px=this.xyz[at],py=this.xyz[at+1],pz=this.xyz[at+2];
+        if(py>5 && Math.abs(px)>101)
+          cliffGarden(this,px,py,pz,Math.atan2(pz-z,px-x),r*(.079+.038*Math.sin(teeth+i)**2),true);
+      }
+    }
   }
   colonnade(x,z,height,zone) { columns(this,x,z,height,zone); }
   bridge(z,rock) { rockBridge(this,z,rock); }
@@ -137,8 +152,12 @@ export class Landscape {
     if(!this.index.length)return;
     if(this.vapour?.length)(group.userData.vapour??=[]).push(...this.vapour);
     const g=new T.BufferGeometry();
-    for(const [name,data,n] of [['position',this.xyz,3],['color',this.rgb,3],['kind',this.kind,1],['nature',this.local,2]])
+    for(const [name,data,n] of [['position',this.xyz,3],['color',this.rgb,3],['nature',this.local,2]])
       g.setAttribute(name,new T.Float32BufferAttribute(data,n));
+    // Material selectors are small integer IDs. Leave the values
+    // unnormalised, including the four channels of the leaf atlas.
+    g.setAttribute('kind',new T.Uint8BufferAttribute(this.kind,1));
+    const tint=g.attributes.color.array;
     // A two-byte attribute stores the amplitude and phase at each leaf.
     // Compute it once from the rooted rest shape, before the LOD split.
     const wind=new Uint8Array(this.kind.length*2);
@@ -148,6 +167,12 @@ export class Landscape {
         const v=Math.min(1.12,Math.max(0,(this.xyz[3*j+1]-y)/h));
         wind[j*2]=Math.min(255,Math.round(v*v*h*(pine?5.1:7.8)));
         wind[j*2+1]=phase;
+        // Soft canopy occlusion uses the rest height. A low spreading
+        // branch keeps its cool undersides as the tree sways.
+        const shade=.47+.53*Math.min(1,v*v*1.24);
+        tint[j*3]*=shade;
+        tint[j*3+1]*=.08+.92*shade;
+        tint[j*3+2]*=.25+.75*shade;
       }
     }
     g.setAttribute('bend',new T.BufferAttribute(wind,2,true));
@@ -186,7 +211,8 @@ float grain(vec2 p) {
 const sprigs={value:sprigAtlas()};
 export function vistaMaterial(clock) {
   const m=new T.ShaderMaterial({
-    vertexColors:true,side:T.DoubleSide,uniforms:{clock,mineral:reliefMap,sprigs},
+    vertexColors:true,side:T.DoubleSide,uniforms:{clock,mineral:reliefMap,sprigs,
+      leafSun:{value:new T.Vector3(-.45,.74,.5).normalize()}},
     vertexShader:`
       attribute float kind;
       attribute vec2 nature, bend;
@@ -213,13 +239,23 @@ export function vistaMaterial(clock) {
             n.y+=tip*flutter*.37;
           }
         }else if(kind==1. && nature.x> -6.) {
-          float gust=.27*sin(.09*pos.z+clock*1.4+pos.x*.06);
-          pos.x+=gust*sin(.24*pos.y+clock)*(.36+.64*clamp(nature.y,0.,1.));
-          if(nature.x<=-3.)pos.y+=.5*gust*nature.y*sin(clock*3.+pos.z);
+          // A gust travels over the slope. Rigid roots, stronger curvature
+          // near the tip, and a smaller second wave through the grass heads.
+          float t=clamp(nature.y,0.,1.);
+          float a=.083*position.z+.119*position.x-1.76*clock;
+          float w=t*t*(.35+.65*t);
+          float wave=sin(a)+.42*sin(2.41*a-.71*clock+.23*position.y);
+          float sweep=w*(.14+.25*wave);
+          pos.x+=sweep;
+          pos.y-=sweep*sweep*.41;
+          pos.z+=w*.104*cos(1.65*a+clock);
+          n.x-=sweep*.43;
         }
         if(kind==2.){
-          pos.x+=.58*nature.y*sin(clock*4.-nature.y*19.+pos.z*.38);
-          pos.z+=nature.y*(.46*sin(.54*pos.z+clock*4.)+.18*sin(2.1*pos.z-clock*2.));
+          float tumble=clock*3.18-nature.y*13.4;
+          float jet=nature.y*(1.41-.62*nature.y);
+          pos.x+=jet*(.52*sin(tumble+pos.z*.38)+.27*cos(2.8*tumble+pos.z));
+          pos.z+=jet*(.51*sin(.54*pos.z+tumble)+.23*sin(2.1*pos.z+tumble*.74));
         }
         if(kind==6.) {
           if(nature.x>=0.) {
@@ -251,18 +287,102 @@ export function vistaMaterial(clock) {
         }
         if(kind>12.5) { ${flowVertex} }
         gl_Position=projectionMatrix*modelViewMatrix*vec4(pos,1.);
+        // Leaf texture and bark stay attached to the rest mesh in a gust.
+        if(kind==1.)pos=position;
       }`,
     fragmentShader:`
       ${noise}
       uniform float clock;
       ${mineralGLSL}
       uniform sampler2D sprigs;
+      uniform vec3 leafSun;
       uniform float fogEnd;uniform vec3 fogTint;
       varying vec3 pos,n,c,toEye;
       varying float type;
       varying vec2 coord;
+      // Leaf transmission, twigs, bark and the meadow floor have no use
+      // for the ridged mineral field evaluated on the surrounding cliffs.
+      vec3 plantColour(vec3 N,float depth) {
+        vec2 plane=vec2(pos.x*.76+pos.z*.59,pos.y+.26*pos.x-.23*pos.z);
+        vec4 canopy=texture2D(mineral,pos.xz*.036+pos.y*vec2(.012,-.007));
+        vec4 flecks=texture2D(mineral,plane*.157+.053*canopy.rb);
+        float dapple=smoothstep(.29,.71,.57*canopy.b+.27*canopy.r+.19*flecks.b);
+        float sky=clamp(.54+.43*N.y+.18*dot(N,leafSun),.12,1.);
+        float veil=pow(max(0.,dot(normalize(toEye),-leafSun)),3.);
+        float sun=(.26+.74*dapple)*(.37+.63*sky);
+        vec3 light=mix(vec3(.52,.67,.78),vec3(1.32,1.19,.88),sun);
+        float detail=1.-smoothstep(90.,325.,depth);
+        if(coord.x>11.)return c*(.82+.41*sun);
+        if(coord.x>=-1.1){
+          // Local u offsets 0/3/6/9 pick one silhouette in the shared atlas.
+          float ch=floor((coord.x+1.5)/3.);
+          vec2 at=vec2(.5+.5*(coord.x-ch*3.),coord.y);
+          vec4 ink=texture2D(sprigs,at);
+          float mask=ch<.5?ink.r:ch<1.5?ink.g:ch<2.5?ink.b:ink.a;
+          float edge=mix(.171,.26,detail);
+          if(mask<edge)discard;
+          float tip=smoothstep(.12,.97,at.y);
+          float glow=(.078+.31*veil)*(.25+.75*dapple)*(.37+.63*tip);
+          vec3 blade=c*(.47+1.1*mask+.23*tip)*light;
+          blade+=vec3(.19,.205,.037)*glow*(.6+mask);
+          return blade*(.85+.39*flecks.b);
+        }
+        if(coord.x< -12.){
+          vec4 tuft=texture2D(mineral,pos.xz*.18+flecks.rb*.047);
+          float sod=smoothstep(.28,.69,tuft.b+.19*(tuft.a-.5));
+          float bareSoil=smoothstep(.49,.76,canopy.r+.29*(tuft.r-.5));
+          vec3 soil=mix(vec3(.037,.019,.012),vec3(.109,.068,.031),tuft.a);
+          vec3 turf=c*(.58+.65*tuft.r+.49*sod);
+          turf=mix(turf,soil,bareSoil*(1.-.68*sod));
+          turf+=vec3(.043,.058,.003)*sod*sun;
+          // Broken grass lip over reddish roots and damp earth. The
+          // vertical part of the mound no longer reads as a lawn.
+          float bank=smoothstep(.04,.41,coord.y+.34*(tuft.b-.51)+.25*(canopy.a-.5));
+          vec3 earth=soil*(.81+.77*flecks.r);
+          return mix(turf,earth,bank)*light;
+        }
+        if(coord.x< -10.){
+          // Fine holes in the canopy break up the outline against the sky.
+          float pine=coord.y;
+          float cover=.69*flecks.b+.21*flecks.a+.23*canopy.b;
+          if(cover<.427+.028*pine+.069*detail)discard;
+          float edge=smoothstep(.43,.8,cover);
+          vec3 bounce=mix(vec3(.09,.104,.016),vec3(.047,.09,.043),pine);
+          return c*light*(.51+.87*edge)+bounce*sun*(.18+edge*.54+.47*veil);
+        }
+        if(coord.x< -8.){
+          vec4 wood=texture2D(mineral,vec2(plane.x+.11*canopy.r,pos.y*.091)*.31);
+          float groove=smoothstep(.007,.14,wood.g+.023*(flecks.r-.5));
+          float lichens=smoothstep(.61,.85,.65*wood.r+.49*flecks.b)*detail;
+          vec3 bark=c*(.37+wood.b*.69+.43*groove);
+          return mix(bark,vec3(.092,.13,.057),.59*lichens)*light;
+        }
+        if(coord.x< -6.){
+          // A porous fringe hides the continuous polygon at the edge of
+          // each moss cushion. coord.y runs from the crown to the rim.
+          float cushion=.49*flecks.r+.24*canopy.b+.32*flecks.b;
+          if(coord.y>.48+.74*cushion)discard;
+          float fuzz=smoothstep(.31,.71,cushion);
+          vec3 velvet=c*(.52+.91*fuzz)+vec3(.051,.061,.004)*dapple;
+          return velvet*(1.-.34*coord.y)*light;
+        }
+        if(coord.x<=-2.99){
+          float vein=abs(coord.x+4.);
+          float rib=1.-smoothstep(.018,.11+fwidth(vein),vein);
+          float thread=.5+.5*sin(55.*coord.y-16.*vein);
+          return c*light*(.85+rib*.26+.17*thread+.26*flecks.b);
+        }
+        return c*light*(.68+.57*flecks.b+.35*canopy.r);
+      }
       void main() {
-        vec3 N=normalize(n);
+        vec3 N=n*inversesqrt(max(.0001,dot(n,n)));
+        float depth=gl_FragCoord.z/gl_FragCoord.w;
+        if(type<1.5 && (type>.5 || coord.x< -12.)){
+          vec3 colour=plantColour(N,depth);
+          gl_FragColor=vec4(mix(colour,fogTint,smoothstep(190.,fogEnd,depth)*.97),1.);
+          #include <colorspace_fragment>
+          return;
+        }
         // Two oblique projections keep strata continuous on vertical faces.
         vec2 uv=vec2(pos.x*.61+pos.z*.78,pos.y+.22*pos.x-.11*pos.z)*.16;
         vec2 warp=vec2(grain(uv*.41),grain(uv.yx*.33+7.));
@@ -282,66 +402,10 @@ export function vistaMaterial(clock) {
           float wet=smoothstep(.8,1.4,c.g/max(.01,c.r));
           col=bedColour(col,pos,N,.53*wet,0.,gl_FragCoord.z/gl_FragCoord.w);
         }
-        if(type<1.5 && (type>.5 || coord.x< -12.)){
-          float sun=clamp(dot(N,vec3(-.45,.74,.5))*.57+.62,0.,1.);
-          float dappling=texture2D(mineral,pos.xz*.079+pos.y*.031).b;
-          sun*=.54+.75*dappling;
-          vec4 leaf=texture2D(mineral,uv*.89+.073*b);
-          float fleck=smoothstep(.38,.68,leaf.b+.26*(leaf.r-.5));
-          col=c*(.61+.73*sun)*(.31+.69*d+.48*fine+.54*fleck);
-          col+=vec3(.095,.139,.018)*pow(leaf.r,3.)*(.34+sun);
-          col+=vec3(.09,.072,.01)*pow(sun,3.)*smoothstep(.39,.76,fine);
-          if(coord.x>=-1.1) {
-            // Local u offsets 0, 3 and 6 select broadleaf, needles and grass.
-            float channel=floor((coord.x+1.5)/3.);
-            vec2 xy=vec2(.5+.5*(coord.x-channel*3.),coord.y);
-            vec3 clusters=texture2D(sprigs,xy).rgb;
-            float mask=channel<.5 ? clusters.r : channel<1.5 ? clusters.g : clusters.b;
-            float fade=smoothstep(35.,200.,gl_FragCoord.z/gl_FragCoord.w);
-            if(mask<mix(.23,.095,fade)) discard;
-            float trans=pow(clamp(-N.y*.5+.5,0.,1.),2.)*mask;
-            float sunspot=smoothstep(.36,.76,leaf.r+.23*(fine-.45));
-            col=c*(.27+sun*.46)*(.46+1.21*mask+.08*fade)*(.72+.51*sunspot);
-            col+=vec3(.064,.091,.014)*trans*sunspot+vec3(.013,.023,.003)*fleck;
-          } else if(coord.x< -12.) {
-            vec4 turf=texture2D(mineral,pos.xz*.14+leaf.rb*.07);
-            float clump=smoothstep(.23,.71,turf.b+.12*(turf.a-.5));
-            float roots=grain(pos.xz*.26+vec2(leaf.r,turf.r));
-            col=c*(.24+.71*turf.r+.43*clump)*(.58+sun*.46);
-            col=mix(col,vec3(.095,.061,.032)*(.48+.67*turf.b),.78*smoothstep(.59,.86,roots));
-            float meadow=texture2D(mineral,pos.xz*.028+turf.rb*.094).b;
-            float stems=smoothstep(.4,.77,turf.a+.19*(leaf.r-.5));
-            col=mix(col,vec3(.14,.148,.039)*(.56+.7*sun),smoothstep(.58,.81,meadow)*.7);
-            col+=vec3(.053,.083,.011)*clump*sun*(.41+.88*stems);
-            col*=.68+.47*meadow+.17*stems;
-          } else if(coord.x< -10.) {
-            vec2 plane=vec2(pos.x*.77+pos.z*.59,pos.y+.28*pos.x-.17*pos.z);
-            vec4 clusters=texture2D(mineral,plane*.19);
-            float pine=coord.y;
-            float edge=clusters.b+.27*clusters.a+.19*d;
-            float cover=edge+.14*(leaf.r-.5)+.12*(dappling-.5);
-            if(cover<.61+.064*pine) discard;
-            float light=smoothstep(.63,.89,cover)*(.37+.63*sun);
-            col=c*(.27+.62*sun)*(.34+clusters.b+.32*fleck);
-            col+=mix(vec3(.058,.081,.007),vec3(.019,.048,.023),pine)*light*fleck;
-          } else if(coord.x< -8.) {
-            vec4 wood=texture2D(mineral,vec2(pos.x+.72*pos.z+.083*b,pos.y*.091)*.28);
-            float furrow=smoothstep(.21,.61,wood.r+.12*wood.a);
-            col=c*(.57+.65*sun)*(.41+.74*wood.b+.61*furrow);
-          } else if(coord.x<=-6.) {
-            float velvet=smoothstep(.28,.69,leaf.b+.32*(leaf.a-.5));
-            col=c*(.54+.62*velvet+.37*sun)+vec3(.082,.12,.008)*fleck;
-          } else if(coord.x<=-2.99) {
-            float vein=abs(coord.x+4.);
-            float rib=1.-smoothstep(.018,.11+fwidth(vein),vein);
-            float thread=.5+.5*sin(55.*coord.y-16.*vein);
-            col=c*(.43+sun*.46+rib*.31+.15*thread+fleck*.14);
-          }
-        }
         if(type>1.5 && type<3.5){
           bool hot=type>2.5;
           float streamY=pos.y+clock*(hot?11.:59.);
-          if(!hot)streamY=clock*47.-coord.y*98.+2.5*sin(pos.z*1.73+coord.y*6.);
+          if(!hot)streamY=clock*54.-coord.y*107.+3.6*sin(pos.z*1.73+coord.y*6.);
           vec2 stream=vec2(pos.z*.31+.073*pos.x,streamY*(hot?.081:.028));
           float braid=grain(stream*.83);
           float flow=grain(stream*vec2(4.7,2.8)+braid*1.7);
@@ -362,37 +426,28 @@ export function vistaMaterial(clock) {
               col=mix(col,vec3(.114,.027,.018)*(.61+.78*shell.r),.84*edge);
             }
           } else {
+            // Falling water separates into streaks, turbulent pockets of
+            // air and finally white spray. Advect all three with the jet.
+            float t=coord.y,edge=abs(coord.x);
             vec4 lace=texture2D(mineral,vec2(stream.x*.39,stream.y*.32)+flow*.036);
-            float fizz=smoothstep(.31,.72,lace.b+.08*coord.y);
-            if(abs(coord.x)>.66+.37*lace.r+.22*(streak-.5)) discard;
-            float foam=smoothstep(.38,.98,.31*braid+.31*flow+.28*streak+.26*fizz);
-            col=mix(vec3(.018,.18,.29),vec3(.82,1.04,1.12),foam);
             vec4 plume=texture2D(mineral,vec2(pos.z*.27+braid*.09,stream.y*.094));
-            float streamers=smoothstep(.23,.78,plume.r*.63+lace.b*.37);
-            float fringe=abs(coord.x)*.24+.22*coord.y;
-            if(streamers+.3*streak<fringe-.04)discard;
-            col*=.38+.23*c.b+.41*streamers;
-            col+=vec3(.11,.21,.28)*smoothstep(.51,.82,streak)*streamers;
-            col+=vec3(.16,.24,.27)*(1.-smoothstep(1.,19.,pos.y));
-            col+=vec3(.22,.28,.28)*pow(lace.r,3.)*coord.y;
-            float white=smoothstep(.34,1.,coord.y+.21*lace.g+.19*(flow-.5));
-            float highlight=smoothstep(.58,.83,lace.b+.18*lace.a);
-            col=mix(col,vec3(.68,.94,1.04),.49*white);
-            // A shaded inner sheet and bright outer filaments. Sample in
-            // fall time so the texture accelerates with the parabolic mesh.
-            vec4 spray=texture2D(mineral,vec2(pos.z*.137+plume.b*.051,streamY*.0049));
-            float filament=smoothstep(.36,.78,.51*spray.b+.31*lace.r+.28*plume.b);
-            float shadow=smoothstep(.19,.65,coord.y)*(.94-.49*white);
-            col*=mix(vec3(.26,.53,.72),vec3(.94,1.,1.),.48*filament+.48*white);
-            col+=vec3(.19,.24,.27)*highlight*(.31+.55*white);
-            col+=vec3(.28,.33,.34)*filament*filament*(.38+.57*shadow);
-            float thread=texture2D(mineral,vec2(stream.x*.97+braid*.086,streamY*.008)).b;
-            float cavity=smoothstep(.32,.82,.56*thread+.52*flow+.21*plume.b);
-            col*=mix(vec3(.17,.41,.51),vec3(1.04,1.11,1.2),cavity);
-            col+=vec3(.14,.23,.25)*smoothstep(.63,.94,thread)*highlight;
-            if(coord.y>.28 && abs(coord.x)>.12 && cavity<.26*coord.y)discard;
-            if(abs(coord.x)>.47 && spray.b+.18*streak<.38*coord.y)discard;
-            if(coord.y>.32 && lace.g<.055 && braid+.36*streak<.31) discard;
+            vec4 spray=texture2D(mineral,vec2(pos.z*.137+plume.b*.051,streamY*.007));
+            vec4 thread=texture2D(mineral,vec2(stream.x*.77+braid*.06,streamY*.018));
+            float curl=sin(14.*stream.y+8.*plume.r+6.*spray.b)*.046;
+            float bubble=smoothstep(.28,.72,.34*lace.b+.45*thread.r+.22*flow+curl);
+            float finger=smoothstep(.28,.78,plume.r*.62+.38*lace.r+.14*(streak-.5));
+            float splits=edge*(.28+.33*t)+.29*t;
+            float cover=.49*finger+.24*streak+.52*spray.r+.19*thread.b;
+            if(cover<splits || edge>.64+.37*lace.r+.17*flow)discard;
+            float foam=smoothstep(.36,.89,.43*bubble+.34*spray.b+.19*flow+.18*t);
+            float apron=1.-smoothstep(1.,12.,pos.y+4.*thread.r);
+            float glint=pow(max(0.,1.-abs(dot(N,normalize(toEye)))),3.);
+            float glimmer=smoothstep(.49,.89,thread.b+.29*spray.b)*(.45+.55*glint);
+            vec3 shade=mix(vec3(.015,.113,.176),vec3(.21,.52,.58),finger);
+            vec3 froth=mix(vec3(.52,.77,.82),vec3(.94,1.05,1.07),bubble);
+            col=mix(shade,froth,min(1.,.18+.62*foam+.35*apron));
+            col*=.63+.32*c.b+.16*plume.b;
+            col+=vec3(.24,.29,.32)*glimmer*(.24+.63*foam+.33*apron);
           }
         }
         if(type>3.5 && type<4.5)col=c*1.42;
@@ -477,7 +532,6 @@ export function vistaMaterial(clock) {
           col=c*(.29+.74*plume)*(.74+.37*N.y)+vec3(.069,.037,.054)*plume*ash;
           col+=vec3(.18,.042,.008)*smoothstep(.58,.93,ash)*(.3+.7*N.y);
         }
-        float depth=gl_FragCoord.z/gl_FragCoord.w;
         col=mix(col,fogTint,smoothstep(190.,fogEnd,depth)*.97);
         gl_FragColor=vec4(col,1.);
         #include <colorspace_fragment>
@@ -488,9 +542,9 @@ export function vistaMaterial(clock) {
   return m;
 }
 
-export function frontierFloor(zone,clock) {
+export function frontierFloor(zone,clock,sun={value:new T.Vector3(.26,.27,-1).normalize()}) {
   const m=new T.ShaderMaterial({
-    uniforms:{clock,...waterBindings(),tint:{value:C(zone.fog.color)},mineral:reliefMap},
+    uniforms:{clock,sun,...waterBindings(),tint:{value:C(zone.fog.color)},mineral:reliefMap},
     defines:{LAND:zone.id==='jade'?1:zone.id==='mesa'?2:3},
     vertexShader:`
       varying vec2 coord; varying vec3 eye; uniform float clock;
@@ -505,7 +559,7 @@ export function frontierFloor(zone,clock) {
       }`,
     fragmentShader:`
       ${noise}
-      varying vec3 eye; uniform vec3 tint; uniform float clock;uniform sampler2D mineral;
+      varying vec3 eye; uniform vec3 tint,sun; uniform float clock;uniform sampler2D mineral;
       ${lavaGLSL}
       ${mirrorGLSL}
       varying vec2 coord;
@@ -529,7 +583,10 @@ export function frontierFloor(zone,clock) {
           col*=.52+.24*grain(q*vec2(5.,11.)+r);
           col=banksInWater(col,cameraPosition-eye,N,fresnel,rip.b,.03);
           col+=vec3(.013,.068,.073)*smoothstep(.53,.79,rip.b)*r;
-          col+=vec3(1.,.97,.83)*pow(max(0.,dot(R,normalize(vec3(.26,.27,-1.)))),97.);
+          float sparkle=clamp(dot(R,sun),0.,1.);
+          float exposed=smoothstep(.24,.81,.42*rip.b+.42*r+.25*d);
+          float glint=pow(sparkle,32.)*.15+pow(sparkle,188.)*(.31+1.12*exposed);
+          col+=vec3(1.,.88,.63)*glint;
           col+=vec3(.54,.97,.94)*smoothstep(.67,.91,l*.52+r*.31+d*.17)*.41*rip.r;
           float bank=smoothstep(66.,145.,abs(coord.x)+19.*(d-.51)+8.*r);
           float occlusion=smoothstep(.32,.89,.61*b+.28*d+.31*l);
@@ -539,6 +596,10 @@ export function frontierFloor(zone,clock) {
           float curling=1.-smoothstep(.013,.081,rapid.g+.029*(d-.45));
           float ribbon=smoothstep(.51,.83,.47*rapid.r+.36*rip.b+.24*r);
           col+=vec3(.41,.62,.53)*ribbon*(.22+.52*curling)*(.56+bank);
+          // Narrow backlit ripples and calmer deep slots between shoals.
+          float riffle=smoothstep(.26,.76,rapid.b+.22*rip.r)*(.28+.72*bank);
+          col*=1.-.19*(1.-riffle)*smoothstep(.36,.87,b);
+          col+=vec3(.083,.16,.116)*riffle*curling*exposed;
         #elif LAND==2
           float wind=q.y+.28*q.x+b*2.+.17*d;
           float line=sin(wind*7.);

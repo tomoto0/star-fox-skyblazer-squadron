@@ -1,3 +1,4 @@
+import { cliffGarden } from './botany.mjs';
 import { releaseTree } from '../core/release.mjs';
 import { flightRoute } from './route.mjs';
 import { batchSite } from './airfield.mjs';
@@ -1354,6 +1355,7 @@ export class Terrain {
   }
 
   reflectSky(sky) {
+    this.vistaMat.uniforms.leafSun=sky.uSunDir;
     for (const mat of FLUID_MATS) {
       mat.uniforms.uSky=sky.uMid;
       mat.uniforms.uHorizon=sky.uHorizon;
@@ -1450,7 +1452,7 @@ export class Terrain {
     this.vistaMat.uniforms.fogTint.value.setHex(zone.fog.color);
     this.vistaMat.uniforms.fogEnd.value=zone.fog.far;
     fullGame: if(zone.frontier && !this.frontierTiles.has(zone.id) && (zone.id!=='belt' && zone.id!=='syzygy'))
-      this.frontierTiles.set(zone.id,frontierFloor(zone,this.vistaClock));
+      this.frontierTiles.set(zone.id,frontierFloor(zone,this.vistaClock,this.vistaMat.uniforms.leafSun));
     if (zone.ground) this.underlayMat.color.set(zone.ground.base);
     else if (zone.sand) this.underlayMat.color.set(zone.sand.shade);
     if (this.floorMaterial) {
@@ -1548,6 +1550,7 @@ export class Terrain {
       const coastal=zone.id==='sea';
       for (const ledge of ledges) {
         const {x,y,z,radius,base}=ledge;
+        for(const anchor of ledge.gardens)cliffGarden(g,...anchor,!coastal);
         // The outer shelves carry trees. Keep the central slalom bare.
         const trees=coastal ? (g.detail()<.38 ? 0:3) : 2+Math.floor(g.detail()*3);
         meadow(g,g.detail,x,y-1.1,z,radius*.94,this.stage,trees);

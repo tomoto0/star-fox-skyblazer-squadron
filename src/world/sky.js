@@ -455,9 +455,17 @@ export class Sky {
             snowMask*=.32+.68*smoothstep(.31,.63,vein+.41*N.y);
             vec3 ice=mix(uPeak*vec3(.11,.23,.36),mix(uPeak,uSunColor,.19),skylight);
             rockCol = mix(rockCol,ice,snowMask*(.63+.22*erosion+.15*spurLight));
+            // Snow and scree collect inside steep gullies. Let the
+            // opposite wall catch a soft wash of the horizon colour.
+            float cleft=1.-smoothstep(.039,.17,abs(ravine-.49+.091*(erosion-.5)));
+            float notch=detail*cleft*(1.-sunStep)*smoothstep(.16,.81,vElev);
+            rockCol=mix(rockCol,rockCol*vec3(.48,.62,.81)+.047*uHorizon,.76*notch);
+            float grit=(1.-snowMask)*smoothstep(.32,.87,snowLine)*detail;
+            rockCol+=ice*grit*.15*smoothstep(.44,.77,ravine)*spurLight;
             float ribbon=exp(-.0034*pow(abs(vRelY-79.-38.*flutes),2.));
             float pool=1.-smoothstep(36.,127.,vRelY+51.*(flutes-.59)+13.*erosion);
-            float haze=clamp(.23*ribbon*erosion+.29*pool*(1.-skylight),0.,.54);
+            float saddleMist=(1.-smoothstep(49.,150.,vRelY-28.*flutes))*(1.-sunStep);
+            float haze=clamp(.23*ribbon*erosion+.29*pool*(1.-skylight)+.16*saddleMist,0.,.59);
             rockCol=mix(rockCol,mix(uHorizon,uPeak,.19),haze);
             rockCol+=uSunColor*max(0.,ledge)*.14*(.3+.7*skylight);
             // Atmospheric aerial perspective + misty valley base anchored right at horizon y=0..80
@@ -538,10 +546,12 @@ export class Sky {
       ice:   { base: 0x192256, mid: 0x356396, peak: 0xc5feff, snow: .53 },
       sea:   { base: 0x2b4363, mid: 0x655e7c, peak: 0xffc494, snow: 0.76 },
       gorge: { base: 0x2f5e64, mid: 0x608a7e, peak: 0xf4fbff, snow: 0.62 },
+      jade:  { base: 0x163e50, mid: 0x4b8077, peak: 0xb0c88c, snow: 0.83 },
+      mesa:  { base: 0x573349, mid: 0xbd6c43, peak: 0xffd7a9, snow: 0.76 },
       ember: { base: 0x261529, mid: 0x612a3b, peak: 0xff823e, snow: 0.70 },
       dune:  { base: 0x7b5239, mid: 0xc28a54, peak: 0xfae3b4, snow: 0.74 },
     };
-    const mp = mtnPresets[{jade:'gorge',rift:'ember'}[zone.id]??zone.id] ?? mtnPresets.dune;
+    const mp = mtnPresets[zone.id==='rift'?'ember':zone.id] ?? mtnPresets.dune;
     this._from = this._snapshot();
     this._target = {
       top: new THREE.Color(s.top), mid: new THREE.Color(s.mid), horizon: new THREE.Color(s.horizon),

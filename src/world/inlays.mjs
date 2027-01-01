@@ -57,20 +57,38 @@ export function bulkheads(p,body,lights,contour,wave) {
 
 function hangingGarden(body,point,rng,strength) {
   const n=4+Math.floor(rng()*5);
+  // Fold a rosette over the upper lip. Keep the innermost tip within
+  // the original vine envelope, including on the narrow vault sections.
+  const centre=.27+.046*n;
+  for(let j=0;j<7;j++){
+    const az=j*2.4+n,du=.21*Math.cos(az),reach=.16+.51*(.5+.5*Math.sin(az));
+    const lift=strength*(.68+.73*Math.sin(az*2)**2);
+    const node=(t,edge)=>{
+      const w=.041*edge*(.09+Math.sin(Math.PI*t));
+      return point(centre+t*du+w,t*lift*(1.96-1.43*t)-Math.abs(w)*3.4,
+        .08+t*reach-2.25*w*Math.cos(az));
+    };
+    for(const edge of [-1,1])for(let k=0;k<3;k++){
+      const a=k/3,b=(k+1)/3;
+      body.quad(node(a,0),node(b,0),node(b,edge),node(a,edge),
+        k===0?stem:j%3?moss:leaf,.8+.19*edge+.29*k,1);
+    }
+  }
   for(let j=0;j<n;j++){
     const a=(j+.25)/n, len=(1.1+rng()*5)*strength;
     const dx=.04*Math.cos(j), tint=j%2 ? moss:leaf;
-    let left=point(a,0,.12),right=point(a+.041,0,.12);
+    let left=point(a,0,.12),right=point(a+.012,0,.12);
     for(let k=1;k<=5;k++){
       const u=k/5, s=a+dx*Math.sin(u*5)+.014*u;
       const y=-u*len,d=.1+.52*Math.sin(u*2.2);
-      const p=point(s,y,d),q=point(s+.035,y,d);
+      const p=point(s,y,d),q=point(s+.012,y,d);
       body.quad(left,right,q,p,stem,.96,1);
       const side=(k+j)%2?-1:1;
-      const mid=point(s+.054*side,y-.19,d+.23);
-      const tip=point(s+.107*side,y-.59,d+.19);
-      body.quad(p,point(s+.012,y-.34,d),tip,mid,tint,1.42-u*.31,1);
-      body.quad(p,mid,tip,point(s+.089*side,y-.07,d+.05),tint,1.68-u*.29,1);
+      const span=side*(.115-.048*u), height=.48+.22*Math.cos(j+3*k);
+      const mid=point(s+span*.51,y-height*.31,d+.23);
+      const tip=point(s+span,y-height,d+.19);
+      body.quad(p,point(s+.14*span,y-.67*height,d+.053),tip,mid,tint,1.02-u*.37,1);
+      body.quad(p,mid,tip,point(s+.74*span,y-.12*height,d+.05),tint,1.47-u*.31,1);
       left=p;right=q;
     }
   }

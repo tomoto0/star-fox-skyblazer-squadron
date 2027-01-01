@@ -1,7 +1,7 @@
 import { DataTexture, LinearFilter, LinearMipMapLinearFilter } from 'three';
 import { scatter } from './ecology.mjs';
 
-// Bake three silhouettes into one small texture at startup. Each channel stores
+// Bake four silhouettes into one small texture at startup. Each channel stores
 // coverage times brightness, so the mip chain preserves whole groups of leaves
 // at a distance. None of these surfaces rotate with the camera.
 export function sprigAtlas(size=512) {
@@ -22,34 +22,54 @@ export function sprigAtlas(size=512) {
       const f=stem ? 1-.57*t : Math.sqrt(4*t*(1-t))*(1.22-.67*t);
       const rib=(xx*dy-yy*dx)/(length*width);
       if(Math.abs(rib)>f)continue;
-      const light=stem?1:.77+.13*t+.11*rib+(Math.abs(rib)<.075?.24:0);
-      data[(j*size+i)*4+channel]=Math.min(255,Math.round(255*tone*light));
+      const vein=Math.abs(rib);
+      const light=stem?1:.72+.21*t+.19*rib+(vein<.094?.22:0)+
+        .055*Math.sin(31*t-6*vein)*(1-vein);
+      const ix=(j*size+i)*4+channel;
+      data[ix]=Math.max(data[ix],Math.min(255,Math.round(255*tone*light)));
     }
   }
-  for(let species=0;species<2;species++){
-    const pine=species===1;
-    for(let i=0;i<12;i++){
-      const s=i%2?1:-1, t=(i+.4)/12;
-      const end=.52+.33*t;
-      const x=.5+s*(.32-.26*t*t)*(.69+.39*rng());
-      const y=end-.29*(1-t)*rng();
-      const px=.5+s*.022,py=.58*t;
-      blade(species,.5,0,px,py,.009,.34,true);
-      blade(species,px,py,x,y,.006,.41,true);
-      const n=pine?53:26;
-      for(let j=0;j<n;j++){
-        const q=j/n;
-        const a=q*(x-px)+px,b=q*(y-py)+py;
-        const sign=j%2?1:-1;
-        const angle=Math.atan2(y-py,x-px)+sign*(.47+rng()*.94)*(1-.39*q);
-        const l=(pine?.15:.123)*(.44+.75*rng());
-        const u=a+l*Math.cos(angle),v=b+l*Math.sin(angle);
-        if(u<.012||v>.989||u>.988)continue;
-        blade(species,a,b,u,v,l*(pine?.064:.21+.17*rng()),.45+.24*q+.37*rng());
+  // Leave holes between successive sprays. The silhouette of a fork
+  // should survive reduction to just a few pixels from the flight path.
+  for(const ch of [0,1,3]){
+    const fern=ch===3,pine=ch===1;
+    const pairs=fern?13:pine?8:6;
+    let x=.5,y=.014;
+    for(let j=0;j<pairs;j++){
+      const t=(j+.5)/pairs;
+      const u=.5+.039*Math.sin(4*t),v=.052+t*.837;
+      blade(ch,x,y,u,v,.012-.007*t,.49+.22*t,true);
+      for(const side of [-1,1]){
+        const span=(.343+.049*rng())*(1-.77*t*t);
+        const a=u+side*span,b=v+(.12+.09*rng())*(1-.43*t);
+        const yy=v+(side>0?.018:0);
+        if(fern){
+          // Paired, sweeping pinnae alternate along a curved rachis.
+          blade(ch,u,yy,a,b,.031*(1-.5*t),.56+.37*t);
+          for(let k=1;k<9;k++){
+            const f=k/9, s=k%2?1:-1;
+            blade(ch,u+side*f*span,yy+f*(b-yy),
+              u+side*(f+.13)*span,yy+f*(b-yy)+s*.045*(1-.42*f),.012,.77+.18*rng());
+          }
+          continue;
+        }
+        blade(ch,u,yy,a,b,.006,.42,true);
+        const count=pine?24:11;
+        for(let k=0;k<count;k++){
+          const f=(k+.5)/count,s=k%2?1:-1;
+          const ax=u+side*f*span,ay=yy+f*(b-yy);
+          const angle=.39+s*(.51+.84*rng())*(1-.31*f);
+          const len=(pine?.104:.093)*(.65+.58*rng())*(1-.26*t);
+          const bx=ax+side*len*Math.cos(angle),by=ay+len*Math.sin(angle);
+          if(by<.01||by>.99||bx<.01||bx>.99)continue;
+          blade(ch,ax,ay,bx,by,len*(pine?.066:.24+.13*rng()),.51+.14*f+.15*t+.29*rng());
+        }
       }
+      x=u;y=v;
     }
+    blade(ch,x,y,x-.034,.989,pine?.015:.026,.91);
   }
-  for(let j=0;j<76;j++){
+  for(let j=0;j<52;j++){
     const x=.18+.64*rng(),tip=.42+.57*rng();
     const bend=.15*(rng()-.35)+(x-.5)*.43,bright=.52+.42*rng();
     let a=x,b=0;
@@ -58,12 +78,16 @@ export function sprigAtlas(size=512) {
       blade(2,a,b,u,v,.002+.012*(1-t),bright*(.63+.39*t),true);
       a=u;b=v;
     }
+    if(j%5===0 && b<.91)for(let i=0;i<5;i++){
+      const side=i%2===0?1:-1;
+      blade(2,a,b+i*.012,a+side*.024,b+i*.012+.045,.008,.92);
+    }
   }
   const texture=new DataTexture(data,size,size);
   texture.generateMipmaps=true;
   texture.magFilter=LinearFilter;
   texture.minFilter=LinearMipMapLinearFilter;
-  texture.name='Broadleaf, needle and grass silhouettes';
+  texture.name='Broadleaf, needle, grass and fern silhouettes';
   texture.userData.shared=true;
   texture.needsUpdate=true;
   return texture;

@@ -160,8 +160,9 @@ export function carvePass(pass, rock, shouldersOnly = false) {
       }
       radii.push(sum/(slices+1));
     }
+    const gardens=[];
     if ((zoneId==='sea' || zoneId==='gorge') && Math.abs(cx-center)>90) {
-      ledges.push({x:cx+bend, y:h, z:cz, radius:radii[levels-2], base:radius});
+      ledges.push({x:cx+bend, y:h, z:cz, radius:radii[levels-2], base:radius,gardens});
     }
     if (zoneId==='sea' || zoneId==='gorge') coast.push({cx,cz,r: radii[Math.round(6*levels/(h+6))]});
     if (zoneId==='gorge' && (shouldersOnly ? Math.abs(Math.abs(cz+150)-60)<12 && (cz+150)*(cx-center)>0 :
@@ -197,6 +198,13 @@ export function carvePass(pass, rock, shouldersOnly = false) {
             uv.push(uv[2*index]+.041*d,uv[2*index+1]+u/58);
             const moss=(zoneId==='gorge'||zoneId==='sea') && t>=.14 && s%3!==1;
             for(let b=0;b<3;b++)colors.push(colors[k+b]*shade*(moss?[.45,.98,.44][b]:1));
+          }
+          // Capture the exact upper edge instead of placing shrubs at
+          // a nominal radius where an eroded cliff could leave them afloat.
+          if(j===Math.floor(length*.5) && s%3===0 && (zoneId==='sea'||zoneId==='gorge')){
+            const i=(offset+4)*3;
+            if(p[i+1]>7 && Math.abs(p[i]-center)>85)
+              gardens.push([p[i],p[i+1],p[i+2],angle,Math.min(4.1,projection*1.1)]);
           }
           if(j)for(let q=0;q<5;q++){
             indices.push(prev+q,prev+q+1,offset+q,prev+q+1,offset+q+1,offset+q);
