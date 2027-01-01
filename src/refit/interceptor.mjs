@@ -1,6 +1,6 @@
 import * as T from 'three';
 import fan from './fanData.mjs';
-import { FlightAlloy } from './alloy.mjs';
+import { FlightAlloy, plantClock } from './alloy.mjs';
 
 // Normalised around the existing combat mount. Z runs from nose to tail.
 // Each cross-section gives longitudinal station, half span, height,
@@ -42,8 +42,28 @@ export const wingDesign=type=>Object.hasOwn(designs,type)?designs[type]:null;
 class GlazedHull extends FlightAlloy {
   onBeforeCompile(shader){
     super.onBeforeCompile(shader);
-    shader.vertexShader='attribute float glassMask; varying float glazing;\n'+shader.vertexShader
-      .replace('#include <begin_vertex>','#include <begin_vertex>\n glazing=glassMask;');
+    shader.uniforms.rotorTime=plantClock;
+    shader.vertexShader=`attribute float glassMask, spindle;
+      uniform float rotorTime;
+      varying float glazing;
+      vec2 spinFan(vec2 p) {
+        float a=spindle*rotorTime*18.;
+        float c=cos(a),s=sin(a);
+        return mat2(c,s,-s,c)*p;
+      }
+    `+shader.vertexShader
+      .replace('#include <beginnormal_vertex>',`#include <beginnormal_vertex>
+        if(spindle!=0.) {
+          vec2 blade=spinFan(objectNormal.xy*vec2(1.,.87));
+          objectNormal.xy=blade*vec2(1.,1./.87);
+        }`)
+      .replace('#include <begin_vertex>',`#include <begin_vertex>
+        glazing=glassMask;
+        if(spindle!=0.) {
+          vec2 pivot=vec2(.165*spindle,.007);
+          vec2 p=spinFan((position.xy-pivot)*vec2(1.,1./.87));
+          transformed.xy=pivot+p*vec2(1.,.87);
+        }`);
     shader.fragmentShader='varying float glazing;\n'+shader.fragmentShader
       .replace('float panel=max(gap.x,gap.y);','float panel=max(gap.x,gap.y)*(1.-glazing);')
       .replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>
@@ -53,10 +73,13 @@ class GlazedHull extends FlightAlloy {
         vec3 glassEye=normalize(vViewPosition);
         vec3 ray=reflect(-glassEye,normal);
         float highlight=pow(clamp(dot(ray,vec3(-.46,.79,.40)),0.,1.),16.);
-        float horizon=smoothstep(-.26,.39,ray.y);
-        float fresnel=1.-abs(dot(glassEye,normal));
-        totalEmissiveRadiance+=glazing*(vec3(.061,.18,.32)*(horizon+fresnel*fresnel)
-          +vec3(.93,.87,.78)*highlight);
+        float horizon=smoothstep(-.08,.17,ray.y);
+        float glassRim=pow(1.-clamp(abs(dot(glassEye,normal)),0.,1.),3.);
+        float band=1.-smoothstep(.0,.08,abs(ray.y+.08));
+        vec3 sky=mix(vec3(.005,.016,.048),vec3(.048,.17,.29),horizon);
+        float dash=smoothstep(.61,.86,cos(skinP.x*11.))*smoothstep(.58,1.,-ray.y);
+        totalEmissiveRadiance+=glazing*(sky+vec3(.26,.52,.74)*(glassRim+.38*band)
+          +vec3(1.22,1.08,.91)*highlight+vec3(.044,.49,.39)*dash);
       `);
   }
 }
@@ -65,7 +88,7 @@ export function interceptor(type,size) {
   const spec=designs[type], paint=new T.Color(spec.paint),metal=new T.Color(spec.metal);
   const dark=new T.Color(0x192333), seam=new T.Color(0x0b1420), silver=new T.Color(0xcad7dc);
   const lens=new T.Color(spec.glass), glass=new T.Color(0x123951);
-  const xyz=[],rgb=[],idx=[],windows=[];
+  const xyz=[],rgb=[],idx=[],windows=[],blades=[];
   function face(p,q,r,s,c,l=1){
     const j=xyz.length/3;
     if(c===glass || c===lens)windows.push(j);
@@ -140,12 +163,27 @@ export function interceptor(type,size) {
       face(p(0,lo),p(.053,lo),p(.053,hi),p(0,hi),seam);
       face(p(.053,lo),p(.064,lo),p(.064,hi),p(.053,hi),silver);
     }
+    // Squadron flash inlaid along the real tapered surface, not a
+    // billboard. Bias away from the two rows of ventilation slots.
+    const flash=(u,v)=>{
+      const row=inner.map((n,k)=>n+(outer[k]-n)*u);
+      return rib(row,v,.83-(v-.523)*.33/.257,.002);
+    };
+    for(const u of [.16,.37]){
+      face(flash(u,.546),flash(u+.12,.546),flash(u+.29,.758),flash(u+.17,.758),u<.3?silver:paint,1.18);
+    }
     // Turbine fairing, ceramic leading lip, compressor ribs, inset baffles.
     const x=.165*side;
     // Bake the rolled lip and swept fan into the same draw as the hull.
     const colours=[silver,metal,seam,dark,lens,new T.Color(0x596a85)];
     for(let i=0;i<fan.triangles.length;i+=4){
-      const colour=colours[fan.triangles[i+3]];
+      const slot=fan.triangles[i+3],colour=colours[slot];
+      // Only the swept vanes rotate. Their roots are inside the lip
+      // and use the dark leading edge or the blue steel of the blade.
+      if(slot===5 || (slot===0 && [0,1,2].some(j=>{
+        const p=fan.triangles[i+j]*3;
+        return Math.hypot(fan.position[p],fan.position[p+1]/.87)<2700;
+      })))blades.push([xyz.length/3,side]);
       for(let j=0;j<3;j++){
         const p=fan.triangles[i+(side>0?j:2-j)]*3;
         idx.push(xyz.length/3);
@@ -187,6 +225,9 @@ export function interceptor(type,size) {
   const panes=new Uint8Array(xyz.length/3);
   for(const start of windows)panes.fill(1,start,start+4);
   geometry.setAttribute('glassMask',new T.BufferAttribute(panes,1));
+  const spindle=new Int8Array(panes.length);
+  for(const [at,side] of blades)spindle.fill(side,at,at+3);
+  geometry.setAttribute('spindle',new T.BufferAttribute(spindle,1));
   const finish=new GlazedHull(size);
   finish.side=T.DoubleSide;
   const hull=new T.Mesh(geometry,finish);

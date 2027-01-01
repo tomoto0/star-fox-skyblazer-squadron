@@ -713,6 +713,7 @@ export class Game {
 
   _clearCombat() {
     this._cancelEncounter();
+    this.player.resetTrails();
     if (this.boss) { this.boss.destroy(); this.boss = null; }
     this.enemies.clear();
     this.pickups.clear();
@@ -752,7 +753,7 @@ export class Game {
     this.hud.clearDialogue();
     this.hud.setCourse(null);
     // Clear the opening label before a boosted pilot reaches the first trap.
-    this.hud.banner(`WAVE ${n}`, courseName(n).toUpperCase(),spec.boss ? 2.6 : 1.12);
+    this.hud.banner(`WAVE ${n}`, courseName(n).toUpperCase(),1.12);
     this.hud.hideBoss();
     this.input.setTouchEnabled(true);
     this.lessonIndex=0;
@@ -770,6 +771,8 @@ export class Game {
   }
 
   _resetWeapons() {
+    this.proj.podTrace.visible = false;
+    this.proj.podShot = null;
     for (const pool of [this.proj.lasers, this.proj.alasers, this.proj.charges, this.proj.bombs]) {
       for (const shot of pool) {
         shot.active = shot.mesh.visible = false;
@@ -1438,6 +1441,7 @@ export class Game {
     this.hp = 0;
     this.lives = 0;
     this.player.mesh.visible = false;
+    this.player.resetTrails();
     this.sortie.discard();
     this._cancelEncounter();
     this.explodeAt(_v1.set(this.player.x, this.player.y, PLAYER_Z), true);
@@ -2613,7 +2617,7 @@ export class Game {
     this.sky.update(dt, this.camera);
     this.terrain.update(dt, scroll);
     if (this.state==='playing' && !this._pendingClear && !this.bossSpawned && !this.rival.active)
-      this.hazards.update(this,audio,scroll);
+      this.hazards.update(this,audio,scroll,dt);
     this.props.update(dt, scroll);
     this.atmosphere.update(dt, scroll, this.player);
     const skimming=playing && this.state==='playing' && !this._pendingClear && this.player.y<12;

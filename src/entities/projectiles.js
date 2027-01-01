@@ -96,6 +96,21 @@ export class Projectiles {
       this.lasers.push({ previous: new THREE.Vector3(), mesh: g, core, nose, sheath, halo, rail, rail2, level: 1, style: null, active: false, vel: new THREE.Vector3(), life: 0, dmg: 1 });
     }
 
+    // Both pods share a firing cooldown longer than the afterglow. A
+    // single tracer also makes instant missile interceptions readable.
+    this.podTrace = new THREE.Group();
+    this.podTrace.name = 'Wingpod discharge';
+    this.podTrace.visible = false;
+    const thread = new THREE.CylinderGeometry(.13,.08,1,8).rotateX(Math.PI/2);
+    const beam = new THREE.Mesh(thread, new THREE.MeshBasicMaterial({
+      color:0xcfffff, transparent:true, fog:false, depthWrite:false, blending:THREE.AdditiveBlending,
+    }));
+    this.podPlasma = new THREE.Mesh(lanceShell(1,.52,12), plasmaMaterial());
+    this.podPlasma.material.uniforms.tint.value.set(0x12dbff);
+    this.podTrace.add(beam,this.podPlasma);
+    this.podOrigin = new THREE.Vector3();
+    scene.add(this.podTrace);
+
     /* wingmate (ally) lasers — team-coloured supporting energy lances */
     this.alasers = [];
     const aboltGeo = new THREE.CapsuleGeometry(0.18, 3.4, 3, 6);
@@ -246,9 +261,32 @@ export class Projectiles {
     b.life = 1.2;
     b.dmg = 1;
     b.cover=cover;
+    if (this.podShot === b) this.podShot = null;
+    // A wingmate can receive a recycled Wingpod round on the next frame.
+    b.mesh.scale.setScalar(1);
     b.halo.material.color.set(color);
     b.sheath.material.uniforms.tint.value.set(color);
     return b;
+  }
+
+  fireWingpod(from, toward, intercept = false) {
+    const shot = intercept ? null : this.fireAlly(from,toward,0x30edff);
+    if (!intercept && !shot) return false;
+    if (shot) shot.mesh.scale.set(2.55,2.55,2.3);
+    this.podShot = shot;
+    this.podOrigin.copy(from);
+    this.podTime = .16;
+    this.podTrace.visible = true;
+    this._drawPodTrace(intercept ? toward : from);
+    return true;
+  }
+
+  _drawPodTrace(end) {
+    const beam = this.podTrace;
+    const length = this.podOrigin.distanceTo(end);
+    beam.position.lerpVectors(this.podOrigin,end,.5);
+    beam.scale.set(this.podTime*8,this.podTime*8,Math.max(.001,length));
+    if (length > .01) beam.lookAt(end);
   }
 
   fireCharge(from, target, vx = 0, vy = 0, opts = null) {
@@ -423,6 +461,20 @@ export class Projectiles {
       b.sheath.rotation.z -= dt*12;
       b.life -= dt;
       if (b.life <= 0 || b.mesh.position.z < -900) { b.active = false; b.mesh.visible = false; }
+    }
+    if (this.podTrace.visible) {
+      this.podTime -= dt;
+      if (this.podTime <= 0) {
+        this.podTrace.visible = false;
+        this.podShot = null;
+      } else {
+        if (this.podShot) {
+          this._drawPodTrace(this.podShot.mesh.position);
+          if (!this.podShot.active) this.podShot = null;
+        }
+        this.podTrace.scale.x = this.podTrace.scale.y = this.podTime*8;
+        this.podPlasma.material.uniforms.phase.value = this.podTime*60;
+      }
     }
     for (const c of this.charges) {
       if (!c.active) continue;

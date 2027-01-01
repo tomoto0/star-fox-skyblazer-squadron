@@ -32,6 +32,12 @@ iPhone では Safari で開き、共有メニューから「ホーム画面に�
 
 **スマートフォン・タブレット**では出撃と同時にレーザーを自動連射します。左下のスティックで移動し、右下の LOCK を長押しして敵に照準を合わせ、離すとミサイルを発射します。ロック中も連射は続きます。BOMB は再タップで起爆、BOOST と BRAKE は長押し、最下段の左右の ROLL はタップで回避します。右上の Ⅱ で一時停止、隣の EXIT で離脱確認を開きます。左上の顔アイコンの下に各僚機の残り HP が表示されます。
 
+左上の **SHIELD** は残り HP、**BOOST** のバーは加減速に使える残量です。右端の倍率は通常巡航時を **1.00×** とした速度です。敵機が左右のエアブレーキを立て、銃口が光り始めたら射撃に備えてください。
+
+**小隕石**の予告「METEOR SHOWER」が出たら、Boost で落下前に通過するか、Brake で落下を待ちます。数字は予告時の高度を小隕石が通過するまでの秒数です。ゲージに余裕がないときは、降下地点を示す矢印から横に離れてください。
+
+**Interceptor Wingpod** は機体強化で最大 2 機まで追加できる球形の支援ドローンです。ミサイルなどを優先して迎撃し、近くの敵機には水色の援護射撃を行います。1 機ごとに Boost ゲージの回復速度が 35% 上がります。
+
 ゲームパッドにも対応。タイトルで O を押すと画質や音量を調整できます。
 
 **中断と離脱は異なります。** Wave 5、10、15、20、25 のクリア後に中断すると、次回は Continue から次の Wave に進めます。撃墜、新規出撃、離脱の確定で中断データは消えます。購入履歴、クリア記録、ランキングは残ります。レーザーは各 Wave の開始時に初期状態に戻ります。
@@ -128,6 +134,7 @@ The [store bundler](server/bundles.mjs) strips `serverOnly:` from both browser b
 - 自機の基準位置は `z = -20`。前方は負の Z、地形は正の Z にスクロールします。遠景の描画を省く場合も、衝突判定とコース進行は更新します。
 - Blender の原型は [tools](tools/) 内の Python と対応する `.blend` です。岩壁の再生成例は `blender -b -t 2 --python-exit-code 1 -P tools/escarpments.py`。保存前に手作業の変更を退避し、原型と `src/refit/*Data.mjs` を一緒に更新します。
 - Pilot HQ の新型 5 機は [vector_fleet.blend](tools/vector_fleet.blend) の機種別コレクションで確認できます。[生成スクリプト](tools/vector_fleet.py) を編集し、`blender -b --factory-startup --python-exit-code 1 -P tools/vector_fleet.py` を実行すると、原型と `src/refit/vectorFleetData.mjs` を上書きします。[ゲーム側](src/refit/vectorFleet.mjs) は選択した機体を展開し、左右でメッシュを共有します。`node --test tools/tests/flight51.mjs tools/tests/flight52.mjs tools/tests/flight53.mjs` で面の向き、翼端、塗装、格納庫での回転表示、噴射口、発射位置、連射速度、接触判定、性能表示とボスのリアクターを検査できます。格納庫の小型画像は [assets/ui/fleet](assets/ui/fleet) にある各機体の 288 × 168 px の透過 PNG です。
+- 敵機の可動板は [spoilers.blend](tools/spoilers.blend) の 3 種類を共有します。[生成スクリプト](tools/spoilers.py) の変更後は `blender -b -t 2 --python-exit-code 1 -P tools/spoilers.py` を実行します。ヒンジの位置と開閉量は [squadron.mjs](src/refit/squadron.mjs)、飛行雲は [自機・僚機](src/refit/flightWake.mjs) と [敵機](src/refit/wingVapour.mjs) に分かれています。
 - 僚機音声を差し替えたら `python3 tools/voice_levels.py` で音量データを再生成します。撃墜時には 3 人から 1 人を選び、その人の 3 種類の叫びから直前と異なる 1 本を流します。音声は OpenAI Sound で制作しました。
 - オープニングは全 26 Wave の戦闘、9 つのボス戦、僚機の英語通信をオリジナル曲に合わせて編集した PV です。1080p、30 fps、H.264 / AAC、約 83 MB。先頭から順に再生でき、スキップ時は動画の読み込みを打ち切ります。
 

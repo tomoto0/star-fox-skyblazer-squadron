@@ -188,8 +188,26 @@ function cataract(flow,a,b,side,molten,open) {
     const u=j/7,stop=(j+1)/7;
     for (let h=0;h<12;h++) {
       const v=h/12;
-      flow.quad(vert(u,v),vert(stop,v),vert(stop,v+1/12),vert(u,v+1/12),
-        h===0?(molten?sand:white):color,.85+.23*Math.sin(j*6.8+a.s),1);
+      const next=(h+1)/12;
+      flow.curtain(vert(u,v),vert(stop,v),vert(stop,next),vert(u,next),
+        h===0?(molten?sand:white):color,.85+.23*Math.sin(j*6.8+a.s),1-v,1-next,1);
+    }
+    // A few narrower streams leave the sheet in mid-air. Anchor both
+    // ends and fan the lower part out just before it meets the plunge pool.
+    if(j===1 || j===5) {
+      const seed=.94*a.s+side+j*1.56;
+      function braid(v,edge) {
+        const q=u+(.48+edge*(.09+.23*(1-v))+.16*Math.sin(4*v+seed))/7;
+        const p=vert(q,v), fan=4*v*(1-v);
+        p[0]-=side*fan*(.87+.26*Math.cos(seed)+.21*Math.sin(8*v+seed));
+        p[2]+=.49*fan*Math.cos(seed+v*4);
+        return p;
+      }
+      for(let h=0;h<12;h++){
+        const start=h/12,end=(h+1)/12;
+        flow.curtain(braid(start,-1),braid(start,1),braid(end,1),braid(end,-1),
+          color,1.16,1-start,1-end,2);
+      }
     }
     const lip=vert(u,0), end=vert(stop,0);
     for (let k=0;k<4;k++) {
@@ -211,6 +229,31 @@ function cataract(flow,a,b,side,molten,open) {
       flow.quad(crest(lip,h),crest(end,h),crest(end,h+1),crest(lip,h+1),molten?sand:white,1.17,2);
     const fan=q=>[q[0]-side*(1.3+Math.sin(q[2]*3.1)),q[1]+.32,q[2]];
     flow.quad(lip,end,fan(end),fan(lip),molten?sand:white,1.35,2);
+  }
+}
+
+// Fold each blade around a raised midrib. Taller new shoots rise from
+// the heart of the crown; older leaves curl down over the basalt lip.
+function fern(solid,x,y,z,seed) {
+  for(let k=0;k<13;k++){
+    const az=seed+k*2.39996, dx=Math.cos(az),dz=Math.sin(az);
+    const age=(k+1)/13, bend=.26*Math.sin(az*3.4);
+    const length=1.45+3.23*age+.38*Math.sin(az*1.9);
+    const height=4.3-2.56*age+.58*Math.cos(az*7.8);
+    const node=(f,e)=>{
+      const w=(.027+Math.sin(f*Math.PI)*(.36+.25*age));
+      const along=.21+length*f, across=bend*f*f+e*w;
+      return [x+dx*along+dz*across,
+        y+height*f+age*6.1*f*(1-f)-Math.abs(e)*w*.54,
+        z+dz*along-dx*across];
+    };
+    for(const side of [-1,1]){
+      for(let h=0;h<3;h++){
+        const a=h/3,b=(h+1)/3;
+        solid.quad(node(a,0),node(a,side),node(b,side),node(b,0),
+          age>.69&&h<2?moss:lichen,.72+.24*h+.12*side+.17*Math.sin(az),2);
+      }
+    }
   }
 }
 
@@ -251,15 +294,7 @@ export function geology(course,p,solid,lights,flow,rock) {
         const x=a.x+side*(a.w+a.edge*.48);
         stack(p,solid,x,a.rim-7,-a.s,5.8,h,highlight,crown,i);
         if (wave===9) stack(p,solid,x+side*3,a.rim-5,-a.s+4,3,h*1.45,shade,crown,i+3);
-        if (river) {
-          // Clumps of long grass and spreading fronds on the sheltered rim.
-          for(let k=0;k<24;k++){
-            const angle=k*2.4, dx=Math.cos(angle),dz=Math.sin(angle);
-            const root=[x+dx*1.1,a.rim+h-8.1,-a.s+dz*1.1];
-            const tip=[x+dx*3.6,a.rim+h-5.4+2.2*Math.sin(k),-a.s+dz*3.6];
-            solid.quad(root,[root[0]+dz,root[1],root[2]-dx],tip,[tip[0]-.14*dz,tip[1],tip[2]+.14*dx],k%3?lichen:moss,1.21);
-          }
-        }
+        if (river) fern(solid,x,a.rim+h-7.6,-a.s,a.s*.874+side);
       }
       if ((river || basalt) && (i+sign*3)%32<4)
         cataract(flow,a,b,side,basalt,p.open);
@@ -425,13 +460,30 @@ export function flowMaterial(clock) {
   mat.onBeforeCompile=shader=>{
     shader.uniforms.riverTime=clock;
     shader.uniforms.mineral=reliefMap;
-    shader.vertexShader='attribute float swell; varying float shore; varying vec3 streamP; varying float streamDepth;\n'+shader.vertexShader.replace(
-      '#include <project_vertex>','#include <project_vertex>\n streamP=position; streamDepth=-mvPosition.z; shore=swell;');
-    shader.fragmentShader=skyNoise+'uniform sampler2D mineral;uniform float riverTime; varying float shore; varying vec3 streamP; varying float streamDepth;\n'+
+    const varyings='varying vec2 cascadeUV; varying float shore; varying vec3 streamP; varying float streamDepth;\n';
+    shader.vertexShader='attribute float swell; uniform float riverTime;'+varyings+shader.vertexShader
+      .replace('#include <begin_vertex>',`#include <begin_vertex>
+        cascadeUV=uv;
+        if(uv.y>.5){
+          float jet=4.*uv.x*(1.-uv.x);
+          float phase=riverTime*mix(1.66,5.6,step(color.r*.72,color.b))-uv.x*8.;
+          float flex=jet*(.105+.092*uv.y);
+          transformed.x+=flex*(sin(phase+position.z*.73)+.48*cos(phase*2.2+position.z*1.73));
+          transformed.z+=flex*.69*cos(phase+position.z*.54);
+        }`)
+      .replace('#include <project_vertex>','#include <project_vertex>\n streamP=transformed; streamDepth=-mvPosition.z; shore=swell;');
+    shader.fragmentShader=skyNoise+'uniform sampler2D mineral;uniform float riverTime;'+varyings+
       shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
         if (streamDepth<23.) discard;
         float water=step(diffuseColor.r*.72,diffuseColor.b);
         vec2 shift=vec2(streamP.z*.47+streamP.x*.13,streamP.y*.061+riverTime*mix(.62,2.77,water));
+        // The mesh follows a parabola. Advection in time of flight makes
+        // the water stretch and accelerate instead of sliding like a decal.
+        float drop=cascadeUV.x;
+        if(cascadeUV.y>.5){
+          shift.y=riverTime*mix(.72,3.24,water)-drop*4.82;
+          shift.x+=.097*sin(shift.y*1.9+streamP.z*.62);
+        }
         float plait=noise2(shift);
         float flow=noise2(shift*vec2(2.5,2.1)+plait);
         float spray=noise2(shift*vec2(9.2,4.1)+flow*1.73);
@@ -451,6 +503,15 @@ export function flowMaterial(clock) {
         hot+=vec3(1.,.69,.081)*pow(sprayGrain.b,4.)*foam;
         diffuseColor.rgb=mix(hot,falls,water)*(.79+.29*spray);
         diffuseColor.a*=mix(.99,.21+.61*aeration+.18*air,water);
+        if(cascadeUV.y>.5) {
+          float light=smoothstep(.32,.83,.69*filaments.b+.31*spray);
+          float churn=smoothstep(.69,.98,drop)*(.32+.68*spray);
+          float drips=step(1.5,cascadeUV.y);
+          vec3 surf=mix(vec3(1.69,.46,.032),vec3(.83,1.15,1.23),water);
+          diffuseColor.rgb*=.77+.19*drop+.27*light;
+          diffuseColor.rgb=mix(diffuseColor.rgb,surf,.53*churn+.28*drips*light);
+          diffuseColor.a*=mix(1.,smoothstep(.34,.62,.62*spray+.38*flow),drips);
+        }
         if(shore>=0.) {
           float tide=.39+.12*sin(.54*streamP.z+riverTime*2.)+.23*plait+.19*spray;
           float front=shore-tide;

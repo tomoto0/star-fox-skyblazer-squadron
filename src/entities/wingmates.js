@@ -1,3 +1,4 @@
+import { FlightWake } from '../refit/flightWake.mjs';
 import { bankLimit, clearWingProbe } from '../game/contact.mjs';
 import { COMMS } from '../core/radio.mjs';
 import * as THREE from 'three';
@@ -13,7 +14,6 @@ import { PLAYER_Z } from './player.js';
 /* Star Fox-style wingmates — each with a distinct airframe variant, contrails,
  * and self-driving patrol AI flying visibly alongside the player in formation. */
 
-const TRAIL_LEN = 18;
 
 const TEAM = [
   { // VEGA — cobalt forward-swept hunter: low, fast, sweeps close across the front
@@ -130,59 +130,25 @@ class Wingmate {
   }
 
   _buildTrails() {
-    this.trails = [];
-    for (const tip of [this.mesh.userData.tipL, this.mesh.userData.tipR]) {
-      const geo = new THREE.BufferGeometry();
-      const posArr = new Float32Array(TRAIL_LEN * 2 * 3);
-      geo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
-      const alphaArr = new Float32Array(TRAIL_LEN * 2);
-      geo.setAttribute('aAlpha', new THREE.BufferAttribute(alphaArr, 1));
-      const idx = [];
-      for (let i = 0; i < TRAIL_LEN - 1; i++) {
-        const a = i * 2, b = i * 2 + 1, c = i * 2 + 2, d = i * 2 + 3;
-        idx.push(a, b, c, b, d, c);
-      }
-      geo.setIndex(idx);
-      const col = new THREE.Color(this.color).lerp(new THREE.Color(0xffffff), 0.68);
-      const mat = new THREE.ShaderMaterial({
-        transparent: true, depthWrite: false, side: THREE.DoubleSide,
-        uniforms: { uColor: { value: col }, uOpacity: { value: 0.42 } },
-        vertexShader: `attribute float aAlpha; varying float vA; void main(){ vA = aAlpha; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
-        fragmentShader: `uniform vec3 uColor; uniform float uOpacity; varying float vA; void main(){ gl_FragColor = vec4(uColor, vA * uOpacity); }`,
-      });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.frustumCulled = false;
-      this.scene.add(mesh);
-      this.trails.push({ tip, mesh, hist: [] });
-    }
+    const {tipL,tipR}=this.mesh.userData;
+    this.trails=[new FlightWake(this.scene,tipL,-1,this.color,true),
+      new FlightWake(this.scene,tipR,1,this.color,true)];
   }
 
   _setTrailsVisible(v) {
     for (const tr of this.trails) {
       tr.mesh.visible = v;
-      if (!v) tr.hist.length = 0;
+      if (!v) tr.reset();
     }
   }
 
-  _updateTrails() {
+  _updateTrails(dt,speed) {
+    const bank=Math.abs(Math.sin(this.mesh.rotation.z));
     for (const tr of this.trails) {
-      tr.mesh.visible = this.mesh.visible;
-      if (!this.mesh.visible) continue;
-      tr.tip.getWorldPosition(_v1);
-      tr.hist.unshift({ x: _v1.x, y: _v1.y, z: _v1.z });
-      if (tr.hist.length > TRAIL_LEN) tr.hist.pop();
-      const pa = tr.mesh.geometry.attributes.position.array;
-      const aa = tr.mesh.geometry.attributes.aAlpha.array;
-      for (let i = 0; i < TRAIL_LEN; i++) {
-        const p = tr.hist[Math.min(i, tr.hist.length - 1)];
-        const w = 0.08 + (i / TRAIL_LEN) * 0.65;
-        pa[i * 6] = p.x; pa[i * 6 + 1] = p.y - w / 2; pa[i * 6 + 2] = p.z + i * 1.15;
-        pa[i * 6 + 3] = p.x; pa[i * 6 + 4] = p.y + w / 2; pa[i * 6 + 5] = p.z + i * 1.15;
-        const a = 1 - i / TRAIL_LEN;
-        aa[i * 2] = aa[i * 2 + 1] = a * a;
-      }
-      tr.mesh.geometry.attributes.position.needsUpdate = true;
-      tr.mesh.geometry.attributes.aAlpha.needsUpdate = true;
+      tr.mesh.visible=this.mesh.visible;
+      if(!this.mesh.visible)continue;
+      tr.update(dt,speed,bank);
+      tr.uniforms.uOpacity.value=.28+.37*bank;
     }
   }
 
@@ -661,7 +627,7 @@ class Wingmate {
       }
     }
 
-    this._updateTrails();
+    this._updateTrails(dt,player.speedFactor ?? 1);
 
     this.fireCd -= dt;
     this.coverCd -= dt;
@@ -750,7 +716,7 @@ class Wingmate {
     this._break.remaining=this._break.cooldown=0;
     this.previous.set(this.x,this.y,this.z);
     this.mesh.position.copy(this.previous);
-    for (const tr of this.trails) tr.hist.length=0;
+    for (const tr of this.trails) tr.reset();
   }
 
   _pickWaypoint(player, game) {

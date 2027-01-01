@@ -1,6 +1,8 @@
 import { releaseTree } from '../core/release.mjs';
 import { WingRaids, lockChance, pickWing, lockLimit, availableWing, wingLane } from '../game/wingPressure.mjs';
 import { ArcVolley } from './arcVolley.mjs';
+import { WingVapour } from '../refit/wingVapour.mjs';
+import { trimBrakes } from '../refit/squadron.mjs';
 import { platform } from '../refit/battalion.mjs';
 import { hulls } from '../game/breakup.mjs';
 import { pursuitDepth } from '../game/drive.mjs';
@@ -193,6 +195,7 @@ export class Enemies {
     this.queue = [];
     this._pendingShots = [];
     this.arcs=new ArcVolley(scene);
+    this.turnTrails=new WingVapour(scene);
     this.killCount = 0;
     this.wave = this.difficultyWave = 1;
     this.wingRaids=new WingRaids();
@@ -2504,6 +2507,7 @@ export class Enemies {
         this.remove(e);
       }
     }
+    this.turnTrails.update(this.list,dt,scroll,game?._qualityIndex>=2 || game?.input?.touch?.capable);
   }
 
   _routeEnemy(e) {
@@ -3062,7 +3066,7 @@ export class Enemies {
 
   _railWindow(game,from,to) {
     const field=game.hazards;
-    return clearRailWindow(field?.slots??[],to.z-from.z,Math.hypot(to.x-from.x,to.y-from.y),
+    return clearRailWindow(field?.contacts??field?.slots??[],to.z-from.z,Math.hypot(to.x-from.x,to.y-from.y),
       field?.scroll??0,BULLET.rail.speed);
   }
 
@@ -3137,7 +3141,7 @@ export class Enemies {
     const flaring = e.rollBurst > 0 || e.evadeT > 0 || !e.lingering;
     const thrust = (flaring ? 1.12 : 0.90) + Math.sin(t * 24 + e.phase) * 0.12 + damage * 0.14;
     if (v.detail) {
-      const range=game?._qualityIndex===2 ? 122 : 193;
+      const range=game?._qualityIndex>=2 ? 122 : 193;
       v.detail.visible=e.mesh.position.z > -(range + (v.detail.visible?12:0));
     }
     for (const glow of v.engineGlows) {
@@ -3165,6 +3169,7 @@ export class Enemies {
       // let the fairing settle instead of snapping it back over the barrel.
       const opening=attackBand && e.fireCd>=0 ? clamp((.65-e.fireCd)/.43,0,1):0;
       weight[0]=damp(weight[0],opening,opening>weight[0]?13:7.6,dt);
+      trimBrakes(weight,e.mesh.rotation.z,weight[0],e.lingering,e.evadeT>0||e.rollBurst>0,dt);
       cover.visible=imminent || !!v.detail?.visible || weight[0]>.05;
     }
 
@@ -3346,6 +3351,7 @@ export class Enemies {
     this.queue.length = 0;
     this._pendingShots.length = 0;
     this.arcs.clear();
+    this.turnTrails.clear();
     this.wingRaids.reset();
     this._squads.clear();
     this.eliteTimer = rand(5.5, 9.0);

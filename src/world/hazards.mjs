@@ -1,4 +1,6 @@
+import { surface } from '../game/breakup.mjs';
 import * as T from 'three';
+import { MeteorShower, showerPlan } from './meteorShowers.mjs';
 import { specimen } from './outcrops.mjs';
 import { cascade } from './fountain.mjs';
 import { crossing, crossingPose } from './migration.mjs';
@@ -302,24 +304,31 @@ export class HazardField {
   constructor(scene) {
     const stone=shard();
     this.slots=Array.from({length:3},()=>new Warning(scene,stone));
+    this.shower=new MeteorShower(scene,stone,mineral({clock:{value:0},mode:{value:2}}));
+    this.contacts=[...this.slots,this.shower];
     this.generation=0;
     this.intercept={};
     this.clear();
   }
   clear(){
     this.generation++;
-    for (const slot of this.slots)slot.hide();
+    for (const slot of this.contacts)slot.hide();
     this.imminent=false;
     this.warning=null;
   }
   // The hazard belongs to the very same chunk as the visible geology.
   // Recycle the child records whenever Terrain changes its virtual index.
-  update(game,sound,scroll=46) {
+  update(game,sound,scroll=46,dt=0) {
     this.scroll=scroll;
     const {terrain,player,particles,wave}=game;
     this.imminent=false;
     this.warning=null;
     const step=terrain._scrollStep;
+    const shower=this.shower;
+    if(shower.event){
+      shower.advance(dt,step);
+      if(game.zone)shower.land(particles,game.zone.id,surface(game.zone.id));
+    }
     for(const slot of this.slots) {
       if(!slot.event)continue;
       slot.before=slot.ahead;
@@ -334,9 +343,19 @@ export class HazardField {
         data.trapGeneration=this.generation;
         const n=Math.abs(data.virtualZ/300);
         const visitor=crossing(wave,n,data.portal);
-        // Give the animal this entire clearing. Never stack a second
-        // hazard in its escape lane or interrupt a tunnel, fork or boss.
+        // Animals replace ground traps. A later shower can only start
+        // after the last wing or tentacle has cleared the rail.
         data.traps=visitor ? [visitor] : hazardPlan(wave,n,data.portal);
+        data.shower=game.waveSpec && showerPlan(wave,n,!!game.waveSpec.boss,data.portal,data.traps);
+      }
+      const rain=data.shower;
+      if(rain && !rain.released){
+        const d=rain.s-chunk.position.z-20;
+        if(d<=rain.lead && d>rain.lead-10 && !shower.event){
+          rain.released=true;
+          shower.show(rain,d,player);
+          sound.hazard('meteor',false,0);
+        }
       }
       for(const a of data.traps){
         const d=a.s-chunk.position.z-20;
@@ -394,38 +413,49 @@ export class HazardField {
         }
       }
     }
+    if(shower.event && shower.ahead>-14 && shower.elapsed<shower.duration+.4){
+      this.imminent=true;
+      if(!this.warning)this.warning=shower;
+      if(!shower.fired && shower.duration-shower.elapsed<=.85){
+        shower.fired=true;
+        sound.hazard('meteor',true,(shower.event.x-player.x)/95);
+      }
+    }
   }
   // Don't let the approach to the next gate pull a wingman back across
   // an eruption. Pick the near side from the craft's actual flight path
   // and hold that side until its tail has cleared the danger plane.
   evade(x,z,side,target,inPassage=false) {
-    for(const {event:a,ahead} of this.slots){
+    for(const {event:a,ahead} of this.contacts){
       if(!a)continue;
       const travel=ahead+20+z;
-      if(inPassage && a.shape.wild)continue;
-      if(travel< (a.shape.wild?-42:-23) || travel>(a.shape.wild?133:104))continue;
+      if(inPassage && (a.shape.wild || a.kind==='shower'))continue;
+      if(travel< (a.shape.wild?-42:-23) || travel>(a.shape.wild?133:a.lead??104))continue;
       // The animal is still on its way across the rail when the forward
       // pilots reach it. Aim around the crossing at this pilot's depth.
       const center=a.shape.wild ? crossingPose(a,-20-z,this.intercept).x : a.x;
       const sign=Math.abs(x-center)>4 ? Math.sign(x-center) : side;
-      const clearance=a.radius+(a.shape.wild?20:a.kind==='meteor'?23:12);
+      const clearance=a.radius+(a.shape.wild?20:a.kind==='meteor'?23:(a.spread??0)+12);
       if((target-center)*sign<clearance || (x-center)*sign<clearance)
         return center+sign*clearance;
     }
     return target;
   }
   collide(game) {
-    for(const slot of this.slots) {
+    for(const slot of this.contacts) {
       const a=slot.event;
       if(!a)continue;
       const p=game.player;
-      if(!(slot.struck&1) && slot.contact(game._startX,game._startY,-20,p.x,p.y,-20)){
+      const timed=slot===this.shower;
+      const fromZ=timed ? game._startZ??-20 : -20;
+      const toZ=timed ? -20+(p.zShift??0) : -20;
+      if(!(slot.struck&1) && slot.contact(game._startX,game._startY,fromZ,p.x,p.y,toZ,timed?p.radius:undefined)){
         slot.struck|=1;
         const old=game.hp;
         game.damagePlayer(a.shape.damage,a.kind,{pan:Math.max(-1,Math.min(1,(a.x-p.x)/24))});
         if(!slot.event)return; // A lethal hit clears the whole field.
         if(old>game.hp) {
-          game.particles.impact(p.x,p.y,-20,'heavy',1.2);
+          game.particles.impact(p.x,p.y,toZ,'heavy',1.2);
           game.hud.callout(a.shape.label+'  −'+a.shape.damage,'!', '#ff9864');
         }
       }

@@ -13,6 +13,20 @@
   z-index:2000; pointer-events:none; color:var(--amber); width:max-content; max-width:94vw;
   box-shadow:0 6px 26px #0009; text-align:center; line-height:1.4;
 }
+/* Keep rewards off both flight controls and the radio channel. */
+#app:has(#hud:not(.hidden)) + #pilot-toast:not([hidden]) {
+  left:auto; right:max(22px,env(safe-area-inset-right)); transform:none;
+  max-width:32vw; padding:6px 10px; border-radius:5px; font-size:12px; letter-spacing:.06em;
+}
+.touch-device #app:has(#hud:not(.hidden)) + #pilot-toast:not([hidden]) {
+  bottom:auto; top:calc(max(9px,env(safe-area-inset-top)) + 94px); right:var(--inset-r);
+  font-size:10px; max-width:180px; padding:2px 7px; letter-spacing:.02em;
+}
+@media(orientation:portrait) {
+  .touch-device #app:has(#hud:not(.hidden)) + #pilot-toast:not([hidden]) {
+    max-width:calc(100vw - var(--inset-r) - var(--inset-l)); white-space:normal;
+  }
+}
 #pilot-launch {
   width:min(620px,94vw); border-radius:16px; overflow:hidden; border:1px solid #90bfea69;
   background:linear-gradient(115deg,#071a32f0,#14223ef5); box-shadow:0 8px 22px #0005;

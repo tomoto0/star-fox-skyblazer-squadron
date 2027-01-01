@@ -30,7 +30,7 @@ export class Hud {
     this.el = {
       hud: $('hud'),
       hpFill: $('bar-hp-fill'), hpLag: $('bar-hp-lag'), hpVal: $('bar-hp-val'), hpBar: $('bar-hp'),
-      boostFill: $('bar-boost-fill'),
+      boostFill: $('bar-boost-fill'), speed: $('speed-factor'),
       boostLabel: $('bar-boost').querySelector('.bar-label'),
       laserPips: $('laser-pips'), bombGems: $('bomb-gems'), upgradeBadges: $('upgrade-badges'),
       score: $('score'), lives: $('lives-num'),
@@ -57,8 +57,8 @@ export class Hud {
     };
     this._pips = []; this._gems = []; this._wingRows = {};
     // laser-power level → laser-bolt icons; bomb count → bomb icons
-    const LASER_SVG = '<svg viewBox="0 0 22 12"><rect x="1.5" y="4" width="12.5" height="4" rx="2" fill="#ffe066"/><path d="M13 2 L21 6 L13 10 Z" fill="#ffab1f"/></svg>';
-    const BOMB_SVG = '<svg viewBox="0 0 16 16"><circle cx="7.4" cy="10.1" r="4.7" fill="#23252f"/><ellipse cx="5.7" cy="8.4" rx="1.4" ry="1" fill="rgba(255,255,255,.4)"/><path d="M10 6 q2.3-1.8 1.7-4.3" stroke="#9a7a44" stroke-width="1.3" fill="none" stroke-linecap="round"/><circle cx="11.9" cy="1.7" r="1.8" fill="#ffb020"/><circle cx="11.9" cy="1.7" r=".8" fill="#fff2b0"/></svg>';
+    const LASER_SVG = '<svg viewBox="0 0 22 12"><path fill="currentColor" d="M4 1h11l6 5-6 5H4l4-5z"/><path d="M1 3l3 3-3 3" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
+    const BOMB_SVG = '<svg viewBox="0 0 16 16"><path fill="currentColor" d="M6 2h4v2l3 2 1 5-3 4H5l-3-4 1-5 3-2z"/><path stroke="#132339" stroke-width="1.5" fill="none" d="M5 10h6M8 7v6"/><path stroke="currentColor" d="M10 2l2-1h2"/></svg>';
     for (let i = 0; i < 4; i++) {
       const p = document.createElement('div');
       p.className = i === 3 ? 'pip lv4' : 'pip';
@@ -124,7 +124,12 @@ export class Hud {
   }
 
   setFlightState(speedFactor, releaseDrive) {
-    const label = releaseDrive ? 'RELEASE' : 'BOOST';
+    const label = releaseDrive ? 'RELEASE' : speedFactor < .78 ? 'BRAKE' : 'BOOST';
+    const readout = Math.round(speedFactor*100);
+    if (readout !== this._speed) {
+      this._speed = readout;
+      this.el.speed.textContent = (readout/100).toFixed(2)+'×';
+    }
     if (this.el.boostLabel.textContent !== label) this.el.boostLabel.textContent = label;
     this.el.hud.classList.toggle('is-boosting', speedFactor > 1.32);
     this.el.hud.classList.toggle('is-braking', speedFactor < 0.78);
@@ -139,7 +144,18 @@ export class Hud {
         el.courseName.textContent=a.shape.label;
         el.course.classList.remove('hidden');
         el.course.classList.add('hazard');
+        el.course.classList.toggle('meteor',a.kind==='shower');
         el.hud.classList.add('in-course');
+      }
+      if(a.kind==='shower'){
+        const t=Math.max(0,warning.duration-warning.elapsed);
+        const hint=player.meter<12 && !player.drive ? 'BANK AWAY' : a.shape.hint;
+        const count=t.toFixed(1)+'s';
+        if(el.courseArrow.textContent!==count)el.courseArrow.textContent=count;
+        if(el.courseCount.textContent!==hint)el.courseCount.textContent=hint;
+        el.course.classList.remove('on-line');
+        el.course.style.setProperty('--approach',(1-t/warning.duration).toFixed(3));
+        return;
       }
       const arrow=approachDirection(warning,player);
       const clear=arrow==='◎', hint=clear?'CLEAR':a.shape.hint;
@@ -149,7 +165,7 @@ export class Hud {
       el.course.style.setProperty('--approach',clamp(1-warning.ahead/(a.shape.wild?182:153),0,1).toFixed(3));
       return;
     }
-    if(this._course?.shape)el.course.classList.remove('hazard');
+    if(this._course?.shape)el.course.classList.remove('hazard','meteor');
     if (!course || course.done) {
       if (this._course) {
         el.course.classList.add('hidden');
@@ -238,7 +254,7 @@ export class Hud {
     this._score = v;
     this.el.score.textContent = String(Math.min(v, 999999)).padStart(4, '0');
   }
-  setLives(v) { this.el.lives.textContent = 'x ' + v; }
+  setLives(v) { this.el.lives.textContent = '×' + v; }
   setLaserLevel(lv, maxLv = 3) {
     const cap = Math.max(3, maxLv, lv);
     this._pips.forEach((p, i) => {
@@ -424,10 +440,10 @@ export class Hud {
       row.el.classList.toggle('down', w.state === 'down');
       row.el.classList.toggle('danger', w.state === 'danger');
       row.el.classList.toggle('targeted', w.state === 'targeted');
-      row.state.textContent = w.state === 'down' ? 'DOWN'
-        : w.state === 'danger' ? '⚠'
-          : w.state === 'targeted' ? `LOCK${w.targetedBy > 1 ? `×${w.targetedBy}` : ''}`
-            : Math.round(w.hp);
+      const hp = String(Math.ceil(w.hp));
+      const state = w.state === 'down' ? 'DOWN' : w.state === 'danger' ? '⚠ '+hp
+        : w.state === 'targeted' ? `LOCK${w.targetedBy > 1 ? `×${w.targetedBy}` : ''}` : hp;
+      if (row.state.textContent !== state) row.state.textContent = state;
     }
   }
   _makeWingRow(w) {
@@ -544,6 +560,18 @@ export class Hud {
     const layer = this.el.killPopups;
     if (!layer || !screen) return;
     if (screen.x < 20 || screen.x > window.innerWidth - 20 || screen.y < 20 || screen.y > window.innerHeight - 20) return;
+    // Successive pod hits near the same aim point should read as one
+    // score. Only merge the display. The game has already scored each hit.
+    const pod = style === 'intercept-pop' && tag === 'POD INTERCEPT!';
+    const last = this._podPopup;
+    if (pod && last?.el.parentNode === layer && performance.now()-last.time<480 &&
+        Math.hypot(screen.x-last.x,screen.y-last.y)<146) {
+      last.points+=points;
+      last.el.firstChild.nodeValue='+'+last.points;
+      last.el.lastElementChild.textContent='POD INTERCEPT ×2';
+      this._podPopup=null;
+      return;
+    }
     // Cap concurrent popups so heavy chain explosions stay fast in the DOM
     while (layer.children.length >= 12) layer.firstElementChild?.remove();
     const el = document.createElement('div');
@@ -557,7 +585,11 @@ export class Hud {
       el.appendChild(sub);
     }
     layer.appendChild(el);
-    setTimeout(() => el.remove(), 840);
+    if (pod) this._podPopup={el,time:performance.now(),x:screen.x,y:screen.y,points};
+    setTimeout(() => {
+      if (this._podPopup?.el===el) this._podPopup=null;
+      el.remove();
+    }, 840);
   }
   charge(k, x, y) {
     if (k <= 0) { this.el.chargeRing.classList.add('hidden'); return; }

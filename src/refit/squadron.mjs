@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { interceptor, wingDesign } from './interceptor.mjs';
-import { assembly, liftRotor } from './workshop.mjs';
+import { assembly, casting, liftRotor } from './workshop.mjs';
 import { buildThrusterPlume } from './plume.js';
 import { scanBar } from '../world/relay.mjs';
 
@@ -15,8 +15,8 @@ export function isFighter(type){return Object.hasOwn(observers,type)||!!wingDesi
 
 // Positions are expressed at a twenty-unit wingspan. The same outer
 // transform scales the wing stations, thrust sockets, wingtips and lights.
-// Both hinge lines ride in the same geometry. Keep the rest position and
-// the full extension in immutable buffers. Only the weight belongs to a ship.
+// The gun doors and two dorsal speed brakes share a draw. Each target
+// moves disjoint vertices, so banking never bends a moving gun fairing.
 function shutters(type,spec,eye,gunZ){
   const heavy=type==='bomber'||type==='strafer';
   const rail=type==='sniper'||type==='lancer';
@@ -24,7 +24,10 @@ function shutters(type,spec,eye,gunZ){
   const length=rail?1.45:heavy?.768:1.08;
   const hinge=gunZ+length*2.72;
   const x=eye?2.184:span+.606;
-  const g=assembly(type+' articulated covers',spec.paint,spec.metal,({fit})=>{
+  const fast=rail||type==='harrier'||type==='skytalon'||type==='seeker';
+  const blade=casting(type==='bomber'?'Armoured brake':fast?'Fork brake':'Kite brake',spec.paint,spec.metal);
+  const ax=eye?3.16:2.27, ay=eye?1.53:1.39, az=eye?-.48:1.21;
+  const g=assembly(type+' articulated covers',spec.paint,spec.metal,({fit,stamp})=>{
     for(const s of sides){
       if(eye){
         fit('Finder',x*s,1.883,-3.776,s*1.161,1.114,1.344,0,Math.PI);
@@ -35,13 +38,16 @@ function shutters(type,spec,eye,gunZ){
         fit('Shroud',s*x,y,hinge,s*(heavy?1.36:1),heavy?1.36:1.18,length);
       }
     }
+    for(const s of sides)stamp(blade,s*ax,ay,az,s*(eye?1.63:1.32),1.25,fast?3.97:heavy?2.86:3.34);
   });
   const geo=g.geometry;
   if(!geo.morphAttributes.position){
     const open=geo.attributes.position.clone();
     const a=eye?.48:rail?.44:heavy?.52:.657;
     const c=Math.cos(a),d=Math.sin(a);
-    for(let i=0;i<open.count;i++){
+    const count=blade.attributes.position.count;
+    const first=open.count-2*count;
+    for(let i=0;i<first;i++){
       const s=Math.sign(open.getX(i));
       const u=s*open.getX(i)-x;
       if(eye){
@@ -52,15 +58,39 @@ function shutters(type,spec,eye,gunZ){
         open.setXYZ(i,s*(x+c*u-d*z),open.getY(i),hinge+d*u+c*z);
       }
     }
-    const pose=new T.BufferGeometry();
-    pose.setAttribute('position',open);
-    pose.computeVertexNormals();
-    geo.morphAttributes.position=[open];
-    geo.morphAttributes.normal=[pose.attributes.normal];
+    const poses=[open];
+    for(const offset of [first,first+count]){
+      const pose=geo.attributes.position.clone();
+      const angle=fast?1.12:eye?.82:.99;
+      const C=Math.cos(angle),S=Math.sin(angle);
+      for(let i=offset;i<offset+count;i++){
+        const y=pose.getY(i)-ay, z=pose.getZ(i)-az;
+        pose.setXYZ(i,pose.getX(i),ay+y*C+z*S,az+z*C-y*S);
+      }
+      poses.push(pose);
+    }
+    geo.morphAttributes.position=poses;
+    geo.morphAttributes.normal=poses.map(position=>{
+      const pose=new T.BufferGeometry();
+      pose.setAttribute('position',position);
+      pose.computeVertexNormals();
+      return pose.attributes.normal;
+    });
   }
   g.updateMorphTargets();
   g.name='Deployable covers';
   return g;
+}
+
+// A roll opens the inner panel first. On attack both rise before the
+// muzzle lights, then bleed off at a slower rate as the ship accelerates.
+export function trimBrakes(weights,bank,attack,holding,evading,dt){
+  const turn=Math.sin(bank)*.83;
+  const trim=.055+(holding?.25:0)+(evading?.13:0)+.57*attack;
+  for(let i=1;i<=2;i++){
+    const goal=T.MathUtils.clamp(trim+(i===1?turn:-turn),0,1);
+    weights[i]=T.MathUtils.damp(weights[i],goal,goal>weights[i]?10:5.6,dt);
+  }
 }
 
 function glassFrames({pipe,cable},paint){

@@ -30,59 +30,80 @@ body { font-family: 'Nunito', 'Exo 2', sans-serif; user-select: none; -webkit-us
 
 .hidden { display: none !important; }
 
-#hud { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+#hud {
+  position: absolute; inset: 0; pointer-events: none; overflow: hidden;
+  --flight-panel: linear-gradient(114deg,#08172af5,#091d35df 63%,#0a2036ca);
+  --flight-rule: 1px solid #a3e7ff59;
+  --flight-edge: inset 0 1px #b4edff19,0 3px 12px #030a1740;
+  --mist: #a9c8de; --cyan: #72e7fd;
+  font-variant-numeric: tabular-nums;
+}
 
-/* ---------- pilot panel (top-left) ---------- */
-#pilot-panel { position: absolute; top: 22px; left: 24px; display: flex; gap: 10px; align-items: flex-start; }
+/* Flight instruments. Labels and numbers sit outside the active tracks so
+   they remain legible when the shield or drive has drained completely. */
+#pilot-panel {
+  position:absolute; top:18px; left:22px; display:flex; gap:10px; align-items:center;
+  padding:7px 12px 7px 7px; background:var(--flight-panel); border:var(--flight-rule);
+  border-radius:5px 5px 15px 5px; box-shadow:var(--flight-edge);
+}
 #portrait-frame {
-  width: 84px; height: 96px; overflow: hidden; flex: none;
-  border: 3px solid var(--ui-outline); border-radius: 14px 14px 18px 18px;
-  background: #2a2258; box-shadow: 0 2px 10px rgba(10,8,40,.55);
-  clip-path: polygon(8% 0, 92% 0, 100% 12%, 100% 78%, 50% 100%, 0 78%, 0 12%);
+  width:60px; height:63px; overflow:hidden; flex:none;
+  border:1px solid #72e7fd99; border-radius:4px 4px 12px 4px;
+  background:#0c1e32;
 }
-#portrait-frame img { width: 100%; height: 100%; object-fit: cover; }
-#pilot-bars { display: flex; flex-direction: column; gap: 6px; padding-top: 4px; }
-.bar { position: relative; border: 3px solid var(--ui-outline); background: rgba(24,18,62,.78); border-radius: 8px; overflow: hidden; }
-#bar-hp { width: 300px; height: 24px; clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%); }
-#bar-boost { width: 220px; height: 13px; clip-path: polygon(0 0, 100% 0, calc(100% - 9px) 100%, 0 100%); }
-.bar-lag { position: absolute; inset: 0; transform-origin: left center; border-radius: 4px;
-  background: rgba(255, 224, 224, .65); transition: transform .42s ease-out; z-index: 1; }
-.bar-fill { position: absolute; inset: 0; transform-origin: left center; border-radius: 4px; z-index: 2; }
-#bar-hp-fill { background: linear-gradient(90deg, var(--hp-a) 0%, #ff7a67 45%, var(--hp-b) 100%); box-shadow: 0 0 12px rgba(255,120,120,.6); }
-#bar-boost-fill { background: linear-gradient(90deg, #b8fdff, var(--boost)); box-shadow: 0 0 10px rgba(89,230,246,.7); }
-.bar-label, .bar-val { position: absolute; top: 50%; transform: translateY(-50%); z-index: 3;
-  font-family: 'Exo 2'; font-weight: 900; pointer-events: none; text-shadow: 0 1px 3px rgba(10,6,30,.92); }
-.bar-label { left: 8px; font-size: 9px; letter-spacing: 1.6px; color: rgba(255,255,255,.88); }
-#bar-boost .bar-label { font-size: 7px; letter-spacing: 1.4px; color: rgba(14,26,56,.88); text-shadow: 0 0 4px rgba(255,255,255,.7); }
-.bar-val { right: 16px; font-size: 11px; letter-spacing: .8px; color: #fff; }
-.bar-fill.low { animation: barpulse .5s steps(2) infinite; }
-@keyframes barpulse { 50% { filter: brightness(1.8); } }
+#portrait-frame img { width:100%; height:100%; object-fit:cover; }
+#pilot-bars { display:flex; flex-direction:column; gap:4px; }
+.bar { --title-w:54px; --value-w:42px; --rail:8px; position:relative; width:clamp(174px,20vw,245px); height:18px; }
+#bar-hp.overcap { --value-w:55px; }
+.bar::before, .bar::after, .bar-fill, .bar-lag {
+  position:absolute; top:calc(50% - var(--rail) / 2); height:var(--rail);
+  left:var(--title-w); right:var(--value-w); transform-origin:left;
+}
+.bar::before { content:''; background:#48628488; }
+.bar::after { content:''; background:repeating-linear-gradient(90deg,transparent 0 calc(10% - 1px),#071424aa calc(10% - 1px) 10%); }
+.bar-lag { background:#faebd8; transition:transform .42s ease-out; }
+#bar-hp-fill { background:linear-gradient(90deg,#fc724c,#ffce69); }
+#bar-boost { --rail:6px; }
+#bar-boost-fill { background:linear-gradient(90deg,#2aadeb,#7ffff6); }
+.bar-label, .bar-val {
+  position:absolute; top:50%; transform:translateY(-50%); color:#fcfeff;
+  font:750 12px/1 'Exo 2',sans-serif;
+}
+.bar-label { left:0; font-size:10px; letter-spacing:.085em; color:var(--mist); }
+.bar-val { right:0; }
+#speed-factor { color:var(--cyan); font-size:11px; }
+.is-braking :is(#speed-factor,#bar-boost .bar-label) { color:#ffd483; }
+.is-boosting #bar-boost .bar-label { color:var(--cyan); }
+#bar-hp-fill.low { background:#ff546d; animation:barpulse .8s ease-in-out infinite; }
+.is-low-hp #pilot-panel { border-color:#ff727c; }
+@keyframes barpulse { 50% { filter:brightness(1.45); } }
 
-#pips-row { display: flex; align-items: center; gap: 12px; margin-top: 3px; }
-#laser-pips, #bomb-gems { display: flex; align-items: center; gap: 4px; }
+#pips-row { display:flex; align-items:center; justify-content:space-between; gap:8px; height:17px; }
+#laser-pips, #bomb-gems { display:flex; align-items:center; gap:2px; }
 #laser-pips::before, #bomb-gems::before {
-  font-family: 'Exo 2'; font-weight: 800; font-size: 9px; letter-spacing: 1px; color: #9aa6d8; margin-right: 2px;
+  font:750 9px 'Exo 2',sans-serif; letter-spacing:1px; color:var(--mist); margin-right:4px;
 }
-#laser-pips::before { content: 'LSR'; }
-#bomb-gems::before { content: 'BOMB'; }
-.pip, .gem { display: flex; opacity: .28; transition: opacity .15s, filter .15s; }
-.pip svg, .gem svg { width: 100%; height: 100%; display: block; }
-.pip { width: 21px; height: 12px; }
-.gem { width: 15px; height: 15px; }
-.pip.on { opacity: 1; filter: drop-shadow(0 0 4px rgba(255,196,60,.9)); }
-.gem.on { opacity: 1; filter: drop-shadow(0 0 4px rgba(255,150,40,.85)); }
+#laser-pips::before { content:'LSR'; }
+#bomb-gems::before { content:'BOMB'; }
+.pip, .gem { display:flex; color:#49637c; transition:color .15s; }
+.pip svg, .gem svg { width:100%; height:100%; display:block; }
+.pip { width:16px; height:10px; }
+.gem { width:13px; height:13px; }
+.pip.on { color:#7bf9ed; }
+.gem.on { color:#ffd071; }
+#upgrade-badges { position:absolute; left:171px; top:calc(100% + 8px); width:135px; }
 
-/* ---------- score (top-right) ---------- */
-#score-panel { position: absolute; top: 22px; right: 26px; text-align: right; }
-#score {
-  font-family: 'Exo 2'; font-weight: 800; font-size: 58px; letter-spacing: 3px; color: #fff;
-  background: var(--ui-purple); border: 3px solid var(--ui-outline); border-radius: 10px;
-  padding: 0px 18px 4px; line-height: 1.1; display: inline-block;
-  box-shadow: 0 3px 14px rgba(20,12,60,.5); transform: skewX(-4deg);
+/* Score, remaining craft and quick controls */
+#score-panel { position:absolute; top:18px; right:22px; text-align:right; }
+#score-strip {
+  margin-left:auto; width:max-content; display:flex; gap:13px; align-items:center;
+  padding:5px 12px; background:var(--flight-panel); border:var(--flight-rule);
+  border-radius:5px 5px 5px 15px; box-shadow:var(--flight-edge);
 }
-#lives { margin-top: 8px; font-family: 'Exo 2'; font-weight: 800; font-size: 24px; color: #fff;
-  text-shadow: 0 2px 6px rgba(20,10,60,.8); }
-#lives .ship-icon { color: var(--gold); font-size: 26px; margin-right: 6px; text-shadow: 0 0 10px rgba(247,183,51,.8); }
+.score-readout { display:flex; align-items:center; gap:10px; color:var(--mist); font:700 10px 'Exo 2'; letter-spacing:.12em; }
+#score { font:780 32px/1.08 'Exo 2'; letter-spacing:.055em; color:#fff; font-variant-numeric:tabular-nums; }
+#lives { display:flex; align-items:center; gap:5px; color:#fff; font:700 15px 'Exo 2'; border-right:1px solid #99d9ef55; padding-right:11px; }
+#lives .ship-icon { width:21px; height:19px; color:#ffcb6e; }
 
 /* ---------- boss bar ---------- */
 #boss-bar { position: absolute; top: 22px; left: 50%; transform: translateX(-50%); width: clamp(320px, 100vw - 860px, 620px); text-align: center;
@@ -156,7 +177,7 @@ body { font-family: 'Nunito', 'Exo 2', sans-serif; user-select: none; -webkit-us
 }
 
 /* ---------- combo ---------- */
-#combo { position: absolute; top: 172px; right: 30px; text-align: right; min-width: 96px; }
+#combo { position: absolute; top: 114px; right: 30px; text-align: right; min-width: 96px; }
 #combo b { font-family: 'Exo 2'; font-weight: 800; font-size: 40px; color: var(--gold); display: block; line-height: 1;
   text-shadow: 0 0 14px rgba(255,190,60,.8), 0 2px 4px rgba(0,0,0,.6); }
 #combo span { font-family: 'Exo 2'; font-weight: 700; font-size: 13px; letter-spacing: 4px; color: #cfe4ff; }
@@ -179,31 +200,46 @@ body { font-family: 'Nunito', 'Exo 2', sans-serif; user-select: none; -webkit-us
 @keyframes alertblink { 50% { opacity: .25; } }
 
 /* ---------- dialogue ---------- */
-#dialogue { position: absolute; left: 30px; bottom: 34px; display: flex; gap: 14px; align-items: flex-end; max-width: min(780px, 62vw); }
-#dlg-portrait { width: 108px; height: 108px; flex: none; border: 3px solid var(--ui-outline); border-radius: 10px;
-  overflow: hidden; background: #221b50 url('../assets/ui/kenney-space/comms_frame_blue.png') center/100% 100% no-repeat; box-shadow: 0 4px 14px rgba(8,6,30,.6), 0 0 16px rgba(92,196,255,.25); }
-#dlg-portrait img { width: 100%; height: 100%; object-fit: cover; }
-#dlg-control {
-  display:inline-block; margin-left:6px; padding:4px 12px; vertical-align:2px;
-  font:800 13px/1.2 'Exo 2',sans-serif; letter-spacing:.09em;
-  background:#071627ed; color:#fff; border-left:3px solid var(--radio-id,#8ff);
-  border-radius:0 6px 0 0; white-space:nowrap;
+#dialogue {
+  position:absolute; left:22px; bottom:24px; display:flex; align-items:flex-end; gap:9px;
+  max-width:min(610px,58vw); --signal:var(--radio-id,#ffce78);
 }
+#dlg-portrait {
+  width:76px; height:78px; flex:none; overflow:hidden;
+  background:#0e2037; border:1px solid var(--signal); border-radius:4px 4px 4px 13px; box-shadow:var(--flight-edge);
+}
+#dlg-portrait img { width:100%; height:100%; object-fit:cover; }
+#dlg-box { min-width:0; }
+#dlg-control {
+  display:inline-block; margin-left:4px; padding:4px 10px; vertical-align:1px;
+  font:750 12px/1.25 'Exo 2',sans-serif; letter-spacing:.07em;
+  background:#0b1e34ed; color:white; border-radius:4px 4px 0 0; white-space:nowrap;
+}
+#dlg-name {
+  display:inline-flex; align-items:center; gap:10px; font:800 14px/1.1 'Exo 2',sans-serif;
+  text-transform:uppercase; letter-spacing:.13em; color:#071a2b; background:var(--signal); padding:4px 15px 4px 9px;
+  clip-path:polygon(0 0,calc(100% - 8px) 0,100% 100%,0 100%);
+}
+#dlg-name::after {
+  content:''; display:inline-block; width:21px; height:12px;
+  background:repeating-linear-gradient(90deg,#0a263e 0 2px,transparent 2px 4px);
+  clip-path:polygon(0 37%,16% 37%,22% 16%,32% 16%,43% 43%,58% 0,64% 0,79% 40%,89% 15%,100% 15%,100% 85%,89% 85%,79% 60%,64% 100%,58% 100%,43% 57%,32% 84%,22% 84%,16% 63%,0 63%);
+}
+@media (prefers-reduced-motion:no-preference) {
+  #dlg-name::after { animation:radioSignal .65s infinite alternate; }
+}
+@keyframes radioSignal { 0%,70% { transform:scaleY(.48); } 34%,100% { transform:scaleY(1); } }
+#dlg-panel {
+  background:var(--flight-panel); border:var(--flight-rule); border-left:2px solid var(--signal);
+  border-radius:0 5px 12px 0; padding:9px 14px; box-shadow:var(--flight-edge);
+  min-width:min(320px,100%);
+}
+#dlg-text { font:700 clamp(17px,1.45vw,21px)/1.3 'Nunito',sans-serif; color:white; text-shadow:0 1px 2px #0009; }
+#dlg-text .hl { color:var(--signal); }
 @media (max-width:860px), (max-height:620px) {
   #dlg-control { padding:3px 6px; font-size:10px; letter-spacing:.04em; vertical-align:1px; }
+  #dlg-name::after { width:14px; height:9px; }
 }
-#dlg-name { display: inline-block; font-family: 'Exo 2'; font-weight: 700; font-style: italic; font-size: 19px; color: #1c1650;
-  background: linear-gradient(90deg, #ffcf5e, #f2a93b); padding: 1px 26px 2px 14px; border-radius: 6px 14px 0 0;
-  clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%); }
-#dlg-panel { position: relative; isolation: isolate; overflow: hidden; background: rgba(42,49,112,.95); border: 1px solid rgba(130,221,255,.58); border-radius: 0 12px 12px 12px; padding: 10px 20px 12px;
-  box-shadow: 0 4px 16px rgba(8,6,30,.55), inset 0 0 22px rgba(82,160,255,.15); min-width: 320px; }
-#dlg-panel::before { content: ''; position: absolute; z-index: -1; inset: 0; pointer-events: none; opacity: .38;
-  background: url('../assets/ui/kenney-space/comms_frame_blue.png') center/100% 100% no-repeat; mix-blend-mode: screen; }
-#dialogue.command-comms #dlg-portrait { border-color: #ffd35f; background-image: url('../assets/ui/kenney-space/comms_frame_amber.png'); box-shadow: 0 4px 14px rgba(8,6,30,.6), 0 0 18px rgba(255,190,70,.32); }
-#dialogue.command-comms #dlg-panel { border-color: rgba(255,205,92,.68); background: rgba(76,55,88,.95); }
-#dialogue.command-comms #dlg-panel::before { background-image: url('../assets/ui/kenney-space/comms_frame_amber.png'); }
-#dlg-text { font-weight: 800; font-size: 24px; color: #fff; line-height: 1.3; text-shadow: 0 1px 2px rgba(0,0,0,.55); }
-#dlg-text .hl { color: #9fd7ff; }
 
 /* ---------- reticle ---------- */
 .reticle { position: absolute; left: 0; top: 0; stroke: var(--reticle); fill: none; stroke-width: 3.6; stroke-linecap: round; stroke-linejoin: round;
@@ -352,12 +388,12 @@ body { font-family: 'Nunito', 'Exo 2', sans-serif; user-select: none; -webkit-us
 #pause-screen { position: absolute; inset: 0; background: rgba(10,8,30,.55); z-index: 12;
   display: flex; align-items: center; justify-content: center; }
 
-/* ---- wingmate status panel (below Bowie's 96px portrait at top:22px -> 118px) ---- */
-#wing-status { position: absolute; top: 130px; left: 24px; z-index: 5;
+/* Squad telemetry */
+#wing-status { position: absolute; top: 104px; left: 22px; z-index: 5;
   display: flex; flex-direction: column; gap: 5px; }
 .wing-row { display: flex; align-items: center; gap: 7px; width: 164px; padding: 3px 6px 3px 3px;
-  background: rgba(24,18,62,.62); border: 2px solid var(--ui-outline);
-  border-left: 4px solid var(--wing-accent, #66d9ff); border-radius: 7px; transition: opacity .3s; }
+  background: var(--flight-panel); border: var(--flight-rule);
+  border-left: 3px solid var(--wing-accent, #66d9ff); border-radius: 4px 4px 9px 4px; transition: opacity .3s; }
 .wing-pic { width: 24px; height: 24px; border-radius: 5px; object-fit: cover; border: 1px solid rgba(255,255,255,.25); }
 .wing-info { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .wing-name { font-family: 'Exo 2'; font-weight: 800; font-size: 11px; letter-spacing: 1.5px; color: #dfeaff; line-height: 1; }
@@ -521,20 +557,25 @@ body.touch-device .bc-key::after { content: 'TAP'; font-size: 12px; }
 }
 
 @media (max-width: 860px), (max-height: 620px) {
-  #pilot-panel { top: 14px; left: 16px; gap: 7px; }
-  #portrait-frame { width: 58px; height: 66px; border-width: 2px; border-radius: 10px 10px 12px 12px; }
-  #pilot-bars { gap: 4px; padding-top: 2px; }
-  .bar { border-width: 2px; }
-  #bar-hp { width: min(33vw, 226px); height: 18px; }
-  #bar-boost { width: min(25vw, 170px); height: 10px; }
-  #pips-row { gap: 8px; margin-top: 0; }
-  #laser-pips::before, #bomb-gems::before { font-size: 7px; }
-  .pip { width: 16px; height: 9px; }
-  .gem { width: 12px; height: 12px; }
-  #score-panel { top: 14px; right: 16px; }
-  #score { font-size: clamp(28px, 6vw, 42px); padding: 1px 10px 3px; border-width: 2px; border-radius: 7px; letter-spacing: 2px; }
-  #lives { margin-top: 3px; font-size: 16px; }
-  #lives .ship-icon { font-size: 17px; margin-right: 2px; }
+  #pilot-panel { top:12px; left:14px; padding:5px 7px; gap:6px; border-radius:4px 4px 10px 4px; }
+  #portrait-frame { width:48px; height:53px; }
+  #pilot-bars { gap:3px; }
+  .bar { width:min(24vw,205px); --title-w:43px; --value-w:34px; height:16px; }
+  #bar-hp.overcap { --value-w:46px; }
+  #bar-boost { height:12px; }
+  .bar-label { font-size:8px; letter-spacing:.04em; }
+  .bar-val, #speed-factor { font-size:10px; }
+  #pips-row { height:13px; }
+  #laser-pips::before, #bomb-gems::before { font-size:7px; }
+  .pip { width:13px; height:8px; }
+  .gem { width:10px; height:10px; }
+  #score-panel { top:12px; right:14px; }
+  #score-strip { padding:4px 8px; gap:7px; }
+  .score-readout>span { display:none; }
+  #score { font-size:clamp(21px,3.7vw,27px); }
+  #lives { font-size:13px; padding-right:7px; }
+  #lives .ship-icon { width:15px; height:14px; }
+  #upgrade-badges { left:135px; width:85px; }
   #wing-status { top: 88px; left: 16px; gap: 3px; }
   .wing-row { width: 128px; padding: 2px 4px 2px 2px; border-width: 1px; border-left-width: 3px; }
   .wing-pic { width: 18px; height: 18px; }
@@ -579,13 +620,13 @@ body.touch-device .bc-key::after { content: 'TAP'; font-size: 12px; }
   #pilot-panel { top: max(11px, env(safe-area-inset-top)); left: max(11px, env(safe-area-inset-left)); }
   #portrait-frame { display: none; }
   #bar-hp { width: min(47vw, 188px); height: 16px; }
-  #bar-boost { width: min(34vw, 138px); height: 9px; }
+  #bar-boost { width:min(47vw,188px); height:12px; }
   #pips-row { gap: 6px; }
   #laser-pips::before, #bomb-gems::before { display: none; }
   .pip { width: 16px; height: 9px; }
   .gem { width: 11px; height: 11px; }
   #score-panel { top: max(10px, env(safe-area-inset-top)); right: max(11px, env(safe-area-inset-right)); }
-  #score { font-size: clamp(24px, 8vw, 34px); padding: 2px 8px 3px; }
+  #score { font-size:clamp(18px,5.8vw,26px); }
   #lives { font-size: 13px; }
   #lives .ship-icon { font-size: 14px; }
   body:not(.touch-device) #wing-status { display: none; }
@@ -646,7 +687,7 @@ body.touch-device .bc-key::after { content: 'TAP'; font-size: 12px; }
   #portrait-frame { display: none; }
   #bar-hp { width: 165px; height: 14px; }
   #laser-pips::before, #bomb-gems::before { display: none; }
-  #bar-boost { width: 130px; height: 8px; }
+  #bar-boost { width:165px; height:12px; }
   #score-panel { top: 8px; right: 10px; }
   #score { font-size: 28px; }
   #boss-bar { top: max(8px, env(safe-area-inset-top)); width: clamp(184px, 100vw - 368px, 450px); }
@@ -1020,10 +1061,9 @@ body.touch-device {
 /* Top-center tactical wave & zone progress strip */
 #wave-status {
   position: absolute; top: 18px; left: 50%; transform: translateX(-50%);
-  width: min(360px, 34vw); padding: 6px 14px 7px;
-  background: rgba(20, 16, 56, .72); border: 2px solid rgba(114, 178, 255, .48);
-  border-radius: 10px; box-shadow: 0 4px 18px rgba(8, 6, 30, .45);
-  backdrop-filter: blur(4px); z-index: 4;
+  width: min(390px, 32vw); padding: 6px 14px 7px;
+  background: var(--flight-panel); border: var(--flight-rule);
+  border-radius: 4px 4px 12px 12px; box-shadow: var(--flight-edge); z-index: 4;
 }
 #wave-status-row {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
@@ -1049,9 +1089,9 @@ body.touch-device {
 }
 .hud-tool {
   cursor: pointer; pointer-events: auto;
-  padding: 4px 9px; border-radius: 7px;
-  border: 1.5px solid rgba(124, 186, 255, .52);
-  background: rgba(24, 20, 68, .76); color: #cde6ff;
+  padding: 6px 9px; border-radius: 4px;
+  border: var(--flight-rule);
+  background: var(--flight-panel); color: #d8f2ff;
   font-family: 'Exo 2'; font-weight: 800; font-size: 10px; letter-spacing: 1.5px;
   text-shadow: 0 1px 2px rgba(0,0,0,.7);
   transition: transform .1s ease, border-color .12s ease, background .12s ease, color .12s ease, box-shadow .12s ease;
@@ -1259,16 +1299,12 @@ body.touch-device #bomb-prompt .bp-key { display: none; }
   #hud-tools { gap: 4px; margin-top: 5px; }
   .hud-tool { padding: 3px 6px; font-size: 8px; letter-spacing: 1px; }
   #combo { top: 112px; right: 16px; }
-  .bar-label { font-size: 7px; left: 6px; }
-  .bar-val { font-size: 9px; right: 12px; }
   #bomb-prompt { bottom: 110px; font-size: 12px; padding: 5px 12px; }
   #title-settings-button { padding: 8px 11px; font-size: 12px; }
   #title-settings-button small { display: none; }
 }
 @media (orientation: portrait) and (max-width: 700px) {
   #wave-status { display: none; }
-  .bar-label { display: none; }
-  .bar-val { font-size: 9px; right: 9px; }
   .pause-legend { grid-template-columns: 1fr; }
   .opt-range { width: 118px; }
   #bomb-prompt { bottom: 215px; font-size: 11px; letter-spacing: 1.4px; }
@@ -1287,7 +1323,7 @@ body.touch-device #bomb-prompt .bp-key { display: none; }
   font-size: 20px; color: #ffe88c;
   text-shadow: 0 0 14px rgba(255, 212, 74, .95), 0 2px 4px rgba(0, 0, 0, .9);
 }
-.kill-pop.intercept-pop small { color: #9deaff; }
+.kill-pop.intercept-pop small { color: #a2f3ff; background:#051a2cdb; border-radius:3px; padding:2px 5px; letter-spacing:1px; font-size:10px; }
 
 #perf-badge {
   position: absolute; right: 26px; bottom: 18px; z-index: 9; pointer-events: none;
@@ -1312,10 +1348,7 @@ body.touch-device #perf-badge { right: auto; left: 16px; bottom: auto; top: 106p
 .pip.lv4.on {
   filter: drop-shadow(0 0 8px rgba(255, 214, 72, .95)) saturate(1.4);
 }
-#bar-hp.overcap {
-  border-color: #ffe078;
-  box-shadow: 0 0 12px rgba(255, 214, 92, .45);
-}
+#bar-hp.overcap .bar-val { color:#ffe078; font-size:11px; }
 #upgrade-badges {
   display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; max-width: 280px; pointer-events: none;
 }
@@ -1457,7 +1490,7 @@ body.touch-device #perf-badge { right: auto; left: 16px; bottom: auto; top: 106p
 #dialogue[data-pilot="KIT"] { --radio-id: #ffac64; }
 #dialogue[data-pilot="NOVA"] { --radio-id: #87efab; }
 #dialogue[data-pilot] #dlg-portrait { border-color: var(--radio-id, #ffcd78); }
-#dialogue[data-pilot] #dlg-name { border-left: 4px solid var(--radio-id, #ffcd78); }
+#dialogue.command-comms { --signal:#ffce78; }
 .wing-row.speaking .wing-pic { outline: 2px solid var(--wing-accent, #7eeaff); outline-offset: 1px; }
 @media (prefers-reduced-motion: reduce) {
   .wing-row.danger { animation: none; background: #462017; }
@@ -1693,6 +1726,9 @@ body.touch-device #btn-end-title { min-height: 42px; }
 }
 #course-guide.hazard.on-line { --signal: #7dffe8; background: #042635eb; }
 #course-guide.hazard #course-count, #course-guide.hazard #course-arrow { color: var(--signal); }
+#course-guide.meteor #course-arrow {
+  width: 3em; font: 800 1.12em/1.65 'Exo 2',sans-serif; font-variant-numeric: tabular-nums;
+}
 #course-guide.hazard::after {
   content: ''; position: absolute; bottom: 0; left: 0; height: 2px; width: 100%;
   background: var(--signal); transform-origin: left; transform: scaleX(var(--approach));
@@ -1732,17 +1768,43 @@ body.touch-device #btn-end-title { min-height: 42px; }
   .touch-device #combo { top: calc(max(9px, env(safe-area-inset-top)) + 126px); }
 }
 
+@media (min-width:861px) and (max-width:1000px) and (min-height:621px) {
+  #portrait-frame { display:none; }
+  .bar { width:214px; }
+  #wave-status { width:min(375px,38vw); }
+  .score-readout>span { display:none; }
+  #score { font-size:28px; }
+}
+
+@media (max-width:860px) {
+  #portrait-frame { display:none; }
+  #wave-status { max-width:calc(100vw - 422px); }
+}
+@media (max-width:670px) and (min-height:521px) {
+  #wave-hostiles { display:none; }
+  #bar-hp, #bar-boost { width:165px; }
+  #laser-pips::before, #bomb-gems::before { display:none; }
+}
+@media (max-width:570px) and (min-height:521px) {
+  #wave-status { display:none; }
+}
+
 /* The three live wing cards sit directly below the player's weapon counters. */
 @media (max-width: 1024px), (max-height: 620px) {
   .touch-device #hud {
     --hud-top: max(9px, env(safe-area-inset-top));
     --wing-w: clamp(170px, 28vw, 203px);
   }
-  .touch-device #pilot-panel { left: var(--inset-l); top: var(--hud-top); }
-  .touch-device #portrait-frame { display: none; }
-  .touch-device #pilot-bars { gap: 4px; padding-top: 0; }
-  .touch-device #bar-hp { height: 16px; width: var(--wing-w); }
-  .touch-device #bar-boost { height: 9px; width: calc(.8 * var(--wing-w)); }
+  .touch-device #pilot-panel { left:var(--inset-l); top:var(--hud-top); padding:2px 6px; border-radius:5px; }
+  .touch-device #portrait-frame { display:none; }
+  .touch-device #pilot-bars { gap:2px; padding-top:0; }
+  .touch-device .bar { --title-w:43px; --value-w:34px; width:calc(var(--wing-w) - 14px); }
+  .touch-device .bar-label { font-size:8px; letter-spacing:.04em; }
+  .touch-device :is(.bar-val,#speed-factor) { font-size:10px; }
+  .touch-device #score-strip { padding:4px 7px; gap:6px; }
+  .touch-device .score-readout>span { display:none; }
+  .touch-device #bar-hp { height:16px; width:calc(var(--wing-w) - 14px); }
+  .touch-device #bar-boost { height:11px; width:calc(var(--wing-w) - 14px); }
   .touch-device #pips-row { margin-top: 0; height: 12px; }
   .touch-device #laser-pips::before, .touch-device #bomb-gems::before { display: none; }
   .touch-device #score-panel { top: var(--hud-top); right: var(--inset-r); }
@@ -1769,7 +1831,7 @@ body.touch-device #btn-end-title { min-height: 42px; }
   .touch-device .wing-state { grid-row: 2; font-size: 11px; }
   .touch-device .wing-row:is(.down,.targeted) .wing-state { font-size: 8px; white-space: nowrap; }
   .touch-device .wing-hpbar { grid-column: 1 / -1; grid-row: 3; height: 5px; background: #465274; }
-  .touch-device #upgrade-badges { position: absolute; top: 92px; max-width: var(--wing-w); }
+  .touch-device #upgrade-badges { position: absolute; top: 92px; left:0; width:auto; max-width: var(--wing-w); }
   body.touch-device #perf-badge {
     top: auto; bottom: calc(var(--inset-b) + var(--stick) + 6px);
     left: var(--inset-l); letter-spacing: 0;
@@ -1788,8 +1850,14 @@ body.touch-device #btn-end-title { min-height: 42px; }
   }
   .touch-device .upg-badge { font-size: 8px; padding: 1px 3px; letter-spacing: 0; }
   body.touch-device #perf-badge { bottom: var(--inset-b); font-size: 8px; opacity: .85; }
-  .touch-device #score { font-size: clamp(20px, 6.6vw, 32px); letter-spacing: 1px; }
+  .touch-device #score { font-size:clamp(16px,4.75vw,25px); letter-spacing:.04em; }
+  .touch-device #lives { gap:3px; font-size:11px; padding-right:5px; }
+  .touch-device #lives .ship-icon { width:13px; height:12px; }
   .touch-device #bomb-prompt { bottom: calc(var(--pad-h) + var(--inset-b) + 84px); }
+}
+@media (orientation: portrait) and (max-width: 355px) {
+  .touch-device #score-strip { gap:3px; padding-inline:4px; }
+  .touch-device #score { font-size:15px; letter-spacing:0; }
 }
 @media (orientation: landscape) and (max-height: 540px) {
   .touch-device #boss-bar, .touch-device #wave-status {

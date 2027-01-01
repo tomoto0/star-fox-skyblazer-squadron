@@ -726,7 +726,16 @@ function makeWaterMaterial(opts) {
           col*=vec3(.72,.84,.88);
           col=banksInWater(col,vWorldPos,N,fresnel,chop,foam);
           float lace=smoothstep(.38,.86,flecks*.65+.35*chop);
-          col+=uSpecular*(.51*glint+glimmer*(.4+.89*pores))+uFoamColor*cap*(.27+.64*lace);
+          // A short windward face flashes against the sun. Reuse the
+          // filtered wave field so tiny glints don't strobe in the distance.
+          float lee=dot(N.xz,L.xz);
+          float lip=smoothstep(.44,.83,hNorm)*smoothstep(.01,.27,lee);
+          float spindrift=detail*lip*broken*(.31+.69*pores)*sparkle;
+          float veil=smoothstep(.28,.72,swell)*smoothstep(.18,.64,-lee);
+          col=mix(col,col*vec3(.61,.83,.82),veil*detail);
+          col+=uShallow*spindrift*(.17+.21*gust);
+          col+=uSpecular*(.51*glint+glimmer*(.4+.89*pores)+.26*spindrift*specBroad)
+              +uFoamColor*(cap*(.27+.64*lace)+.37*spindrift*lace);
         } else col+=uSpecular*(fresnel*uFresnel*.12+glint);
         if (uMode < 1.5) {
           col += uFoamColor * uGlow * (0.12 + crest * 0.28);

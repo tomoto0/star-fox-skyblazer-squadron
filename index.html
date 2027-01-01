@@ -11,8 +11,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#101936">
 <!-- SOCIAL_META: server.mjs injects absolute OGP and X Card tags for every HTML response. -->
-<link rel="stylesheet" href="./css/style.css?v=flight-49">
-<link rel="stylesheet" href="./css/career.css?v=flight-53">
+<link rel="stylesheet" href="./css/style.css?v=flight-55">
+<link rel="stylesheet" href="./css/career.css?v=flight-55">
 <link rel="stylesheet" href="./css/access.css?v=flight-53">
 </head>
 <body>
@@ -46,6 +46,7 @@
         <div class="bar" id="bar-boost">
           <div class="bar-fill" id="bar-boost-fill"></div>
           <span class="bar-label">BOOST</span>
+          <span class="bar-val" id="speed-factor" aria-label="Speed relative to cruise">1.00×</span>
         </div>
         <div id="pips-row">
           <div id="laser-pips"></div>
@@ -74,8 +75,16 @@
 
     <!-- top right : score + lives + quick tools -->
     <div id="score-panel">
-      <div id="score">0000</div>
-      <div id="lives"><span class="ship-icon">✈</span><span id="lives-num">x 1</span></div>
+      <div id="score-strip">
+        <div id="lives" aria-label="Lives">
+          <svg viewBox="0 0 28 24" class="ship-icon" aria-hidden="true">
+            <path fill="currentColor" d="M14 0l3 10 10 7v3l-10-3 1 6-4-2-4 2 1-6-10 3v-3l10-7z"/>
+            <path fill="#13273b" d="M14 6l1.4 9-1.4 2-1.4-2z"/>
+          </svg>
+          <span id="lives-num">×1</span>
+        </div>
+        <div class="score-readout"><span>SCORE</span><div id="score">0000</div></div>
+      </div>
       <div id="hud-tools" aria-label="Quick controls">
         <button type="button" class="hud-tool" id="btn-hud-autofire" title="Auto-Fire (F)">AUTO</button>
         <button type="button" class="hud-tool" id="btn-hud-mute" title="Toggle Audio (M)">SFX</button>
@@ -437,6 +446,6 @@
 <dialog id="pilot-desk" lang="en" aria-label="Pilot headquarters"></dialog>
 <dialog id="access-panel" lang="en" aria-labelledby="access-title"></dialog>
 <div id="wave-loading" lang="en" role="status" hidden>CONNECTING TO FLIGHT CONTROL…</div>
-<script type="module" src="./api/play.js?v=flight-53"></script>
+<script type="module" src="./api/play.js?v=flight-55"></script>
 </body>
 </html>

@@ -224,6 +224,15 @@ export class Particles {
     this._spawnSprite(true, t, x, y, z, { color, life: 0.09, s0: 2 * s, s1: 6 * s, o0: 1, ease: 0.4 });
   }
 
+  /** Wingpod muzzle: a wide cyan star and a brief white core, without a ring. */
+  podMuzzle(x, y, z) {
+    this.muzzle(x,y,z,1.85,0x42eaff);
+    this._spawnSprite(true, this.tex.spark[3], x,y,z, {
+      color:0xeaffff, life:.14, s0:4.5, s1:10, o0:1, ease:.4,
+    });
+    this.flash(x,y,z,.38,0x4adfff);
+  }
+
   /** player laser discharge: sculpted cross-star muzzle flare + directional ion streaks + recoil ring */
   laserMuzzle(x, y, z, level = 1) {
     const hyper = level >= 3;

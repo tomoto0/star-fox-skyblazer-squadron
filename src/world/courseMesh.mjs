@@ -16,9 +16,20 @@ class Surface {
     for (const v of [a,b,c,d]) {
       this.xyz.push(v[0],v[1],v[2]);
       this.rgb.push(color.r*dim,color.g*dim,color.b*dim);
-      this.uv.push((plane===1?v[2]:v[0])/58,(plane===2?v[2]:v[1])/58);
+      if(this.breakers)this.uv.push(0,0);
+      else this.uv.push((plane===1?v[2]:v[0])/58,(plane===2?v[2]:v[1])/58);
     }
     this.index.push(first,first+1,first+2,first,first+2,first+3);
+  }
+  // The untextured flow mesh uses UVs for flight time down the fall and
+  // layer (1 curtain, 2 spray ribbons). Reserve zero for rockshelf foam.
+  curtain(a,b,c,d,color,dim,start,end,layer) {
+    const at=this.uv.length;
+    this.quad(a,b,c,d,color,dim);
+    for(let k=0;k<4;k++){
+      this.uv[at+k*2]=k<2?start:end;
+      this.uv[at+k*2+1]=layer;
+    }
   }
   shoreline(a,b,c,d,color) {
     const base=this.xyz.length/3;

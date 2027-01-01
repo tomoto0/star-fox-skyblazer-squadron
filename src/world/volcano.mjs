@@ -188,6 +188,17 @@ vec3 meltField(vec2 p,float time,vec3 basalt) {
   glow*=.76+.43*flow+.19*buckle*moving;
   glow+=vec3(.82,.46,.08)*moltenLip;
   liquid=clamp(liquid*(.68+.44*flow)+.24*flow*wrinkle,0.,1.);
-  return mix(cooling,glow,liquid)+vec3(1.37,.214,.008)*fracture*slip*(.21+.96*molten);
+  // Curling crust catches the light on its upstream edge. The opposite
+  // side falls into shadow and a moving seam opens beneath the lip.
+  float ridge=plates2.r+.17*(beads.b-.5)-.49;
+  float bank=smoothstep(.12,.79,shelf+.34*cinder)*(.28+.72*flow);
+  float lip=(1.-smoothstep(.014,.098,abs(ridge)))*bank;
+  float soft=smoothstep(.12,.45,ridge+.26);
+  cooling*=1.+lip*(soft*1.31-.84);
+  float split=(1.-smoothstep(.004,.038,abs(ridge+.061)))*bank;
+  float pulseLight=.44+.56*smoothstep(.02,.96,buckle+.43*pulse);
+  vec3 underglow=vec3(1.62,.34,.026)*split*pulseLight*(.42+.58*heat);
+  return mix(cooling,glow,liquid)+underglow
+    +vec3(1.37,.214,.008)*fracture*slip*(.21+.96*molten);
 }
 `;

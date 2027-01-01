@@ -1,3 +1,4 @@
+import { FlightWake } from '../refit/flightWake.mjs';
 import { laserTint } from '../game/flightWeapons.mjs';
 import { PLAYER_Z, resetDrive } from '../game/drive.mjs';
 import * as THREE from 'three';
@@ -9,7 +10,6 @@ import { audio } from '../core/audio.js';
 import { clamp, damp, rand, _v1 } from '../core/util.js';
 
 export { PLAYER_Z };
-const TRAIL_LEN = 30;
 const _whiteGlow = new THREE.Color(0xffffff);
 
 export class Player {
@@ -63,30 +63,12 @@ export class Player {
   }
 
   _buildTrails() {
-    this.trails = [];
-    for (const tip of [this.mesh.userData.tipL, this.mesh.userData.tipR]) {
-      const geo = new THREE.BufferGeometry();
-      const posArr = new Float32Array(TRAIL_LEN * 2 * 3);
-      geo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
-      const alphaArr = new Float32Array(TRAIL_LEN * 2);
-      geo.setAttribute('aAlpha', new THREE.BufferAttribute(alphaArr, 1));
-      const idx = [];
-      for (let i = 0; i < TRAIL_LEN - 1; i++) {
-        const a = i * 2, b = i * 2 + 1, c = i * 2 + 2, d = i * 2 + 3;
-        idx.push(a, b, c, b, d, c);
-      }
-      geo.setIndex(idx);
-      const mat = new THREE.ShaderMaterial({
-        transparent: true, depthWrite: false, side: THREE.DoubleSide,
-        uniforms: { uColor: { value: new THREE.Color(0xf4fbff) }, uOpacity: { value: 0.62 } },
-        vertexShader: `attribute float aAlpha; varying float vA; void main(){ vA = aAlpha; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
-        fragmentShader: `uniform vec3 uColor; uniform float uOpacity; varying float vA; void main(){ gl_FragColor = vec4(uColor, vA * uOpacity); }`,
-      });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.frustumCulled = false;
-      this.scene.add(mesh);
-      this.trails.push({ tip, mesh, hist: [] });
-    }
+    const {tipL,tipR}=this.mesh.userData;
+    this.trails=[new FlightWake(this.scene,tipL,-1),new FlightWake(this.scene,tipR,1)];
+  }
+
+  resetTrails(){
+    for(const t of this.trails)t.reset();
   }
 
   _buildRollFx() {
@@ -211,7 +193,6 @@ export class Player {
   _buildWingpods() {
     // Orbiting automated Interceptor Wingpods unlocked via Armory Upgrades!
     this.wingpods = [];
-    const ringGeo = new THREE.TorusGeometry(1.38, .079, 8, 44);
     const shell = assembly('Escort drone',0x2e4c78,0x98bfd9,({fit,pipe})=>{
       fit('EscortPod',0,0,0);
       pipe(0x162236,[0,0,-.885],[0,0,-1.824],.222,14,.145);
@@ -219,13 +200,12 @@ export class Player {
     for (let i = 0; i < 2; i++) {
       const g = new THREE.Group();
       const hull = shell.clone();
-      const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0x76f4ff, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }));
       const tip = new THREE.Mesh(new THREE.SphereGeometry(0.28, 14, 10), new THREE.MeshBasicMaterial({ color: 0xd8ffff, fog: false }));
       tip.position.z = -1.85;
-      g.add(hull, ring, tip);
+      g.add(hull, tip);
       g.visible = false;
       this.scene.add(g);
-      this.wingpods.push({ group: g, ring, side: i === 0 ? -1 : 1 });
+      this.wingpods.push({ group: g, tip, muzzle: new THREE.Vector3(), side: i === 0 ? -1 : 1 });
     }
   }
 
@@ -291,7 +271,7 @@ export class Player {
     next.add(this.boostCone);
     this.trails[0].tip=d.tipL;
     this.trails[1].tip=d.tipR;
-    for (const t of this.trails) t.hist.length=0;
+    this.resetTrails();
     this.scene.remove(old);
     this.scene.add(next);
     this.mesh=next;
@@ -559,22 +539,8 @@ export class Player {
     const boostK = clamp((this.speedFactor - 1) / 0.85, 0, 1);
     const bankMag = clamp(Math.abs(this.vx) / 140, 0, 1);
     for (const tr of this.trails) {
-      tr.tip.getWorldPosition(_v1);
-      tr.hist.unshift({ x: _v1.x, y: _v1.y, z: _v1.z });
-      if (tr.hist.length > TRAIL_LEN) tr.hist.pop();
-      const pa = tr.mesh.geometry.attributes.position.array;
-      const aa = tr.mesh.geometry.attributes.aAlpha.array;
-      for (let i = 0; i < TRAIL_LEN; i++) {
-        const p = tr.hist[Math.min(i, tr.hist.length - 1)];
-        const w = 0.13 + (i / TRAIL_LEN) * (0.98 + boostK * 0.55);
-        pa[i * 6] = p.x; pa[i * 6 + 1] = p.y - w / 2; pa[i * 6 + 2] = p.z + i * 1.15;
-        pa[i * 6 + 3] = p.x; pa[i * 6 + 4] = p.y + w / 2; pa[i * 6 + 5] = p.z + i * 1.15;
-        const a = 1 - i / TRAIL_LEN;
-        aa[i * 2] = aa[i * 2 + 1] = a * a;
-      }
-      tr.mesh.geometry.attributes.position.needsUpdate = true;
-      tr.mesh.geometry.attributes.aAlpha.needsUpdate = true;
-      const col = tr.mesh.material.uniforms.uColor.value;
+      tr.update(dt,this.speedFactor,Math.max(boostK,bankMag,this.rolling?1:0));
+      const col = tr.uniforms.uColor.value;
       if (this.rolling) col.setHex(0xc4ffff);
       else if ((game?.overdriveT ?? 0) > 0) col.setHex(0xffe472);
       else if (game?.build?.crimsonLasers) col.setHex(0xff9eb4);
@@ -582,7 +548,7 @@ export class Player {
       else col.setHex(0xf4fbff);
       if (m.userData.airframe && !(game?.overdriveT>0) && !game?.build?.crimsonLasers)
         col.lerp(m.userData.engineTint,.48+.36*boostK);
-      tr.mesh.material.uniforms.uOpacity.value = 0.36 + boostK * 0.50 + bankMag * 0.18 + (this.rolling ? 0.30 : 0);
+      tr.uniforms.uOpacity.value = .18 + boostK*.52 + bankMag*.23 + (this.rolling?.29:0);
     }
 
     /* ---- Orbiting automated Interceptor Wingpods (point-defense & close support!) ---- */
@@ -599,8 +565,6 @@ export class Player {
         const oz = PLAYER_Z + this.zShift - 1.2 + Math.sin(ang * 0.8) * 0.9;
         pod.group.position.set(this.x + ox, this.y + oy, oz);
         pod.group.rotation.set(pitch * 0.7, 0, bank * 0.5);
-        pod.ring.rotation.z += dt * (pod.side * 6.5);
-        pod.ring.rotation.x = Math.sin(this.time * 3.5 + i) * 0.4;
       }
       if (podCount > 0 && game?.state === 'playing' && game.proj) {
         this._wingpodCd -= dt;
@@ -692,8 +656,11 @@ export class Player {
       const bp = threat.mesh.position;
       threat.active = false; threat.mesh.visible = false; threat.targetWingmate = null; threat.splitT = 0;
       game.addScore(15);
-      game.particles?.flash?.(bp.x, bp.y, bp.z, 0.85, 0x86f6ff);
-      game.particles?.sparks?.(bp.x, bp.y, bp.z, 0.8, 0x9ef6ff);
+      const muzzle = pod.tip.getWorldPosition(pod.muzzle);
+      game.proj.fireWingpod(muzzle,bp,true);
+      game.particles.podMuzzle(muzzle.x,muzzle.y,muzzle.z);
+      game.particles?.flash?.(bp.x, bp.y, bp.z, 1.24, 0x86f6ff);
+      game.particles?.sparks?.(bp.x, bp.y, bp.z, 1.2, 0x9ef6ff);
       game.particles?.ring?.(bp.x, bp.y, bp.z, { color: 0x76f4ff, radius: 6.5, dur: 0.22, opacity: 0.55 });
       game.hud?.killPop?.(game._toScreen(bp), 15, 'POD INTERCEPT!', 'intercept-pop');
       audio.hitTick();
@@ -714,8 +681,9 @@ export class Player {
       targetPos = game.rival.pos;
     }
     if (targetPos) {
-      game.proj.fireAlly(origin, targetPos, 0x72f8ff);
-      game.particles?.laserMuzzle?.(origin.x, origin.y, origin.z - 1.5, 2);
+      const muzzle = pod.tip.getWorldPosition(pod.muzzle);
+      if (!game.proj.fireWingpod(muzzle,targetPos)) return false;
+      game.particles.podMuzzle(muzzle.x,muzzle.y,muzzle.z);
       return true;
     }
     return false;
