@@ -12,6 +12,7 @@
 <meta name="theme-color" content="#101936">
 <!-- SOCIAL_META: server.mjs injects absolute OGP and X Card tags for every HTML response. -->
 <link rel="stylesheet" href="./css/style.css?v=flight-55">
+<link rel="stylesheet" href="./css/duel.css?v=flight-57">
 <link rel="stylesheet" href="./css/career.css?v=flight-55">
 <link rel="stylesheet" href="./css/access.css?v=flight-53">
 </head>
@@ -277,6 +278,11 @@
         <span class="mode-name">AFTERBURNER+</span>
         <span class="mode-desc">Wave 1 with five bombs, piercing shots and plasma.</span>
       </button>
+      <button type="button" class="mode-card" data-mode="duel" id="mode-duel">
+        <span class="mode-key">3</span>
+        <span class="mode-name">AIR DUEL</span>
+        <span class="mode-desc">1 vs 1 · Free flight against Thorne</span>
+      </button>
     </div>
     <div id="mode-help" class="mode-foot"></div>
     <section id="pilot-launch" aria-label="Pilot headquarters"></section>
@@ -389,6 +395,7 @@
   </div>
 
   <!-- touch controls: visible only during mobile gameplay -->
+  <div id="air-duel" class="hidden" lang="en"></div>
   <div id="touch-controls" class="hidden" aria-label="Touch controls">
     <div id="touch-stick" class="touch-stick" aria-label="Steer">
       <div class="touch-stick-ring"></div>
@@ -446,6 +453,6 @@
 <dialog id="pilot-desk" lang="en" aria-label="Pilot headquarters"></dialog>
 <dialog id="access-panel" lang="en" aria-labelledby="access-title"></dialog>
 <div id="wave-loading" lang="en" role="status" hidden>CONNECTING TO FLIGHT CONTROL…</div>
-<script type="module" src="./api/play.js?v=flight-56"></script>
+<script type="module" src="./api/play.js?v=flight-57"></script>
 </body>
 </html>

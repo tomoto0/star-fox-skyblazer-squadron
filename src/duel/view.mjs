@@ -1,0 +1,186 @@
+import * as T from 'three';
+import { ArenaWorld } from './landscape.mjs';
+import { trace } from './flight.mjs';
+import { buildFighter } from '../refit/advancedFleet.mjs';
+import { buildArwing } from '../entities/shipFactory.js';
+import { animateAirframe } from '../refit/vectorFleet.mjs';
+import { FlightWake } from '../refit/flightWake.mjs';
+import { guidedRound } from '../refit/ordnance.mjs';
+import { laserTint } from '../game/flightWeapons.mjs';
+import { releaseTree } from '../core/release.mjs';
+import { audio } from '../core/audio.js';
+
+const v=new T.Vector3(),zAxis=new T.Vector3(0,0,1);
+const cyan=0x6ceeff,pink=0xff394f;
+
+function model(scene,s,extras){
+  const player=s.side===1;
+  const m=player?buildFighter(s.id,extras):buildArwing({variant:'rival',wing:0xdc2848,darkWing:0x211f3b,engine:0xff373d});
+  m.scale.setScalar(player?1.16:1.36);
+  scene.add(m);
+  const d=m.userData;
+  const trails=[d.tipL,d.tipR].map((tip,i)=>new FlightWake(scene,tip,i?1:-1,player?cyan:0xff7047));
+  const arcs=new T.Group();
+  const hoop=new T.TorusGeometry(8.9,.19,6,44,Math.PI*1.36);
+  const glow=new T.MeshBasicMaterial({color:player?cyan:pink,blending:T.AdditiveBlending,transparent:true,depthWrite:false});
+  for(let i=0;i<3;i++){
+    const arc=new T.Mesh(hoop,glow);
+    arc.rotation.z=i*2.1;arc.position.z=i*1.83;
+    arc.scale.setScalar(.88+.09*i);arcs.add(arc);
+  }
+  m.add(arcs);
+  return {m,arcs,trails};
+}
+
+function makeShot(kind,team,tint){
+  const group=new T.Group(),color=kind==='bomb'?0x8adfff:team===1?tint:pink;
+  const outer=new T.MeshBasicMaterial({color,transparent:true,blending:T.AdditiveBlending,depthWrite:false,opacity:.56});
+  const core=new T.MeshBasicMaterial({color:0xfff8de});
+  if(kind==='laser'){
+    const beam=new T.SphereGeometry(1,8,8);
+    const spark=new T.Mesh(beam,core),halo=new T.Mesh(beam,outer);
+    spark.scale.set(.37,.37,5.6);halo.scale.set(.83,.83,7.2);
+    group.add(spark,halo);
+  }else if(kind==='rocket'){
+    const {geometry,material}=guidedRound('missile');
+    const rocket=new T.Mesh(geometry,material);rocket.userData.shared=true;
+    material.userData.shared=true;
+    const jet=new T.Mesh(new T.SphereGeometry(.39,8,6),core);
+    jet.scale.z=6;jet.position.z=-3;
+    outer.color.setHex(0xff8020);
+    const tail=new T.Mesh(jet.geometry,outer);
+    tail.scale.set(2.4,2.4,12);tail.position.z=-5;
+    group.add(rocket,jet,tail);
+  }else{
+    group.add(new T.Mesh(new T.IcosahedronGeometry(1.9,2),core),new T.Mesh(new T.IcosahedronGeometry(3.4,2),outer));
+  }
+  return group;
+}
+
+export class DuelView {
+  constructor(game,match){
+    this.game=game;this.fx=game.particles;
+    this.scene=new T.Scene();
+    this.camera=new T.PerspectiveCamera(65,innerWidth/innerHeight,.15,3600);
+    this.shots=new Map();this.kick=0;
+    this.tint=laserTint(match.pilot.id,1);
+    this.fx.clear();
+    this.scene.add(game.sceneryPool);
+    try{
+      this.world=new ArenaWorld(game,this.scene,match.map);
+      this.models=[model(this.scene,match.pilot,game.career.data.extras),model(this.scene,match.ace,[])];
+    }catch(error){this.dispose();throw error;}
+    this.reset(match);
+  }
+  reset(match){
+    this.match=match;
+    this.fx.clear();
+    this.kick=0;
+    for(const {trails} of this.models)for(const t of trails)t.reset();
+    match.fx=(...args)=>this.event(...args);
+    this.update(0);
+  }
+  event(kind,s,b){
+    const p=b?.pos||s.pos,{x,y,z}=p;
+    const hero=s.side===1,fx=this.fx;
+    switch(kind){
+      case 'fire':
+        if(b.kind==='rocket')audio.missileLaunch();
+        else if(b.kind==='bomb')audio.bomb(hero);
+        else if(hero)audio.laser();else audio.enemyFire('bolt');
+        fx.muzzle(x,y,z,.68,hero?cyan:pink);break;
+      case 'hit':case 'impact':
+        if(hero){this.kick=.12;audio.playerHit();}else audio.hitTick();
+        if(kind==='impact')fx.sparks(x,y,z,1.6);
+        break;
+      case 'strike':case 'rock':
+        if(b.kind==='rocket'){fx.missileImpact(b.pos,14,0xff8127);audio.explosion();}
+        else fx.laserImpact(x,y,z,1,false);
+        break;
+      case 'roll':audio.roll();break;
+      case 'lock':audio.lockBeep(hero?1:2);break;
+      case 'extra':audio.ui();break;
+      case 'reflect':fx.deflectBurst(x,y,z);audio.impact('bolt');break;
+      case 'blast':fx.bombBlast(x,y,z,1,hero);audio.explosion(true);break;
+      case 'end':
+        audio.updateEngine(1,0,false,false);
+        if(s.hp<=0){fx.explosion(x,y,z,true,1.5);audio.explosion(true);}
+        else audio.ui();
+        break;
+    }
+  }
+  pose(s,rig,dt){
+    const {m,trails,arcs}=rig;
+    m.visible=s.hp>0;
+    m.position.copy(s.pos);
+    const spin=s.rollTime?s.roll*(1-s.rollTime/.62)*Math.PI*2:0;
+    m.quaternion.copy(s.q);m.rotateZ(s.bank-spin);
+    arcs.visible=s.rollTime>0;
+    const boost=Math.max(0,s.speedFactor-1),brake=Math.max(0,1-s.speedFactor);
+    const d=m.userData;
+    animateAirframe(d,this.match.time*6,s.lock,boost,brake);
+    if(d.turbineRing)d.turbineRing.rotation.z+=dt*(5+boost*11);
+    for(const glow of d.engineGlows||[])glow.scale.setScalar(glow.userData.glowSize*(.92+.47*boost-.44*brake+.05*Math.cos(this.match.time*39)));
+    if(d.flapL)d.flapL.rotation.x=-.48*s.lift-.52*s.turn;
+    if(d.flapR)d.flapR.rotation.x=-.48*s.lift+.52*s.turn;
+    for(const wing of [d.wingL,d.wingR])if(wing)wing.rotation.z=(wing.userData.baseRotZ??.08)-boost*.18+brake*.16;
+    for(const t of trails){
+      t.mesh.visible=m.visible;
+      // World motion already advances the wake. Do not add the rail wind.
+      if(dt>0)t.update(dt,0,Math.max(boost,Math.abs(s.turn)));
+      t.uniforms.uOpacity.value=.42+.26*boost+(spin?.3:0);
+    }
+  }
+  update(dt){
+    const {pilot:p,ace:e,map,rounds}=this.match;
+    this.pose(p,this.models[0],dt);this.pose(e,this.models[1],dt);
+    for(const group of this.shots.values())group.used=0;
+    for(const b of rounds){
+      if(!b.live)continue;
+      const key=b.kind+b.owner.side;
+      if(!this.shots.has(key))this.shots.set(key,{used:0,list:[]});
+      const pool=this.shots.get(key);
+      let mesh=pool.list[pool.used++];
+      if(!mesh){
+        mesh=makeShot(b.kind,b.owner.side,this.tint);
+        pool.list.push(mesh);this.scene.add(mesh);
+      }
+      mesh.visible=true;
+      mesh.position.copy(b.pos);
+      mesh.quaternion.setFromUnitVectors(zAxis,v.copy(b.vel).normalize());
+      if(b.kind==='rocket')this.fx.missileTrail(b.pos.x,b.pos.y,b.pos.z,0xffab43,true);
+    }
+    for(const {list,used} of this.shots.values())for(let i=used;i<list.length;i++)list[i].visible=false;
+    const cam=this.camera;
+    cam.aspect=innerWidth/innerHeight;
+    const back=(31-2.9*(p.speedFactor-1))*Math.max(1,.65/cam.aspect);
+    v.copy(p.pos).addScaledVector(p.forward,-back).addScaledVector(p.up,6.4);
+    const wall=trace(map,p.pos,v,1.2);
+    cam.position.lerpVectors(p.pos,v,Math.max(.06,Math.min(1,wall-.035)));
+    // Between cliff faces, move through the hull into a clear nose view.
+    if(cam.position.distanceToSquared(p.pos)<12*12){
+      this.models[0].m.visible=false;
+      for(const trail of this.models[0].trails)trail.mesh.visible=false;
+    }
+    this.kick=Math.max(0,this.kick-dt);
+    cam.position.addScaledVector(p.right,this.kick*Math.sin(87*this.match.time)*3);
+    cam.quaternion.copy(p.q);
+    cam.rotateX(-.055);
+    cam.rotateZ(p.bank*.11);
+    cam.fov=65+8*(p.speedFactor-1);cam.updateProjectionMatrix();cam.updateMatrixWorld();
+    this.world.update(dt,cam,this.game._qualityIndex);
+    this.fx.update(dt,0);
+  }
+  draw(){
+    this.game.renderer.render(this.scene,this.camera);
+  }
+  dispose(){
+    const g=this.game;
+    g.scene.add(g.sceneryPool);
+    this.fx.clear();this.world?.dispose();
+    g._releaseEnvironment();
+    releaseTree(this.scene);this.scene.clear();
+    g.renderer.renderLists.dispose();
+    audio.updateEngine(1,0,false,false);audio.stopMusic();
+  }
+}

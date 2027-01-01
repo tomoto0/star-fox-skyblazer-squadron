@@ -1,4 +1,4 @@
-# Skyblazer Squadron · Fighter purchases and full game access
+# Skyblazer Squadron · Air Duel, fighter purchases and full game access
 
 ## What players buy
 
@@ -10,6 +10,10 @@ Waves 1–12 are free, including the Wave 12 boss. Once you win, the game saves 
 | JPY | ¥500 |
 | EUR | €4 |
 | GBP | £4 |
+
+### Air Duel battlefields
+
+Select **Air Duel** on the sortie screen. Azure Atoll is free. Each of Cascade Labyrinth, Ember Crown and Periapsis Drift is a separate, permanent unlock for the signed-in pilot. A single arena costs **US$1.49 / ¥150 / €1.19 / £1.19**. A campaign purchase and a fighter purchase each have their own entitlements. Choose an arena to sign in, purchase or check a pending payment. To restore it on another device, sign in with the same pilot account.
 
 ### Individual fighters
 
@@ -49,11 +53,11 @@ Register `/api/stripe/webhook` on the public server as the Stripe endpoint. Use 
 | `checkout.session.async_payment_failed` | Mark an unsettled order as failed and allow another attempt. |
 | `checkout.session.expired` | Expire an unsettled order and allow another attempt. |
 
-The signed-in session identifies the buyer. Players choose their currency. The server maps the fighter ID to a product and price in [server/products.mjs](server/products.mjs). Amounts are in minor units, including whole yen. Requests without a fighter ID select the campaign. Each session has a pilot ID, order ID, SKU and, for fighter orders, the fighter ID in its metadata. Checkout uses `locale=en`, `mode=payment` and quantity one. Neither `/?checkout=return` nor `/?checkout=cancel` grants access.
+The signed-in session identifies the buyer. Players choose their currency. The server maps the fighter or arena ID to a product and price in [server/products.mjs](server/products.mjs). Amounts are in minor units, including whole yen. Omit both IDs to buy the campaign. The server rejects requests that specify both. Each session carries a pilot ID, order ID, SKU and the applicable fighter or arena ID in its metadata. Checkout uses `locale=en`, `mode=payment` and quantity one. Neither `/?checkout=return` nor `/?checkout=cancel` grants access.
 
 Orders are independent per pilot and product. A retry reuses the same Stripe idempotency key. To switch currencies the server first expires the previous unpaid Checkout Session. After returning from Checkout, sign in on the same account to resume or choose **Close unpaid order** to free that fighter for SC or a gift. A pending payment must settle first. After a connection error retry the same order and currency. If payment is delayed, use **Check payment status** or reopen the hangar later.
 
-The server verifies the signature and checks the environment, order ID, session ID, user ID, SKU, amount, currency and payment state. It records the event ID, settles the order and grants access in one transaction. A paid fighter order adds only that ID to `sky_careers.progress.ships`. A campaign payment sets `sky_pilots.unlocked`. Repeated or out-of-order notifications cannot duplicate or reverse a settled purchase. For a long delay, compare the Stripe event delivery history with `sky_orders` and resend any missing notifications.
+The server verifies the signature and checks the environment, order ID, session ID, user ID, SKU, amount, currency and payment state. It records the event ID, settles the order and grants access in one transaction. A paid fighter order adds only that ID to `sky_careers.progress.ships`. A campaign payment sets `sky_pilots.unlocked`. Each paid arena is identified by a `sky_orders` row with the matching pilot, `state='paid'` and SKU `skyblazer-arena-{cascade|ember|drift}-v1`. Existing installations can use the same order table. Repeated or out-of-order notifications cannot duplicate or reverse a settled purchase. For a long delay, compare the Stripe event delivery history with `sky_orders` and resend any missing notifications.
 
 See Stripe’s guides to [Checkout fulfillment](https://docs.stripe.com/checkout/fulfillment), [signature verification](https://docs.stripe.com/webhooks/signature) and [Checkout Session parameters](https://docs.stripe.com/api/checkout/sessions/create).
 
@@ -61,6 +65,7 @@ See Stripe’s guides to [Checkout fulfillment](https://docs.stripe.com/checkout
 
 - `sky_pilots` stores a username, an individually salted scrypt hash, full game access, the latest checkpoint and a revision number. Sessions last 30 days. `sky_sessions` stores a hash of the cookie value. HTTPS sessions use Secure, HttpOnly and SameSite=Lax.
 - `/api/play.js` serves the appropriate game bundle for the session. The free version excludes code marked `fullGame:`. Both bundles exclude `serverOnly:` encounter scripts. The server checks access again at `/api/waves/{number}` when starting each wave from 13 through 26.
+- The two store bundles include Azure Atoll and previews of all four arenas. On each paid launch or rematch, `GET /api/arenas/{id}` checks the signed-in pilot against the order ledger before returning that layout with private, no-store caching. The static build has Azure Atoll only. Air Duel results are local and independent of campaign saves and world scores.
 - Server access controls cover game delivery. Manage public Git history and previously distributed assets separately. Flight controls and scoring run in the browser. The server checks access and validates checkpoint data.
 
 ## Pilot rewards and rankings

@@ -83,8 +83,8 @@ export class SortieMenu {
     $('mode-ace').classList.toggle('hidden', !unlocked);
     $('mode-screen').classList.toggle('has-save', !!this.selected);
     $('mode-help').textContent = this.selected
-      ? 'A NEW FLIGHT OR DEFEAT ERASES THIS CHECKPOINT'
-      : 'ONE LIFE  ·  DEFEAT SENDS YOU BACK TO WAVE 1';
+      ? 'NEW GAME OR CAMPAIGN DEFEAT ERASES THIS SAVE · AIR DUEL KEEPS IT'
+      : 'CAMPAIGN · ONE LIFE · DEFEAT SENDS YOU BACK TO WAVE 1';
     $('title-screen').inert = true;
     $('mode-screen').classList.remove('hidden');
     if (this.selected) this._showSavedFlight(this.selected);

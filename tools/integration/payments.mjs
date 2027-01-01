@@ -31,8 +31,9 @@ test('MySQL, account restore, Checkout and signed event delivery', async t=>{
     assert.equal(options.metadata.userId,options.client_reference_id);
     assert.equal(options.metadata.orderId,key);
     assert.equal(options.adaptive_pricing.enabled,false);
-    const ship=options.metadata.fighter, suffix=ship?'&fighter='+ship:'';
-    assert.equal(options.metadata.sku,ship?'skyblazer-fighter-'+ship+'-v1':'skyblazer-full-v1');
+    const ship=options.metadata.fighter,arena=options.metadata.arena;
+    const suffix=arena?'&arena='+arena:ship?'&fighter='+ship:'';
+    assert.equal(options.metadata.sku,arena?'skyblazer-arena-'+arena+'-v1':ship?'skyblazer-fighter-'+ship+'-v1':'skyblazer-full-v1');
     assert.equal(options.success_url,origin+'/?checkout=return'+suffix);
     assert.equal(options.cancel_url,origin+'/?checkout=cancel'+suffix);
     assert.equal(options.line_items[0].quantity,1);
@@ -175,6 +176,43 @@ test('MySQL, account restore, Checkout and signed event delivery', async t=>{
   assert.equal((await post('logout',{},second)).status,200);
   assert.equal((await get('waves/26',second)).status,401);
   assert.equal((await get('waves/26',cookie)).status,200);
+
+  await t.test('Air Duel orders restore one arena without granting a campaign or a fighter',async()=>{
+    const sign={...credentials,username:'a'+credentials.username};
+    const user=cookieOf(await post('register',sign)),account=await status(user);
+    const pay=(arena,params={})=>post('checkout',{arena,pilotId:account.pilot.id,currency:'jpy',consent:true,...params},user);
+    assert.equal((await get('arenas/cascade')).status,401);
+    assert.equal((await get('arenas/cascade',cookie)).status,403);
+    assert.equal((await pay('atoll')).status,400);
+    assert.equal((await pay('cascade',{fighter:'titan'})).status,400);
+    for(const arena of ['cascade','ember','drift']){
+      const path='arenas/'+arena;
+      const [a,b]=await Promise.all([pay(arena),pay(arena)]);
+      const order=await a.json();
+      assert.deepEqual(order,await b.json());
+      const item=sessions.get(order.url.split('/').pop());
+      assert.equal(item.amount_total,150);
+      assert.equal((await get(path,user)).status,403);
+      const deliver=fields=>event({...item,status:'complete',payment_status:'paid',...fields});
+      assert.equal((await webhook(deliver({payment_status:'unpaid'}))).status,200);
+      assert.equal((await get(path,user)).status,403);
+      const paid=deliver({});
+      assert.equal((await webhook(paid)).status,200);
+      assert.equal((await webhook(paid)).status,200);
+      assert.deepEqual(await (await pay(arena)).json(),{owned:true});
+      const fresh=cookieOf(await post('login',sign));
+      assert.equal((await status(fresh)).arenas[arena].state,'paid');
+      const level=await get(path,fresh);
+      assert.match(level.headers.get('cache-control'),/no-store/);
+      const map=await level.json();
+      assert.equal(map.id,arena);assert(map.rocks.length>10);
+      assert.equal((await get(path,other)).status,403);
+      assert.equal((await get('waves/13',fresh)).status,403);
+    }
+    const after=await status(user);
+    assert.equal(after.pilot.unlocked,false);
+    assert.equal(after.pilot.revision,account.pilot.revision);
+  });
 
   await t.test('A full game owner can still buy a different fighter. An open order reserves only that fighter.',async()=>{
     const buyer=cookieOf(await post('register',{...credentials,username:'p'+credentials.username}));

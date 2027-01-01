@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { transaction, RequestError } from './store.mjs';
 import { freshCareer } from '../src/game/career.mjs';
-import { productFor, productBySku, activeOrders } from './products.mjs';
+import { productFor, productBySku, activeOrders, arenaProduct } from './products.mjs';
 
 const CONSENT = 'immediate-v1';
 const readCareer=row=>typeof row?.progress==='string' ? JSON.parse(row.progress) : row?.progress ?? freshCareer();
@@ -34,10 +34,11 @@ export async function cancelFighterOrder(db,stripe,pilot,{fighter,orderId}) {
 }
 
 export async function checkout(db, stripe, origin, pilot, input) {
-  const {currency,consent,fighter}=input;
-  const product=productFor(fighter);
-  if (!product) throw new RequestError(400,'Select an available fighter.');
-  if (!product.id && pilot.unlocked) return {unlocked:true};
+  const {currency,consent,fighter,arena}=input;
+  if(arena!==undefined && fighter!==undefined)throw new RequestError(400,'Choose one product.');
+  const product=arena===undefined?productFor(fighter):arenaProduct(arena);
+  if (!product) throw new RequestError(400,'Select an available product.');
+  if (!product.id && !product.arena && pilot.unlocked) return {unlocked:true};
   if (typeof currency !== 'string' || !Object.hasOwn(product.prices,currency) || consent !== true) {
     throw new RequestError(400,'Select a currency and confirm immediate delivery.');
   }
@@ -49,16 +50,20 @@ export async function checkout(db, stripe, origin, pilot, input) {
     if (ship) {
       const [[row]]=await conn.execute('SELECT progress FROM sky_careers WHERE pilot=? FOR UPDATE',[pilot.id]);
       if (readCareer(row).ships.includes(ship)) return null;
-    } else if (user.unlocked) return null;
-    const [[open]]=await conn.execute(
-      'SELECT * FROM sky_orders WHERE pilot=? AND sku=? AND '+activeOrders+' LIMIT 1 FOR UPDATE',[pilot.id,sku]);
-    if (open) return open;
+    } else if (!arena && user.unlocked) return null;
+    // All order creation and fulfillment serialize on the pilot above.
+    // A secondary-index range lock here would compete with the independent
+    // session update by primary key, even across different products.
+    const [[existing]]=await conn.execute(
+      "SELECT * FROM sky_orders WHERE pilot=? AND sku=? AND (state='paid' OR "+activeOrders+
+      ") ORDER BY state='paid' DESC LIMIT 1",[pilot.id,sku]);
+    if (existing) return existing.state==='paid' ? null : existing;
     const id=randomUUID();
     await conn.execute("INSERT INTO sky_orders (id,pilot,sku,currency,amount,consent_version,state) VALUES (?,?,?,?,?,?,'creating')",
       [id,pilot.id,sku,currency,amount,CONSENT]);
     return {id,currency,state:'creating',amount};
   });
-  if (!order) return ship ? {owned:true} : {unlocked:true};
+  if (!order) return ship || arena ? {owned:true} : {unlocked:true};
   if (order.state==='pending') return waiting;
   if (order.currency!==currency) {
     if (!order.stripe_session) throw new RequestError(409,'Resume the existing checkout in '+order.currency.toUpperCase()+'.');
@@ -72,13 +77,13 @@ export async function checkout(db, stripe, origin, pilot, input) {
     await db.execute("UPDATE sky_orders SET state='expired',checkout_url=NULL WHERE id=? AND state='open'",[order.id]);
     return checkout(db,stripe,origin,pilot,input);
   }
-  const suffix=ship?'&fighter='+ship:'';
-  const description=ship?'Permanent fighter for this pilot account · Campaign sold separately':
+  const suffix=arena?'&arena='+arena:ship?'&fighter='+ship:'';
+  const description=arena?'Permanent access to one Air Duel arena · Campaign and other arenas sold separately':ship?'Permanent fighter for this pilot account · Campaign sold separately':
     'Waves 13–26 · One-time purchase · No subscription';
   const options={
     mode:'payment', locale:'en', client_reference_id:pilot.id,
     integration_identifier:'skyblazer_mqxkplta',
-    metadata:{sku, userId:pilot.id, orderId:order.id,...(ship?{fighter:ship}:{})},
+    metadata:{sku, userId:pilot.id, orderId:order.id,...(ship?{fighter:ship}:arena?{arena}:{})},
     adaptive_pricing:{enabled:false},
     line_items:[{quantity:1,price_data:{currency,unit_amount:order.amount,
       product_data:{name:'Skyblazer Squadron • '+product.name,description}}}],
@@ -124,6 +129,7 @@ export async function fulfill(db, stripe, secret, live, raw, signature) {
     const [[row]]=product.id ? await conn.execute('SELECT progress FROM sky_careers WHERE pilot=? FOR UPDATE',[id]) : [[]];
     const [[order]] = await conn.execute('SELECT * FROM sky_orders WHERE id=? FOR UPDATE',[session.metadata.orderId]);
     if (!pilot || !order || order.sku!==product.sku || product.id!==session.metadata.fighter ||
+        product.arena!==session.metadata.arena ||
         order.stripe_session !== session.id || order.pilot !== session.client_reference_id ||
         order.pilot !== session.metadata.userId || order.currency !== session.currency ||
         order.amount !== session.amount_total || order.amount !== product.prices[order.currency]) {
@@ -139,7 +145,7 @@ export async function fulfill(db, stripe, secret, live, raw, signature) {
       : event.type.endsWith('failed') ? 'failed' : 'pending';
     if (state === 'pending' && ['expired','failed'].includes(order.state)) return;
     await conn.execute('UPDATE sky_orders SET state=?,checkout_url=NULL WHERE id=?',[state,order.id]);
-    if (!paid) return;
+    if (!paid || product.arena) return;
     if (!product.id) {
       await conn.execute('UPDATE sky_pilots SET unlocked=1 WHERE id=?',[order.pilot]);
       return;

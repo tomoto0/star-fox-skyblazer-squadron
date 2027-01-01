@@ -1,3 +1,4 @@
+import { arenas } from '../src/duel/arenas.mjs';
 import { shipById } from '../src/game/career.mjs';
 
 // Amounts are integers in the smallest unit of each currency. The browser
@@ -14,9 +15,28 @@ export const fighterPrices={
 const fighters=new Map(Object.entries(fighterPrices).map(([id,prices])=>[id,{
   id,sku:'skyblazer-fighter-'+id+'-v1',name:shipById(id).name,prices,
 }]));
-const products=new Map([campaign,...fighters.values()].map(p=>[p.sku,p]));
+export const arenaPrices={usd:149,jpy:150,eur:119,gbp:119};
+const maps=new Map(arenas.slice(1).map(({id,name})=>[id,{
+  arena:id,sku:'skyblazer-arena-'+id+'-v1',name:'Air Duel · '+name,prices:arenaPrices,
+}]));
+export const arenaProduct=id=>maps.get(id);
+const products=new Map([campaign,...maps.values(),...fighters.values()].map(p=>[p.sku,p]));
 export const productFor=id=>id===undefined ? campaign : fighters.get(id);
 export const productBySku=sku=>products.get(sku);
+// sky_orders is the entitlement ledger. Only a signed payment can set
+// state=paid. Never copy these rights from a local save or career payload.
+export async function arenaAccess(conn,pilot) {
+  if(!pilot)return {};
+  const [rows]=await conn.execute(
+    "SELECT sku,state,currency FROM sky_orders WHERE pilot=? AND sku LIKE 'skyblazer-arena-%' AND state IN ('paid','open','pending','creating')",[pilot.id]);
+  const owned={};
+  for(const {sku,state,currency} of rows){
+    const id=productBySku(sku)?.arena;
+    if(id && owned[id]?.state!=='paid')owned[id]={state,currency};
+  }
+  return owned;
+}
+
 export const activeOrders="state IN ('creating','open','pending')";
 
 // Do not expose Stripe URLs or session identifiers to other browser tabs.

@@ -1,3 +1,5 @@
+import { ArenaShop } from './arenaShop.mjs';
+import { arenaById } from '../duel/arenas.mjs';
 import { FighterShop } from './fighterShop.mjs';
 import { LocalCheckpointRepository, validCheckpoint } from '../game/checkpoints.js';
 
@@ -58,6 +60,7 @@ export class FlightAccess {
     this.panel = $('access-panel');
     this.currency = localCurrency();
     this.shop = new FighterShop(this,request);
+    this.arenaShop=new ArenaShop(this,request);
   }
 
   async attach(game) {
@@ -85,6 +88,11 @@ export class FlightAccess {
     if (!status && !query.has('resume')) return;
     history.replaceState(null,'',location.pathname);
     await game.sortie.loading;
+    const arena=query.get('arena');
+    if(arenaById(arena) && arena!=='atoll'){
+      game.duel.open(arena);
+      return this.arenaShop.open(arena,status);
+    }
     if (query.has('fighter')) return this.shop.restore(query.get('fighter'),status);
     this.atGate = true;
     if (this.full) return this.resume();
@@ -158,7 +166,9 @@ export class FlightAccess {
     if (this.busy) return;
     clearTimeout(this.timer);
     this.panel.close();
+    const arena=this.afterLogin?.includes('&arena=') && this.game.duel?.arena;
     this.afterLogin=null;
+    if(arena && !this.needsReload)return this.game.duel.open(arena);
     if (this.needsReload) return location.replace('/');
     this.game._quitToTitle();
     this.atGate = false;
@@ -191,6 +201,15 @@ export class FlightAccess {
     $('access-close').onclick = $('access-exit').onclick = () => this.close();
     $('access-message').textContent = message;
     if (!this.panel.open) this.panel.showModal();
+    if(this.afterLogin?.includes('&arena=')){
+      const map=arenaById(this.game.duel.arena);
+      const art=this.panel.querySelector('.flight-art');
+      art.style.backgroundImage="linear-gradient(180deg,#06122ad9,transparent 39%,#06122aef 94%),url('./assets/ui/arenas/"+map.id+".jpg')";
+      const route=this.panel.querySelector('.flight-route');
+      route.innerHTML='<div>AIR DUEL</div><strong>1 vs 1</strong><span>ONE PILOT ACCOUNT • RESTORE ON SIGN-IN</span>';
+      for(const id of ['access-exit','access-close'])$(id).setAttribute('aria-label','Back to Air Duel');
+      $('access-exit').textContent='Back to Air Duel';
+    }
     this.panel.scrollTop = 0;
     $('access-title').focus({preventScroll:true});
   }
@@ -217,7 +236,7 @@ export class FlightAccess {
   auth(register=false,message='') {
     const heading = register ? 'Create your pilot ID' : 'Sign in to fly';
     this.draw(this.atGate?'WAVE 12 COMPLETE  /  FULL GAME':'PILOT ACCOUNT',heading,`
-      <p>${this.afterLogin ? 'Sign in to add a fighter to your hangar. Already own it? Use the same pilot account to restore your fleet.' : this.atGate ? 'You cleared Wave 12. Sign in or create an account to save your flight and unlock Waves 13–26 with a one-time purchase.'
+      <p>${this.afterLogin?.includes('&arena=')?'Sign in to buy an Air Duel battlefield or restore your previously unlocked arenas.':this.afterLogin ? 'Sign in to add a fighter to your hangar. Already own it? Use the same pilot account to restore your fleet.' : this.atGate ? 'You cleared Wave 12. Sign in or create an account to save your flight and unlock Waves 13–26 with a one-time purchase.'
         : 'Collect daily Star Credits, earn medals and keep your fleet and checkpoint across devices.'}</p>
       <form id="access-auth" novalidate>
         <label>Username<input autocomplete="username" name="username" autocapitalize="none" spellcheck="false" pattern="[a-zA-Z0-9_\\-]{3,24}" maxlength="24" required placeholder="${register?'3–24 letters, numbers, _ or -':'Pilot username'}"></label>
@@ -246,7 +265,7 @@ export class FlightAccess {
         if (!pilot) throw new Error();
         this.needsReload = true;
         const destination=this.atGate?'/?resume=1':this.afterLogin || '/?pilot=1';
-        const row = this.atGate ? this.row : this.game.sortie.selected;
+        const row = this.afterLogin?.includes('&arena=') ? null : this.atGate ? this.row : this.game.sortie.selected;
         // Never overwrite a later cloud flight with a guest save during restore.
         if (row && validCheckpoint(row) && (pilot.unlocked || (row.clearedWave<=12 && row.mode==='standard')) &&
             (!pilot.checkpoint || (this.atGate && pilot.checkpoint.clearedWave < row.clearedWave))) {

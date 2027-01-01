@@ -1,7 +1,8 @@
 import { careerAction, worldBoard } from './career.mjs';
 import { RequestError, identify, sessionKey, SESSION_SECONDS, signIn, saveProgress } from './store.mjs';
 import { checkout, cancelFighterOrder, fulfill } from './checkout.mjs';
-import { fighterPrices, FULL_SKU } from './products.mjs';
+import { paidArena } from './arenas.mjs';
+import { fighterPrices, FULL_SKU, arenaAccess, arenaPrices } from './products.mjs';
 import { WAVES, FINAL_WAVE } from '../src/game/waves.js';
 
 function json(res, status, payload) {
@@ -63,7 +64,16 @@ export function createAPI({db, stripe, secret, live=false, origin}) {
           pending = order?.state === 'pending';
           retryPayment = order?.state === 'failed' || order?.state === 'expired';
         }
-        return json(res,200,{pilot, pending, retryPayment, accounts:!!db, checkout:available,fighterPrices:available?fighterPrices:undefined});
+        return json(res,200,{pilot, pending, retryPayment, arenaPrices, arenas:await arenaAccess(db,pilot), accounts:!!db, checkout:available,fighterPrices:available?fighterPrices:undefined});
+      }
+      if (get && path.startsWith('/api/arenas/')) {
+        const id=path.slice('/api/arenas/'.length);
+        const pilot=await identify(db,req);
+        if(!pilot)throw new RequestError(401,'Sign in to fly this arena.');
+        const rights=await arenaAccess(db,pilot);
+        if(rights[id]?.state!=='paid')throw new RequestError(403,'Unlock this arena first.');
+        res.setHeader('Cache-Control','private, no-store');
+        return json(res,200,paidArena(id));
       }
       if (get && /^\/api\/waves\/(1[3-9]|2[0-6])$/.test(path)) {
         const pilot = await identify(db,req);

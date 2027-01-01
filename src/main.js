@@ -1,3 +1,4 @@
+import { AirDuel } from './duel/controller.mjs';
 import { PilotCareer } from './ui/career.js';
 import { Game } from './game/game.js';
 
@@ -15,6 +16,7 @@ const game = new Game(canvas, { access, checkpointRepository:access?.repository 
 document.getElementById('mode-screen').append(document.querySelector('.install-tip').cloneNode(true));
 document.getElementById('app').inert = false;
 career.attach(game);
+game.duel=new AirDuel(game);
 access?.attach(game);
 if (selectFlight) game._showModeSelect(true);
 

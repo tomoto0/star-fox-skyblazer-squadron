@@ -763,6 +763,13 @@ const LIQUID_MATS = {
 };
 const FLUID_MATS = [...Object.values(WATER_MATS), ...Object.values(LIQUID_MATS)];
 
+// Shared shader and sky bindings. Only one flight scene runs at a time.
+export function arenaFluid(zone) {
+  const mat=WATER_MATS[zone]||LIQUID_MATS[zone];
+  mat.uniforms.uScroll.value=0;
+  return mat;
+}
+
 function fluidRibbon(width, length, material, y = 0.7) {
   const lava = material === LIQUID_MATS.ember;
   const { surface, shore } = basin(width, length, lava);

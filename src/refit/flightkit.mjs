@@ -19,7 +19,13 @@ export function flightKit(wing,body,trim){
   palette[9].setHex(trim);
   const meshes=new Map();
   return function mount(parent,name,x,y,z,side=1){
-    if(!meshes.has(name))meshes.set(name,paintedMesh(parts[name]??flightworks[name]??precision[name],palette));
+    if(!meshes.has(name)){
+      const geo=paintedMesh(parts[name]??flightworks[name]??precision[name],palette);
+      // The two articulated nozzles bypass fuseSkin. They share one
+      // airframe-local buffer, released once when that aircraft retires.
+      if(name==='Vector')geo.userData.shared=false;
+      meshes.set(name,geo);
+    }
     const m=new T.Mesh(meshes.get(name),finish);
     m.name=name;
     m.position.set(x,y,z);

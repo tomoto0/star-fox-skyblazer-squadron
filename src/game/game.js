@@ -31,7 +31,7 @@ import { Sky } from '../world/sky.js';
 import { Terrain } from '../world/terrain.js';
 import { Props } from '../world/props.js';
 import { Atmosphere } from '../world/atmosphere.js';
-import { WAVE_ZONE } from '../world/palettes.js';
+import { WAVE_ZONE, ZONES } from '../world/palettes.js';
 import { Player, PLAYER_Z } from '../entities/player.js';
 import { Projectiles } from '../entities/projectiles.js';
 import { Enemies } from '../entities/enemies.js';
@@ -113,7 +113,11 @@ export class Game {
 
     /* ---------- systems ---------- */
     this.input = new Input(canvas);
-    this.sky = new Sky(this.scene);
+    // Reparent these shared pools as a unit for free flight. They contain
+    // no campaign actors, checkpoints or scroll state.
+    this.sceneryPool=new THREE.Group();
+    this.scene.add(this.sceneryPool);
+    this.sky = new Sky(this.sceneryPool);
     this.terrain = new Terrain(this.scene);
     this.waterMirror = new WaterMirror();
     this.terrain.reflectSky(this.sky.uniforms);
@@ -121,7 +125,7 @@ export class Game {
     this.outposts = new Outposts();
     this.props = new Props(this.scene, this);
     this.atmosphere = new Atmosphere(this.scene);
-    this.particles = new Particles(this.scene);
+    this.particles = new Particles(this.sceneryPool);
     this.debris = new Debris(this.scene);
     this.damageFX = new DamageEffects(this,audio.damage,PLAYER_Z);
     this.player = new Player(this.scene);
@@ -289,16 +293,22 @@ export class Game {
 
   /** Auto-pause active gameplay if the player switches browser tabs */
   onTabHidden() {
+    if(this.state==='duel')this.duel.pause();
     if (this.state === 'playing' && !this.paused) this._togglePause();
   }
   onContextLost() {
+    if(this.state==='duel')this.duel.pause();
     this.hud.setContextLost(true);
     if (this.state === 'playing' && !this.paused) this._togglePause();
   }
   onContextRestored() {
     this.hud.setContextLost(false);
     this._releaseEnvironment();
-    if (this.zone) this._applyEnv(this.zone);
+    if(this.duel?.view){
+      const view=this.duel.view,base=view.match.map.base;
+      this._applyEnv(ZONES[base==='space'?'dune':base]);
+      view.scene.environment=this.scene.environment;
+    }else if (this.zone) this._applyEnv(this.zone);
     this._syncGraphicsMode(true);
   }
 
@@ -326,13 +336,14 @@ export class Game {
       this.sortie.loading.then(() => { if (this.state === 'title') this._showModeSelect(fromOpening); });
       return;
     }
-    if (!fromOpening && !this.sortie.selected && !this.progress.afterburnerUnlocked) return this.startGame('standard');
+    // Air Duel remains selectable even on a fresh profile.
     this.state = 'mode';
     this.sortie.open(this.progress.afterburnerUnlocked);
     audio.ui();
   }
   async _chooseMode(mode) {
     if (this.state !== 'mode') return;
+    if(mode==='duel')return this.duel.open();
     const save = mode === 'continue' ? this.sortie.selected : null;
     if (!save && mode !== 'standard' &&
         !(mode === 'afterburner' && this.progress.afterburnerUnlocked)) return;
@@ -1093,6 +1104,7 @@ export class Game {
     });
     addEventListener('keydown', (e) => {
       if (this.exitDialog.open) return;
+      if(this.state==='duel')return this.duel.key(e);
       if (this.state === 'access' || this.state === 'loading') return;
       if (this.state === 'movie') {
         if (e.repeat) { e.preventDefault(); return; }
@@ -1116,6 +1128,7 @@ export class Game {
         if (e.code === 'Escape') this._cancelMode();
         else if (e.code === 'Digit1') this._chooseMode('standard');
         else if (e.code === 'Digit2') this._chooseMode('afterburner');
+        else if (e.code === 'Digit3') this._chooseMode('duel');
         else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
           const cards = [...document.querySelectorAll('#mode-screen .mode-card:not(.hidden)')];
           const step = e.code === 'ArrowLeft' ? -1 : 1;
@@ -2545,6 +2558,12 @@ export class Game {
     if (!Number.isFinite(rawDt) || rawDt < 0) rawDt = 1 / 60;
     this._frameNum++;
     this.input.pollGamepad();
+    if(this.state==='duel'){
+      if(this.duel.live)this._updatePerformance(rawDt);
+      this.duel.update(rawDt);
+      this.input.endFrame();
+      return;
+    }
     this._navigateCards();
     if (this.input.justPressed('GamepadPause') && (this.state === 'playing' || this.paused || this.state === 'options')) {
       this._togglePause();
@@ -2881,6 +2900,7 @@ export class Game {
   }
 
   render() {
+    if(this.state==='duel')return this.duel.view?.draw();
     // The pause controls are HTML. A resize, quality change or restored
     // WebGL context invalidates the still frame via _resizeBloom.
     if (!this.zone || this.state === 'title' || this.state === 'mode' || this.state === 'options' ||

@@ -2,7 +2,7 @@
 
 ![Skyblazer Squadron](assets/og/skyblazer_og.jpg)
 
-Three.js で動く 3D レールシューティング。VEGA、NOVA、KIT と一緒に、10 地域にまたがる全 26 Wave を飛びます。ボス戦は Wave 3、6、9、12、14、16、18、21、26 です。
+Three.js で動く 3D シューティング。キャンペーンと、自由飛行でライバル機を追う Air Duel を収録しています。キャンペーンでは VEGA、NOVA、KIT と一緒に、10 地域にまたがる全 26 Wave を飛びます。ボス戦は Wave 3、6、9、12、14、16、18、21、26 です。
 
 ## 遊ぶ
 
@@ -16,6 +16,23 @@ Three.js で動く 3D レールシューティング。VEGA、NOVA、KIT と一�
 | Node.js / Manus | Waves 1–12 are free. A one-time purchase unlocks Waves 13–26. | ゲストはブラウザ内。サインイン時はアカウントに保存 |
 
 iPhone では Safari で開き、共有メニューから「ホーム画面に追加」を選びます。[Apple の操作案内](https://support.apple.com/guide/iphone/open-as-web-app-iphea86e5236/ios) も参照できます。
+
+### Air Duel
+
+**Select Sortie → Air Duel**（キー 3）から戦場、所有機体、THORNE の腕前（Cadet / Pilot / Ace）を選びます。加速して追い、減速して背後を取り、旋回や宙返りを使って相手の射線から抜けます。レーダーの上は自機の前方、数字は翼を基準にした相手との高低差です。岩陰でロックが切れたら、最後に見えた方向を薄い矢印で示します。
+
+| Battlefield | Flight tip | Access |
+| --- | --- | --- |
+| Azure Atoll | Brake between the sea stacks to force an overshoot. | Free |
+| Cascade Labyrinth | Change direction under the waterfall arch. | Single arena |
+| Ember Crown | Dive under a basalt bridge and loop above the rim. | Single arena |
+| Periapsis Drift | Use the orbital dock and asteroid belt to change planes. | Single arena |
+
+**Node.js / Manus** · Each additional battlefield costs US$1.49, ¥150, €1.19 or £1.19 once. Sign in with the same pilot account to restore your purchases. The campaign and fighters are separate. See [Payments](PAYMENTS.md).
+
+1 試合 180 秒、回復なし。撃墜するか、時間切れ時のシールド残率で勝敗が決まります。同率なら 30 秒間の延長戦で、先にダメージを受けた側が負けます。同時撃墜または延長時間切れは引き分けです。**Rematch** で同じ条件のまま再戦できます。最短勝利タイムはアカウント、戦場、難易度ごとにブラウザへ保存します。
+
+Air Duel の戦績は SC やキャンペーンの世界順位に影響しません。撃墜や **Leave duel** でもキャンペーンの中断データは残ります。以下の Wave に関する離脱、機体強化、僚機の説明はキャンペーン専用です。
 
 ### 操作
 
@@ -123,6 +140,7 @@ The [store bundler](server/bundles.mjs) strips `serverOnly:` from both browser b
 | 目的 | 主なファイル |
 | --- | --- |
 | 起動、画面、セーブ | [映像](opening.js)・[起動](src/main.js)・[出撃メニュー](src/ui/sortie.js)・[保存形式](src/game/checkpoints.js) |
+| Air Duel | [操縦・衝突](src/duel/flight.mjs)・[対戦](src/duel/match.mjs)・[CPU](src/duel/ace.mjs)・[地形](src/duel/landscape.mjs)・[追加戦場](server/arenas.mjs)・[購入画面](src/ui/arenaShop.mjs) |
 | Pilot HQ・ランキング | [報酬と性能](src/game/career.mjs)・[表示](src/ui/pilotDesk.js)・[同期](src/ui/career.js)・[機体](src/refit/advancedFleet.mjs)・[MySQL](server/career.mjs) |
 | 進行、敵、衝突 | [ゲーム本体](src/game/game.js)・[Wave 台本](src/game/waves.js)・[機体とボス](src/entities/)・[接触判定](src/game/contact.mjs) |
 | 僚機 | [行動と救援](src/entities/wingmates.js)・[照準と被弾](src/game/support.mjs)・[機体別の装備](src/refit/wingEquipment.mjs) |
@@ -149,6 +167,8 @@ The [store bundler](server/bundles.mjs) strips `serverOnly:` from both browser b
 ```sh
 npm test
 ```
+
+Air Duel は `node tools/duel-sweep.mjs` で 4 戦場 × 6 機種 × 3 難易度を自動試走できます。`--json` を付けると試合時間、初撃、最長の交戦間隔、見失った時間、衝突数、命中数が取得できます。相手の位置を参照する検証用の自動操縦なので、勝率は人間のプレイヤーの勝率とは異なります。
 
 ブラウザではオープニングの再生・スキップ、出撃、離脱のキャンセルと確定を確認します。両ビルドの Wave 12 クリア後の挙動が異なる点に注意してください。負荷は Flight Options の Performance HUD とブラウザの Performance パネルで確認できます。
 

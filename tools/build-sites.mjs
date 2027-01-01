@@ -66,7 +66,7 @@ async function ship(source,target) {
   await writeFile(target,JSON.stringify(model));
 }
 
-const paths=['css/style.css','css/career.css','opening.js','THIRD_PARTY_ASSETS.md','assets/CREDITS_ASSETPACK.txt'];
+const paths=['css/style.css','css/duel.css','css/career.css','opening.js','THIRD_PARTY_ASSETS.md','assets/CREDITS_ASSETPACK.txt'];
 for(const name of await readdir(join(root,'assets'),{recursive:true})){
   if (/^(?:audio|models|particles|ui|fonts|skyboxes|textures|video)\/.*\.(?:svg|mp3|m4a|wav|ogg|png|jpg|glb|gltf|woff2|hdr|mp4|txt)$/i.test(name)
       || /^(?:kenney_[^/]+\/License\.txt|concept\/[^/]+\.jpg|og\/skyblazer_og\.jpg)$/.test(name)) paths.push('assets/'+name);

@@ -70,7 +70,7 @@
   -webkit-user-select:text; user-select:text;
 }
 #access-auth input::placeholder { color:#849ab9; }
-#access-order fieldset { margin-top:22px; border:0; min-width:0; }
+#access-order fieldset,#duel-order fieldset { margin-top:22px; border:0; min-width:0; }
 .flight-prices { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }
 .flight-prices label { position:relative; cursor:pointer; }
 .flight-prices input { position:absolute; width:1px; height:1px; opacity:0; }
@@ -131,7 +131,7 @@
   .flight-brand b { display:none; }
   .flight-route strong { font-size:43px; }
   .flight-prices span { padding:6px 0; }
-  .flight-form p,.flight-form form#access-auth label,#access-order fieldset,.flight-link.exit,.flight-primary,.flight-consent { margin-top:9px; }
+  .flight-form p,.flight-form form#access-auth label,#access-order fieldset,#duel-order fieldset,.flight-link.exit,.flight-primary,.flight-consent { margin-top:9px; }
   .flight-form .flight-link { padding:5px 0; }
   .flight-consent { font-size:12px; }
   .flight-primary { padding:11px; }

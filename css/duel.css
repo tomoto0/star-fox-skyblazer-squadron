@@ -1,0 +1,128 @@
+/* Air Duel uses the same Exo instruments and warm signal colours as the campaign. */
+#mode-duel {border-color:#79e6ff; background:linear-gradient(100deg,#042138ee,#05183065),url('../assets/ui/arenas/atoll.jpg') center / cover}
+#mode-duel .mode-key{background:#79e6ff;color:#09192e}
+#mode-screen.has-save:has(#mode-ace:not(.hidden)) .mode-cards {grid-template-columns:repeat(3,minmax(0,1fr));width:min(940px,94vw)}
+#mode-screen .mode-name{overflow-wrap:anywhere}
+#air-duel{position:absolute;inset:0;z-index:18;color:#eef8ff;font:600 1rem/1.4 Nunito,sans-serif;
+  --ice:#82edff;--line:#82b6d754;--sun:#ffce72;--slate:#a8c8dd;pointer-events:none}
+#air-duel button{font:700 .94rem 'Exo 2',sans-serif;letter-spacing:.015em;color:inherit;
+  background:#0e233bec;border:1px solid var(--line);border-radius:8px;cursor:pointer;min-height:42px;padding:10px 17px;
+  touch-action:manipulation;transition:border-color .16s,background-color .16s,color .16s;pointer-events:auto}
+#air-duel button:hover,#air-duel button:focus-visible{outline:2px solid #9cf1ff;outline-offset:2px}
+#air-duel button[aria-pressed=true]{border-color:var(--ice);color:var(--ice);background-color:#16415b}
+#air-duel .ad-go{background:linear-gradient(108deg,#ffdfa0,#ffb747);color:#18233c;border:0;
+  font-weight:900;text-transform:uppercase;letter-spacing:.055em;padding:14px 26px;box-shadow:0 5px 26px #ffbe5023}
+#air-duel button:disabled,#air-duel[aria-busy] button{opacity:.64;cursor:wait}
+#air-duel small,.ad-intro{font:800 .81rem/1.3 'Exo 2',sans-serif;color:var(--ice);text-transform:uppercase;letter-spacing:.16em}
+.ad-lobby,.ad-overlay{position:absolute;inset:0;display:flex;pointer-events:auto;overflow:auto;touch-action:pan-y;
+  cursor:default;padding:clamp(14px,3vw,42px);background:linear-gradient(160deg,#060f20c2,#091728ea 53%,#050c1b 98%),var(--art) center / cover fixed,#07111e}
+.ad-lobby>section{margin:auto;width:min(1120px,100%);position:relative}
+.ad-lobby header,.ad-lobby footer,.ad-tactic,.ad-setup,.ad-fleet,.ad-level,.ad-actions{display:flex;align-items:center;gap:12px}
+.ad-lobby header,.ad-tactic,.ad-setup{justify-content:space-between}
+.ad-lobby h1,.ad-overlay h2{font:900 clamp(2.45rem,6vw,4.7rem)/1 'Exo 2',sans-serif;letter-spacing:.03em;margin:5px 0}
+.ad-intro{margin:12px 0 22px;color:#dfefff;letter-spacing:.12em}
+.ad-intro span{color:var(--sun);margin-right:14px}
+.ad-maps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px}
+#air-duel .ad-maps button{position:relative;isolation:isolate;display:flex;flex-direction:column;align-items:flex-start;
+  text-align:left;justify-content:flex-end;overflow:hidden;min-height:clamp(186px,28vh,314px);padding:18px 14px;gap:4px;border-radius:12px;
+  background:linear-gradient(0deg,#071324 1%,#0c173885 40%,#03102325 72%),var(--arena) center/cover}
+#air-duel .ad-maps button[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--ice),0 7px 28px #36cfff29;color:#fff}
+#air-duel .ad-maps button[aria-pressed=true]::before{position:absolute;content:"";left:12%;right:12%;bottom:1px;height:3px;background:var(--ice)}
+#air-duel .ad-maps small{font-size:.75rem;letter-spacing:.1em;text-shadow:0 1px 4px #000}
+.ad-maps b{font:800 clamp(1.08rem,1.8vw,1.53rem)/1.09 'Exo 2'}
+.ad-maps em{position:absolute;right:10px;top:10px;display:flex;align-items:center;gap:4px;font:750 .88rem 'Exo 2';color:var(--sun);
+  border:1px solid #ffffff42;background:#060f22dd;padding:5px 9px;border-radius:6px}
+.ad-maps button:first-child em{color:#b5ffde}
+.ad-maps svg{fill:none;stroke:currentColor;stroke-width:2}
+.ad-tactic{margin:15px 0 20px}
+.ad-tactic span{color:var(--slate);font-size:.91rem;white-space:nowrap}
+.ad-setup{padding:18px 0;border:solid var(--line);border-width:1px 0;flex-wrap:wrap}
+.ad-level,.ad-fleet{margin-top:8px;gap:7px;flex-wrap:wrap}
+#air-duel .ad-fleet button{width:70px;height:54px;padding:2px 4px;display:grid;place-items:center}
+.ad-fleet img{width:100%;height:44px;object-fit:contain}
+.ad-fleet div{margin-left:5px}
+.ad-fleet p{font-size:.91rem;color:var(--slate)}
+.ad-lobby footer{margin-top:23px}
+.ad-lobby footer>div{flex:1}
+.ad-lobby footer span{color:var(--sun);font-size:.875rem}
+.ad-overlay{background:#031226b8;backdrop-filter:blur(7px);z-index:4}
+.ad-overlay>section{margin:auto;width:min(610px,100%);padding:clamp(20px,4vw,42px);border-radius:16px;border:1px solid #75edff80;background:linear-gradient(145deg,#12324d,#0a162b 65%);box-shadow:0 24px 95px #01041bb5}
+.ad-overlay h2{font-size:clamp(1.9rem,4vw,3.2rem);margin-bottom:17px}
+.ad-overlay dl{display:grid;grid-template-columns:auto 1fr;gap:10px 15px}
+.ad-overlay dt{color:var(--sun)}
+.ad-actions{flex-wrap:wrap;margin-top:23px}
+.ad-results{display:grid;grid-template-columns:1fr 1fr;margin:16px 0;gap:12px}
+.ad-results>div{padding:10px 14px;border-left:3px solid var(--ice);background:#75edff0f}
+.ad-results b{display:block;font-size:1.4rem}
+/* Flight instruments */
+.ad-hud{position:absolute;inset:0;font:750 .94rem 'Exo 2';font-variant-numeric:tabular-nums;overflow:hidden}
+.ad-instruments{margin:16px auto 0;display:flex;justify-content:space-between;align-items:start;gap:8px;width:calc(100% - 32px)}
+.ad-bars,.ad-clock,.ad-mag,.ad-alert{background:#061523df;border:1px solid var(--line);border-radius:7px;box-shadow:0 5px 16px #07132c38}
+.ad-bars{padding:9px 13px;width:min(236px,31%);text-transform:uppercase;color:var(--ice)}
+.ad-bars.red{color:#ff9889}
+.ad-bars>div:first-child{display:flex;justify-content:space-between}
+.ad-track{background:#29465b;height:7px;margin-top:5px;overflow:hidden;border-radius:2px}
+.ad-track i{display:block;height:100%;background:currentColor;transform-origin:left}
+.ad-track.fuel{color:var(--sun);height:4px}
+#air-duel .ad-bars small{display:block;margin-top:6px;font-size:.75rem;letter-spacing:.048em;color:#dfedff}
+.ad-clock{text-align:center;min-width:126px;padding:6px 9px}
+.ad-clock b{display:block;font-size:1.62rem}
+.ad-tools{position:absolute;right:16px;top:104px;display:flex;gap:5px}
+#air-duel .ad-tools button{padding:6px 10px;min-height:32px;font-size:.84rem}
+#air-duel [data-op=pause]{font-weight:900}
+.ad-radar{width:126px;aspect-ratio:1;position:absolute;top:127px;left:20px;color:var(--ice);
+  border:1.5px solid #9fe7ffb5;border-radius:50%;background:linear-gradient(90deg,transparent 49.5%,#8aa5c963 50%,transparent 50.5%),linear-gradient(0deg,transparent 49.5%,#8aa5c963 50%,transparent 50.5%),radial-gradient(#071e349e 33%,#84cbdebc 34%,#0b223db8 35%);box-shadow:0 0 0 4px #0b264773}
+.ad-radar span,.ad-arrow{position:absolute;width:14px;height:16px;background:var(--ice);clip-path:polygon(50% 0,100% 100%,50% 78%,0 100%);left:50%;top:50%;transform:translate(-50%,-50%)}
+.ad-radar i{position:absolute;background:#ff775d;box-shadow:0 0 8px #ff5940;width:9px;height:9px;border:1px solid #ffdcc6;border-radius:50%;transform:translate(-50%,-50%)}
+.ad-radar b{position:absolute;top:102%;width:100%;text-align:center;color:white;text-shadow:0 1px 4px black}
+.ad-contact{position:absolute;width:19px;height:10px;transform:translate(-50%,-50%);filter:drop-shadow(0 1px 2px #34121e)}
+.ad-contact::after{display:block;content:"";height:100%;background:#ff674c;clip-path:polygon(0 0,50% 41%,100% 0,89% 54%,50% 100%,11% 54%)}
+.ad-arrow{width:22px;height:20px;background:#ffe6a8;clip-path:polygon(0 0,100% 50%,0 100%,27% 50%)}
+.ad-aim,.ad-lock{position:absolute;transform:translate(-50%,-50%);width:52px;height:52px;filter:drop-shadow(0 1px 2px #02172e)}
+.ad-aim{border:2px solid #acffe3;border-radius:50%;clip-path:polygon(0 0,40% 0,40% 15%,60% 15%,60% 0,100% 0,100% 100%,0 100%)}
+.ad-aim i{position:absolute;left:50%;top:50%;width:5px;height:5px;background:white;border-radius:50%;transform:translate(-50%,-50%)}
+.ad-lock{border:2px dashed var(--sun);width:62px;height:62px}
+.ad-lock.held{border:3px solid #ff6b59;box-shadow:0 0 14px #ff986680}
+.ad-alert,.ad-mag,.ad-call{position:absolute;left:50%;transform:translateX(-50%);text-align:center;white-space:pre;letter-spacing:.065em}
+.ad-alert{top:112px;padding:7px 14px;background:#421224df;color:#ffdbaf}
+.ad-call{top:32%;font-size:clamp(2rem,8vh,4.2rem);text-shadow:0 0 20px #0e233b,0 2px 4px #0a1848}
+.ad-mag{bottom:24px;padding:8px 14px;color:#fff0cf}
+.ad-alert:empty{display:none}
+.ad-hit{position:absolute;inset:0;background:radial-gradient(transparent 47%,#ff412085)}
+.touch-device .ad-tools [data-op=auto]{display:none}
+@media(max-width:780px){
+  #mode-screen.has-save:has(#mode-ace:not(.hidden)) .mode-cards{grid-template-columns:1fr}
+  .ad-maps{grid-template-columns:repeat(2,1fr);gap:8px}
+  #air-duel .ad-maps button{min-height:clamp(113px,16vh,157px);padding:12px}
+  .ad-maps em{font-size:.75rem;padding:3px 6px;right:7px;top:7px}
+  .ad-tactic{margin:10px 0}
+  .ad-tactic span{display:none}
+  .ad-setup{padding:10px 0;gap:10px}
+  .ad-fleet,.ad-level{margin-top:5px}
+  #air-duel .ad-fleet button{width:50px;height:38px;min-height:38px}
+  .ad-fleet img{height:33px}
+  .ad-lobby footer{margin-top:12px;flex-wrap:wrap;gap:9px}
+  .ad-lobby footer>div{flex:0 0 100%}
+  .ad-lobby footer button{flex:1}
+  .ad-intro{font-size:.78rem;letter-spacing:.06em;margin:10px 0}
+  .ad-overlay dl{font-size:.89rem;grid-template-columns:35% auto}
+}
+@media(max-width:660px),(max-height:500px){
+  .ad-instruments{width:calc(100% - 14px);margin-top:7px;gap:3px}
+  .ad-bars{width:38%;font-size:.76rem;padding:5px}
+  .ad-clock{min-width:65px;padding:5px}
+  .ad-clock b{font-size:1.09rem}
+  #air-duel .ad-bars small,#air-duel .ad-clock small{font-size:.63rem;letter-spacing:.02em}
+  .ad-tools{right:8px;top:79px}
+  #air-duel .ad-tools button{font-size:.75rem;padding:5px 8px}
+  .ad-radar{left:10px;top:87px;width:71px}
+  .ad-alert{top:134px;font-size:.74rem}
+  .ad-mag{bottom:auto;top:185px;font-size:.75rem;padding:5px 8px}
+  .ad-aim{width:39px;height:39px}
+}
+@media(max-height:500px){
+  .ad-bars{width:min(25%,190px)}
+  .ad-mag{top:auto;bottom:10px}
+  .ad-alert{top:75px}
+  .ad-radar{width:58px}
+}
