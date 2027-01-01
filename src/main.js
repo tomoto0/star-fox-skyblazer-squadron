@@ -1,3 +1,4 @@
+import { PilotCareer } from './ui/career.js';
 import { Game } from './game/game.js';
 
 import { FlightAccess } from './ui/access.js';
@@ -5,10 +6,15 @@ import { FlightAccess } from './ui/access.js';
 const canvas = document.getElementById('gl');
 
 // Only the separate static Sites build contains the full campaign locally.
-const [access, selectFlight] = await Promise.all([__SKY_SITES__ ? null : FlightAccess.connect(), window.flightOpening]);
+async function preparePilot() {
+  const access=__SKY_SITES__ ? null : await FlightAccess.connect();
+  return {access,career:await PilotCareer.connect(access)};
+}
+const [{access,career},selectFlight]=await Promise.all([preparePilot(),window.flightOpening]);
 const game = new Game(canvas, { access, checkpointRepository:access?.repository });
 document.getElementById('mode-screen').append(document.querySelector('.install-tip').cloneNode(true));
 document.getElementById('app').inert = false;
+career.attach(game);
 access?.attach(game);
 if (selectFlight) game._showModeSelect(true);
 
@@ -40,7 +46,7 @@ document.addEventListener('visibilitychange', () => {
 
 function loop(now) {
   rafId = requestAnimationFrame(loop);
-  if (document.hidden || contextLost || game.state === 'access' || game.state === 'loading') {
+  if (document.hidden || contextLost || game.state === 'desk' || game.state === 'access' || game.state === 'loading') {
     last = now;
     return;
   }

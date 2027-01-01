@@ -1,3 +1,4 @@
+import { shipById } from './career.mjs';
 import { computeBuildStats, createEmptyRanks, UPGRADE_MAP } from './upgrades.js';
 import { FINAL_WAVE, FREE_THROUGH } from './waves.js';
 
@@ -78,7 +79,8 @@ export function validCheckpoint(row) {
   for (const [id, rank] of Object.entries(row.upgradeRanks)) {
     if (!Object.hasOwn(UPGRADE_MAP, id) || !count(rank, UPGRADE_MAP[id].maxRank)) return false;
   }
-  const build = computeBuildStats(row.upgradeRanks, row.ringMaxHpBonus);
+  if (row.fighter !== undefined && !shipById(row.fighter)) return false;
+  const build = computeBuildStats(row.upgradeRanks, row.ringMaxHpBonus, row.fighter);
   if (!level(row.hp, build.maxHp) || row.hp === 0 || !count(row.bombs, build.maxBombs) ||
       !level(row.meter, 100)) return false;
   return PILOTS.every(name => {
@@ -111,6 +113,7 @@ export function captureFlight(game) {
   if (game.state !== 'waveclear') return null;
   const row = {
     ...(game.wave === FREE_THROUGH ? {pendingArmory:true} : {}),
+    ...(game.fighter ? {fighter:game.fighter} : {}),
     version: VERSION, mode: game.runMode, clearedWave: game.wave, savedAt: Date.now(),
     score: game.score, lives: game.lives, hp: game.hp,
     bombs: game.player.bombs, meter: game.player.meter,
@@ -138,7 +141,7 @@ export function restoreCheckpoint(game, row) {
   game.ringMaxHpBonus = row.ringMaxHpBonus;
   game.upgradeRanks = Object.assign(createEmptyRanks(), row.upgradeRanks);
   game._recomputeBuild();
-  game.hp = row.hp;
+  game.hp = Math.min(game.maxHp ?? row.hp, row.hp);
   game.player.bombs = row.bombs;
   game.player.meter = row.meter;
   for (const k of ['kills','shots','hits','rings']) game.stats[k] = row.stats[k];

@@ -3,12 +3,12 @@ import { LocalCheckpointRepository, validCheckpoint } from '../game/checkpoints.
 const prices = {usd:'US$5', jpy:'¥500', eur:'€4', gbp:'£4'};
 const $ = id => document.getElementById(id);
 
-async function request(path, data) {
+export async function request(path, data) {
   const response = await fetch('/api/'+path,{
     credentials:'same-origin', cache:'no-store',
     signal:AbortSignal.timeout?.(path==='checkout'?36000:10000),
     ...(data && {method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify(data),keepalive:path==='checkpoint'}),
+      body:JSON.stringify(data),keepalive:path==='checkpoint'||path==='career'}),
   });
   const result = await response.json();
   if (!response.ok) throw Object.assign(new Error(result.error || 'Please try again.'),{status:response.status});
@@ -214,7 +214,7 @@ export class FlightAccess {
     const heading = register ? 'Create your pilot ID' : 'Sign in to fly';
     this.draw(this.atGate?'WAVE 12 COMPLETE  /  FULL GAME':'PILOT ACCOUNT',heading,`
       <p>${this.atGate ? 'You cleared Wave 12. Sign in or create an account to save your flight and unlock Waves 13–26 with a one-time purchase.'
-        : 'Save your progress and restore your full game on any device.'}</p>
+        : 'Collect daily Star Credits, earn medals and keep your fleet and checkpoint across devices.'}</p>
       <form id="access-auth" novalidate>
         <label>Username<input autocomplete="username" name="username" autocapitalize="none" spellcheck="false" pattern="[a-zA-Z0-9_\\-]{3,24}" maxlength="24" required placeholder="${register?'3–24 letters, numbers, _ or -':'Pilot username'}"></label>
         <label>Password<input type="password" autocomplete="${register?'new':'current'}-password" name="password" minlength="12" maxlength="128" required placeholder="${register?'At least 12 characters':'Your password'}"></label>
@@ -248,11 +248,11 @@ export class FlightAccess {
           const transfer = async () => {
             await new PilotSaves(pilot).write(row);
             try { new LocalCheckpointRepository().clear(); } catch { /* Private browsing. */ }
-            location.replace(this.atGate?'/?resume=1':'/');
+            location.replace(this.atGate?'/?resume=1':'/?pilot=1');
           };
           try { await transfer(); }
           catch { this.retry('Sign-in succeeded, but your save did not sync.',transfer); }
-        } else location.replace(this.atGate?'/?resume=1':'/');
+        } else location.replace(this.atGate?'/?resume=1':'/?pilot=1');
       });
     };
   }
@@ -263,6 +263,7 @@ export class FlightAccess {
       <p>Signed in as <strong id="pilot-name"></strong></p>
       <p>${pilot.checkpoint ? 'Continue from Wave '+(pilot.checkpoint.clearedWave+1) : 'No active checkpoint.'}</p>
       <p>${this.full?'All 26 waves are yours. Sign in on another device to restore your purchase.':'Waves 1–12 are free. Your progress saves automatically.'}</p>
+      ${this.game.career?.gifts.includes('purchase')?'<p>Choose your bonus fighter in the Hangar.</p>':''}
       <button type="button" id="access-logout" class="flight-link">Sign out</button>`);
     $('pilot-name').textContent = pilot.username;
     $('access-logout').onclick = () => this.run(async()=>{await request('logout',{});location.replace('/');});
@@ -271,7 +272,7 @@ export class FlightAccess {
   offer(message='') {
     if (this.account.pilot?.unlocked) return location.replace('/?resume=1');
     this.draw('ONE-TIME PURCHASE  /  NO SUBSCRIPTION','Unlock Waves 13–26',`
-      <p>You’ve finished the free campaign. One payment unlocks all 14 remaining waves for <strong id="pilot-name"></strong>. Sign in with the same account on any device to restore your purchase and continue from your checkpoint.</p>
+      <p>You’ve finished the free campaign. One payment unlocks all 14 remaining waves and one fighter of your choice for <strong id="pilot-name"></strong>. Sign in with the same account on any device to restore your purchase and continue from your checkpoint.</p>
       <form id="access-order" novalidate>
         <fieldset><legend>Choose your currency</legend>
           <div class="flight-prices">${Object.entries(prices).map(([code,label])=>`

@@ -1,17 +1,20 @@
 import { PLAYER_Z, resetDrive } from '../game/drive.mjs';
 import * as THREE from 'three';
 import { assembly } from '../refit/workshop.mjs';
-import { buildArwing } from './shipFactory.js';
+import { buildFighter, spinRotors } from '../refit/advancedFleet.mjs';
+import { releaseTree } from '../core/release.mjs';
 import { audio } from '../core/audio.js';
 import { clamp, damp, rand, _v1 } from '../core/util.js';
 
 export { PLAYER_Z };
 const TRAIL_LEN = 30;
+const _whiteGlow = new THREE.Color(0xffffff);
 
 export class Player {
   constructor(scene) {
     this.scene = scene;
-    this.mesh = buildArwing({ variant: 'hero' });
+    this.mesh = buildFighter('skyblazer');
+    this.loadout = 'skyblazer:';
     this.mesh.scale.setScalar(1.16);
     scene.add(this.mesh);
 
@@ -274,6 +277,27 @@ export class Player {
     this.scene.add(this.shadow);
   }
 
+  setFighter(id, extras=[]) {
+    const key=id+':'+extras.join(',');
+    if (this.loadout===key) return false;
+    const old=this.mesh;
+    const next=buildFighter(id,extras);
+    next.scale.copy(old.scale);
+    next.position.copy(old.position);
+    const d=next.userData;
+    d.noseAnchor.add(this.chargeFx.group);
+    next.add(this.boostCone);
+    this.trails[0].tip=d.tipL;
+    this.trails[1].tip=d.tipR;
+    for (const t of this.trails) t.hist.length=0;
+    this.scene.remove(old);
+    this.scene.add(next);
+    this.mesh=next;
+    this.loadout=key;
+    releaseTree(old);
+    return true;
+  }
+
   update(dt, input, game) {
     this.time += dt;
     const B = this.bounds;
@@ -284,10 +308,11 @@ export class Player {
     const rawX = input.moveX, rawY = input.moveY * invertSign;
     const magnitude = Math.max(1, Math.hypot(rawX, rawY));
     const ax = rawX / magnitude, ay = rawY / magnitude;
-    const KEY_SPEED_X = 166 * (0.86 + sens * 0.14);
-    const KEY_SPEED_Y = 124 * (0.86 + sens * 0.14);
-    const POINTER_SPEED_X = 148 * (0.8 + sens * 0.2);
-    const POINTER_SPEED_Y = 114 * (0.8 + sens * 0.2);
+    const steering = game?.build?.steering ?? 1;
+    const KEY_SPEED_X = 166 * steering * (0.86 + sens * 0.14);
+    const KEY_SPEED_Y = 124 * steering * (0.86 + sens * 0.14);
+    const POINTER_SPEED_X = 148 * steering * (0.8 + sens * 0.2);
+    const POINTER_SPEED_Y = 114 * steering * (0.8 + sens * 0.2);
     const KEY_AXIS_RESPONSE = 12.5 * (0.85 + sens * 0.15);
     const KEY_VELOCITY_RESPONSE = 8.4;
     const TURN_VELOCITY_RESPONSE = 15.5;
@@ -409,10 +434,11 @@ export class Player {
     const flicker = 0.92 + Math.sin(this.time * 42) * 0.08;
     const gs = flicker * (0.85 + (this.speedFactor - 0.5) * 0.72);
 
+    spinRotors(m.userData,this.time*4.2);
     const glows = m.userData.engineGlows;
     for (const g of glows) {
       g.scale.setScalar(g.userData.glowSize * Math.min(gs, 1.4));
-      g.material.color.setRGB(0.18 + 0.55 * bk, 0.68 + 0.24 * bk, 1);
+      g.material.color.copy(m.userData.engineTint).lerp(_whiteGlow, bk * .45);
     }
     const petals = m.userData.enginePetals;
     if (petals) for (let i = 0; i < petals.length; i++) {

@@ -1,3 +1,4 @@
+import { careerAction, worldBoard } from './career.mjs';
 import { RequestError, identify, sessionKey, SESSION_SECONDS, signIn, saveProgress } from './store.mjs';
 import { checkout, fulfill } from './checkout.mjs';
 import { WAVES, FINAL_WAVE } from '../src/game/waves.js';
@@ -18,7 +19,7 @@ async function body(req, limit) {
   return Buffer.concat(chunks);
 }
 
-function limiter() {
+function limiter(max=12) {
   const buckets = new Map();
   return key => {
     const now = Date.now();
@@ -28,12 +29,13 @@ function limiter() {
     }
     let bucket = buckets.get(key);
     if (!bucket || now >= bucket.reset) buckets.set(key,bucket={count:0,reset:now+60_000});
-    if (++bucket.count > 12) throw new RequestError(429,'Too many requests. Try again in one minute.');
+    if (++bucket.count > max) throw new RequestError(429,'Too many requests. Try again in one minute.');
   };
 }
 
 export function createAPI({db, stripe, secret, live=false, origin}) {
   const limit = limiter();
+  const careerLimit = limiter(80);
   const available = !!(db && stripe && secret && origin);
   const secure = origin?.startsWith('https:');
   const cookie = token => 'sky_session='+token+'; Path=/; HttpOnly; SameSite=Lax; Max-Age='+
@@ -46,6 +48,10 @@ export function createAPI({db, stripe, secret, live=false, origin}) {
         if (!available) throw new RequestError(503,'Payments unavailable.');
         await fulfill(db,stripe,secret,live,await body(req,1024*1024),req.headers['stripe-signature']);
         return json(res,200,{received:true});
+      }
+      if (path === '/api/world' && get) {
+        const params=Object.fromEntries(new URL(req.url,'http://localhost').searchParams);
+        return json(res,200,await worldBoard(db,await identify(db,req),params));
       }
       if (path === '/api/account' && get) {
         const pilot = await identify(db,req);
@@ -88,6 +94,10 @@ export function createAPI({db, stripe, secret, live=false, origin}) {
       }
       const pilot = await identify(db,req);
       if (!pilot || input.pilotId !== pilot.id) throw new RequestError(401,'Sign in again to continue.');
+      if (path === '/api/career') {
+        careerLimit('pilot:'+pilot.id);
+        return json(res,200,await careerAction(db,pilot,input));
+      }
       if (path === '/api/checkpoint') return json(res,200,await saveProgress(db,pilot,input));
       if (path === '/api/checkout') {
         limit('pay:'+pilot.id);

@@ -92,16 +92,20 @@ export class SortieMenu {
   }
 
   _showSavedFlight(row) {
+    this.describeSave(row);
+    $('mode-continue').focus({preventScroll:true});
+  }
+
+  describeSave(row) {
     const wave = row.clearedWave + 1;
     const button = $('mode-continue');
-    const build = computeBuildStats(row.upgradeRanks, row.ringMaxHpBonus);
+    const build = computeBuildStats(row.upgradeRanks, row.ringMaxHpBonus, this.fighter ?? row.fighter);
     const zone = WAVE_ZONE[wave];
     const art = zone && ['sea','gorge','ember','dune','ice','syzygy'].includes(zone.id)
       ? 'zone_'+zone.id : 'menu_sortie';
     button.style.setProperty('--course-art', "url('../assets/concept/"+art+".jpg')");
     $('save-course').textContent = `${waveLabel(row)}  ·  ${zone ? courseName(wave) : 'FULL GAME'}${veteran(row) ? '  ·  Afterburner+' : ''}`;
-    $('save-stats').textContent = `${row.score.toLocaleString('en-US')} PTS  ·  SHIELD ${Math.ceil(row.hp)}/${build.maxHp}  ·  ONE LIFE`;
-    button.focus({preventScroll:true});
+    $('save-stats').textContent = `${row.score.toLocaleString('en-US')} PTS  ·  SHIELD ${Math.ceil(Math.min(row.hp,build.maxHp))}/${build.maxHp}  ·  ONE LIFE`;
   }
 
   close() {

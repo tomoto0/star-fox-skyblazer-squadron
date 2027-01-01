@@ -69,6 +69,10 @@ test('MySQL, account restore, Checkout and signed event delivery', async t=>{
   assert.equal((await post('login',{...credentials,password:randomUUID()})).status,401);
   assert.equal((await post('register',credentials)).status,409);
   const other=cookieOf(await post('register',{...credentials,username:'b'+credentials.username}));
+  const bonus=(token,id='phantom')=>post('career',{action:'unlock',id,pilotId,payment:'purchase',paid:true,sc:9000},token);
+  assert.equal((await bonus('')).status,401);
+  assert.equal((await bonus(other)).status,401);
+  assert.equal((await bonus(cookie)).status,409);
   assert.equal((await get('waves/13',cookie)).status,403);
   assert.equal((await get('waves/26',cookie)).status,403);
   const save=(checkpoint,revision,token=cookie)=>post('checkpoint',{pilotId,revision,checkpoint},token);
@@ -135,6 +139,11 @@ test('MySQL, account restore, Checkout and signed event delivery', async t=>{
   const second=cookieOf(await post('login',credentials));
   assert((await status(second)).pilot.unlocked);
   assert.deepEqual((await status(second)).pilot.checkpoint,handoff);
+  const gift=await bonus(second);
+  assert.equal(gift.status,200);
+  assert.equal((await gift.json()).career.selected,'phantom');
+  assert.equal((await bonus(cookie,'titan')).status,409);
+  assert.equal((await save({...checkpoint(5),fighter:'titan'},1)).status,403);
   const js=await (await get('play.js',second)).text();
   assert(js.includes('Blast Doors') && js.includes('BLACK SUN'));
   // The compressed bundle is reused across requests of the same edition.

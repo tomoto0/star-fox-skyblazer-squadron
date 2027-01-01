@@ -36,6 +36,25 @@ iPhone では Safari で開き、共有メニューから「ホーム画面に�
 
 **中断と離脱は異なります。** Wave 5、10、15、20、25 のクリア後に中断すると、次回は Continue から次の Wave に進めます。撃墜、新規出撃、離脱の確定で中断データは消えます。購入履歴、クリア記録、ランキングは残ります。レーザーは各 Wave の開始時に初期状態に戻ります。
 
+### Pilot HQ
+
+出撃前の **Select Sortie** から各タブを直接開くか、タイトルの **Pilot HQ** を選びます。Manus 版では出撃前に **Sign in** でアカウントを作成すると、所持機体、SC、勲章、公開順位が端末間で共有されます。撃墜や離脱でこれらは消えません。
+
+- **Daily** は UTC で日付が変わるごとに、サインイン中のアカウントに一度だけ付与されます。ログイン日数は累積です。Day 3 でレーザー色、Day 7 で機体塗装、Day 14 で噴射色、Day 30 で新型機の選択権を得ます。31 日目以降も SC が貯まります。
+- **Hangar** は各機をドラッグで回転できます。新型機は 1 機 5,000 SC（Star Credits）。Day 30 とフルゲーム購入の特典は別々に 1 機ずつ、好きな未所持機に交換できます。塗装などは **Finishes** で切り替えます。再開時の HP は保存値と装備中の機体の上限の低い方になります。
+- **Medals** は 15 種類。撃墜、無傷クリア、僚機救援、弾の反射、リング回収などを Wave クリア時と撃墜時に集計し、初めて獲得した勲章ごとに SC が加算されます。
+- **World** でログイン名と異なるコールサインを登録すると、通算・週別・日別の上位 50 人と自分の順位を確認できます。スコア、自機の撃墜数、救援数は 1 回の出撃の最高記録、ボス戦は Wave ごとの最短時間、全クリアは回数です。公開を止めるには **Hide my records** を選びます。
+
+| 機体 | 特徴 |
+| --- | --- |
+| Phantom X | 操舵速度 +16%、レーザー連射速度 +12% |
+| Titan | 最大 HP +35、ロール反射範囲 +20% |
+| Viper | ミサイル威力 +30%、チャージ速度 +25%、同時ロック +1 |
+| Aurora | Boost 回復速度 +50%、最大 HP +12 |
+| Eclipse | レーザー威力 +18%、ボス弱点へのダメージ +22% |
+
+DB なしのローカル版や静的ビルドは **Device** 表示になり、報酬はそのブラウザ専用です。世界ランキングはオンライン版で利用できます。端末内の機体や SC はアカウントへ移行されません。従来の **Local Ranks** は端末別の上位 30 件です。
+
 ### 僚機の役割と救援
 
 | 僚機 | 飛行と支援 |
@@ -94,6 +113,7 @@ The [store bundler](server/bundles.mjs) strips `serverOnly:` from both browser b
 | 目的 | 主なファイル |
 | --- | --- |
 | 起動、画面、セーブ | [映像](opening.js)・[起動](src/main.js)・[出撃メニュー](src/ui/sortie.js)・[保存形式](src/game/checkpoints.js) |
+| Pilot HQ・ランキング | [報酬と性能](src/game/career.mjs)・[表示](src/ui/pilotDesk.js)・[同期](src/ui/career.js)・[機体](src/refit/advancedFleet.mjs)・[MySQL](server/career.mjs) |
 | 進行、敵、衝突 | [ゲーム本体](src/game/game.js)・[Wave 台本](src/game/waves.js)・[機体とボス](src/entities/)・[接触判定](src/game/contact.mjs) |
 | 僚機 | [行動と救援](src/entities/wingmates.js)・[照準と被弾](src/game/support.mjs)・[機体別の装備](src/refit/wingEquipment.mjs) |
 | 隠し基地 | [配置と射線](src/world/outpostPlan.mjs)・[3D モデル](src/world/outpostMesh.mjs)・[戦闘と破壊](src/world/outposts.mjs) |
@@ -129,6 +149,6 @@ for (let i = 0; i < 60; i++) game.update(1 / 60)
 game.render()
 ```
 
-決済の結合テストは専用の MySQL を `SKY_TEST_DATABASE_URL` に指定し、`npm run test:payments` を実行します。テスト用アカウントを作成し、Stripe への通信は模擬します。
+決済と Pilot HQ の結合テストは専用の MySQL を `SKY_TEST_DATABASE_URL` に指定し、`npm run test:payments` と `npm run test:career` を実行します。テスト用アカウントを作成し、Stripe への通信は模擬します。
 
 [素材の出典](ASSET_SOURCES_V26.md) · [ライセンス](THIRD_PARTY_ASSETS.md) · [素材パック](assets/CREDITS_ASSETPACK.txt) · [テクスチャ](assets/textures/CREDITS.txt) · [設計図](assets/concept/stage_landscape_blueprint_v52.png) · [過去の検証メモ](docs/history/)

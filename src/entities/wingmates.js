@@ -869,6 +869,7 @@ export class Wingmates {
     if (!fromPlayer) return;
     w.hp=Math.min(w.maxHp,w.hp+12);
     this.game.addScore(300);
+    if (this.game.mission) this.game.mission.rescues++;
     this.game.hud.callout('WINGMATE SAVED', '✈', '#8bffb0');
     if (w.requestedCover) w.comms(this.game,'rescued',2.8);
   }

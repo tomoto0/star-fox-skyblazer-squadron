@@ -1,3 +1,4 @@
+import { fitShip } from './career.mjs';
 /**
  * Skyblazer Squadron — Armory Upgrade & Build System.
  * Offered after Boss defeats (W3/6/9/12/14) and Rival Thorne victories,
@@ -108,7 +109,7 @@ export function createEmptyRanks() {
 }
 
 /** Derive all live combat multipliers cleanly from installed module ranks + permanent ring bonuses */
-export function computeBuildStats(ranks = {}, ringMaxHpBonus = 0) {
+export function computeBuildStats(ranks = {}, ringMaxHpBonus = 0, ship = 'skyblazer') {
   const r = (id) => Math.max(0, (ranks[id] | 0));
   const ov = r('overcharge');
   const ml = r('multilock');
@@ -144,7 +145,7 @@ export function computeBuildStats(ranks = {}, ringMaxHpBonus = 0) {
   const scoreMul = 1 + vp * 0.18;
   const crimsonLasers = th >= 1;
 
-  return {
+  return fitShip({
     maxLaserLevel,
     laserDmgMul,
     fireRateMul,
@@ -168,7 +169,7 @@ export function computeBuildStats(ranks = {}, ringMaxHpBonus = 0) {
     comboDur,
     scoreMul,
     crimsonLasers,
-  };
+  }, ship);
 }
 
 /** Roll 3 distinct non-maxed upgrades, guaranteeing a balanced spread and optional Thorne Trophy slot */

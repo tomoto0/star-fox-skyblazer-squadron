@@ -207,7 +207,7 @@ export class Projectiles {
     const isCrimson = style === 'crimson';
     const isOverdrive = style === 'overdrive';
     const isPlasma = level >= 4;
-    const col = isOverdrive ? 0xffe466 : isCrimson ? 0xff4e76 : isPlasma ? 0xffc844 : level >= 3 ? 0x59c6ff : 0x54ff9e;
+    const col = isOverdrive ? 0xffe466 : isCrimson ? 0xff4e76 : style === 'violet' ? 0xb573ff : isPlasma ? 0xffc844 : level >= 3 ? 0x59c6ff : 0x54ff9e;
     const ring2Col = isOverdrive ? 0x72f8ff : isCrimson ? 0xffe288 : isPlasma ? 0x64f2ff : 0xd2f7ff;
     b.halo.material.color.set(col);
     b.halo.scale.setScalar(isPlasma || isOverdrive ? 4.4 : 3.4);

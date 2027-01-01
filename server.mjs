@@ -114,7 +114,7 @@ function writeText(req, res, status, headers, body) {
 // Exact file names matter on case-insensitive volumes. Only the runtime
 // asset tree is public. Never fall back to arbitrary paths in the repository.
 async function runtimeFiles() {
-  const files = new Set(['/css/style.css','/css/access.css','/opening.js','/assets/video/squadron-flight.jpg']);
+  const files = new Set(['/css/style.css','/css/career.css','/css/access.css','/opening.js','/assets/video/squadron-flight.jpg']);
   for (const entry of await readdir(join(ROOT,'assets'),{recursive:true,withFileTypes:true})) {
     if (!entry.isFile()) continue;
     const path = join(entry.parentPath,entry.name).slice(ROOT.length-1);

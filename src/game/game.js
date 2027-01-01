@@ -197,6 +197,7 @@ export class Game {
     this.performance = { emaMs: 16.7, highFor: 0, lowFor: 0, spikes: 0, cooldown: 0, changes: 0, perfUiCd: 0 };
     this._syncGraphicsMode(true);
 
+    this.fighter = 'skyblazer';
     this.resetRun();
     this._refreshUnlockUI();
     // The initial menu is HTML. Build the requested course only on launch.
@@ -443,7 +444,7 @@ export class Game {
     this.input.setTouchEnabled(false);
     const projectedRank = this.leaderboard.rankFor(run.score);
     $('rank-entry-score').textContent = String(run.score).padStart(6, '0');
-    $('rank-entry-copy').textContent = `Projected position: #${projectedRank} of the Top 30. Register your callsign.`;
+    $('rank-entry-copy').textContent = `Projected local rank #${projectedRank}. Save a callsign on this device.`;
     const input = $('rank-entry-name');
     input.value = '';
     input.removeAttribute('aria-invalid');
@@ -541,7 +542,7 @@ export class Game {
   }
 
   _recomputeBuild() {
-    this.build = computeBuildStats(this.upgradeRanks, this.ringMaxHpBonus);
+    this.build = computeBuildStats(this.upgradeRanks, this.ringMaxHpBonus, this.fighter);
     this.maxHp = this.build.maxHp;
     this.hp = Math.min(this.hp, this.maxHp);
     this.hud?.setUpgrades?.(formatUpgradeBadges(this.upgradeRanks), this.overdriveT);
@@ -561,7 +562,7 @@ export class Game {
       this.upgradeRanks.overcharge = 1;
       this.upgradeRanks.piercer = 1;
     }
-    this.build = computeBuildStats(this.upgradeRanks, this.ringMaxHpBonus);
+    this.build = computeBuildStats(this.upgradeRanks, this.ringMaxHpBonus, this.fighter);
     this.maxHp = this.build.maxHp;
     this.hp = this.maxHp;
     this.stats = { kills: 0, shots: 0, hits: 0, rings: 0 };
@@ -640,6 +641,10 @@ export class Game {
     audio.setMovie(false);
     audio.unlock();
     this.runMode = mode === 'afterburner' && this.progress.afterburnerUnlocked ? 'afterburner' : 'standard';
+    this.fighter=this.career?.data.selected ?? 'skyblazer';
+    this.finishes=this.career?.data.extras.slice() ?? [];
+    if (this.player.setFighter(this.fighter,this.finishes))
+      this.wingSweep=new WingSweep(this.player.mesh.userData);
     this.resetRun();
     this.wave = 1;
     if (!checkpoint) this.sortie.discard();
@@ -666,6 +671,7 @@ export class Game {
     this.hud.hideBoss();
     this.wingmates.reset();
     if (checkpoint) restoreCheckpoint(this, checkpoint);
+    this.career?.start(this,checkpoint);
     this.wingmates.setVisible(true);
     if (checkpoint?.pendingArmory) {
       this.wave = FREE_THROUGH;
@@ -733,6 +739,7 @@ export class Game {
     this.gateSave = null;
     this.waveSpec = spec;
     this.waveTimer = 0;
+    this.mission = {startScore:this.score,kills:0,combo:0,deflect:0,rescues:0,clean:true,bossMs:0};
     this.events = [...spec.events].sort((a, b) => a.t - b.t);
     this.eventIdx = 0;
     this.bossSpawned = false;
@@ -1000,9 +1007,14 @@ export class Game {
     audio.ui();
     const duel = this.rival.active || this._pendingClear?.kind === 'rival';
     const tier = this.rival.tier;
+    // A retry replaces this wave's attempt. Do not farm its score by restarting.
+    if (this.mission && !duel) this.score=this.mission.startScore;
     const loaded = this.loadWave(this.wave);
     if (duel) Promise.resolve(loaded).then(() => {
-      if (this.state==='playing') this.startRivalDuel(this._rivalReturnWave, tier);
+      if (this.state==='playing') {
+        this.mission.sent=true; // The branch's parent wave has already been recorded.
+        this.startRivalDuel(this._rivalReturnWave, tier);
+      }
     });
   }
   _requestExit() {
@@ -1308,6 +1320,10 @@ export class Game {
     this.wingmates.onEnemyKilled(e,fromPlayer);
     if (fromPlayer) {
       this._onKill(pos, e);
+      if (this.mission) {
+        this.mission.kills++;
+        this.mission.combo=Math.max(this.mission.combo,this.combo);
+      }
       this.hud.hitConfirm(true);
       const tag = opts.tag ?? (closeKill ? 'CLOSE KILL!' : (e.tier === 'heavy' ? 'DESTROYED!' : ''));
       this.hud.killPop(this._toScreen(pos), awarded, tag, opts.style ?? '');
@@ -1391,6 +1407,7 @@ export class Game {
   damagePlayer(dmg, src = '', meta = null) {
     if (this.player.invuln > 0 || this.player.rolling || this.state !== 'playing') return;
     this.hp -= dmg;
+    if (this.mission) this.mission.clean=false;
     this.flightRadio.hit(src);
     this.player.triggerDamageShield();
     this.hud.hurt();
@@ -1419,6 +1436,7 @@ export class Game {
   _loseLife() {
     if (this.state !== 'playing') return;
     this.state = 'gameover';
+    this.career?.report(this,false);
     this.hp = 0;
     this.lives = 0;
     this.player.mesh.visible = false;
@@ -1551,7 +1569,7 @@ export class Game {
     const baseDmg = lvl >= 4 ? 2.15 : lvl === 3 ? 1.75 : lvl === 2 ? 1.25 : 1;
     const dmg = baseDmg * (this.build?.laserDmgMul ?? 1) * (this.overdriveT > 0 ? 1.25 : 1);
     const offsets = lvl >= 4 ? [-3.4, -1.15, 1.15, 3.4] : lvl === 3 ? [-2.6, 0, 2.6] : lvl === 2 ? [-1.8, 1.8] : [0];
-    const style = this.overdriveT > 0 ? 'overdrive' : this.build?.crimsonLasers ? 'crimson' : null;
+    const style = this.overdriveT > 0 ? 'overdrive' : this.build?.crimsonLasers ? 'crimson' : this.finishes?.includes('violet') ? 'violet' : null;
     for (const s of offsets) {
       const origin = s === 0 ? muzzle : _v3.copy(muzzle).setX(muzzle.x + s);
       if (!this.proj.fireLaser(origin, aim, dmg, lvl, style)) continue;
@@ -1928,6 +1946,7 @@ export class Game {
       const d = Math.sqrt(closestSquared(b.previous,b.mesh.position,start,playerPos,b.until));
       if (P.rolling && d < 9.5 * (this.build?.reflectRadMul ?? 1)) {
         b.deflected = true; b.wall=0;
+        if (this.mission) this.mission.deflect++;
         this.flightRadio.signal('reflect');
         b.targetWingmate = null;
         // Aim reflected shot back toward the nearest enemy ahead for true Star Fox counters!
@@ -2058,6 +2077,7 @@ export class Game {
           this.shake = Math.min(this.shake + 0.45, 1.4);
           audio.shieldScrape(crashPan);
           this.hp = Math.max(1, this.hp - Math.round(struck.dmg * 0.35));
+          if (this.mission) this.mission.clean=false;
           P.invuln = 0.45;
         } else {
           this.damagePlayer(struck.dmg, 'crash', { pan: crashPan, isStructure: struck.isStructure });
@@ -2175,6 +2195,7 @@ export class Game {
   }
 
   _spawnBoss(name) {
+    if (this.mission) this.mission.bossAt=this.waveTimer;
     this.hazards.clear();
     this.outposts.clear();
     this.terrain.endCourse();
@@ -2192,6 +2213,7 @@ export class Game {
   }
 
   _bossDefeated() {
+    if (this.mission) this.mission.bossMs=Math.round((this.waveTimer-this.mission.bossAt)*1000);
     const b = this.boss;
     this.boss = null;
     this.addScore(1500);
@@ -2229,6 +2251,7 @@ export class Game {
     const acc = ws.shots ? Math.round((ws.hits / ws.shots) * 100) : 0;
     const bonus = ws.kills * 20 + acc * 5 + ws.rings * 30 + bossBonus;
     this.addScore(bonus);
+    this.career?.report(this,true);
     this.sortie.onClear(this);
     const gate = this.wave === FREE_THROUGH && this.access && !this.access.full;
     if (gate) {
@@ -2404,6 +2427,7 @@ export class Game {
   _beginFinale() {
     fullGame: {
       this.state = 'finale';
+      this.career?.report(this,true);
       this.sortie.discard();
       this.movie.preload();
       const runStats = this.stats;

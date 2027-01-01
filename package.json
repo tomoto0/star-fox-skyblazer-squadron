@@ -6,6 +6,7 @@
     "start": "node server.mjs",
     "build:sites": "node tools/build-sites.mjs",
     "db:migrate": "node server/migrate.mjs",
+    "test:career": "node --test tools/integration/career.mjs",
     "test:payments": "node --test tools/integration/payments.mjs",
     "test": "node --test tools/tests/*.mjs"
   },

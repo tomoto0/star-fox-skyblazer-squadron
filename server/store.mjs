@@ -106,6 +106,11 @@ export async function saveProgress(db, pilot, {revision,checkpoint}) {
   if (!pilot.unlocked && (checkpoint?.clearedWave > 12 || checkpoint?.mode === 'afterburner')) {
     throw new RequestError(403, 'Full game required.');
   }
+  if (checkpoint?.fighter && checkpoint.fighter !== 'skyblazer') {
+    const [[row]]=await db.execute('SELECT progress FROM sky_careers WHERE pilot=?',[pilot.id]);
+    const progress=typeof row?.progress==='string'? JSON.parse(row.progress) : row?.progress;
+    if (!progress?.ships.includes(checkpoint.fighter)) throw new RequestError(403,'Unknown fighter in save.');
+  }
   // A stale tab must never resurrect a run after a defeat on another device.
   if (Number.isSafeInteger(revision) && revision === pilot.revision) {
     const [result] = await db.execute(

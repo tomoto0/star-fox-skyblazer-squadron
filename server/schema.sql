@@ -35,3 +35,23 @@ CREATE TABLE IF NOT EXISTS sky_stripe_events (
   event_type VARCHAR(96) NOT NULL,
   received_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin;
+
+-- A row lock serializes grants, redemptions and score receipts across devices.
+CREATE TABLE IF NOT EXISTS sky_careers (
+  pilot CHAR(36) PRIMARY KEY,
+  callsign VARCHAR(14) UNIQUE,
+  progress JSON NOT NULL,
+  flight JSON NULL,
+  anchor JSON NULL
+) ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_general_ci;
+
+CREATE TABLE IF NOT EXISTS sky_world (
+  pilot CHAR(36) NOT NULL,
+  period VARCHAR(12) NOT NULL,
+  metric VARCHAR(16) NOT NULL,
+  points BIGINT UNSIGNED NOT NULL,
+  ship VARCHAR(16) NOT NULL,
+  wave TINYINT UNSIGNED NOT NULL,
+  PRIMARY KEY (pilot,period,metric),
+  INDEX sky_board (period,metric,points,pilot)
+) ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_general_ci;

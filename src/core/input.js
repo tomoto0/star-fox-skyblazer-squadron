@@ -49,7 +49,7 @@ export class Input {
     document.body.classList.toggle('touch-device', this.touch.capable);
 
     window.addEventListener('keydown', (e) => {
-      if (e.target?.closest?.('#access-panel') || e.target?.matches?.('input, textarea, [contenteditable=true]')) return;
+      if (e.target?.closest?.('#access-panel,#pilot-desk') || e.target?.matches?.('input, textarea, [contenteditable=true]')) return;
       const k = e.code;
       // Command is thrust, so a single Command + arrow must still steer.
       // Cancel browser actions on flight keys, including key repeat.

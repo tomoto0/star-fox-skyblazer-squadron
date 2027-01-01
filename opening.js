@@ -26,6 +26,11 @@ window.flightOpening = new Promise(resolve => {
   // Leave payment returns and restored sessions to the account flow.
   if (query.has('checkout') || query.has('resume')) return finish(false);
 
+  if (query.has('pilot')) {
+    history.replaceState(null,'',location.pathname);
+    return finish(true);
+  }
+
   function keys(event) {
     if (!['Escape','Space','Enter','KeyM'].includes(event.code)) return;
     event.preventDefault();

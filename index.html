@@ -12,6 +12,7 @@
 <meta name="theme-color" content="#101936">
 <!-- SOCIAL_META: server.mjs injects absolute OGP and X Card tags for every HTML response. -->
 <link rel="stylesheet" href="./css/style.css?v=flight-49">
+<link rel="stylesheet" href="./css/career.css?v=flight-50">
 <link rel="stylesheet" href="./css/access.css?v=flight-44">
 </head>
 <body>
@@ -26,7 +27,7 @@
     </div>
   </div>
 </section>
-<script src="./opening.js?v=flight-48"></script>
+<script src="./opening.js?v=flight-50"></script>
 <div id="app" inert>
   <canvas id="gl"></canvas>
 
@@ -187,8 +188,9 @@
       <div id="title-unlock" class="hidden">AFTERBURNER+ UNLOCKED &nbsp;·&nbsp; PRESS <b>Q</b> FOR SIGNAL ARCHIVE</div>
       <div class="title-actions">
         <button type="button" id="access-button" lang="en" aria-haspopup="dialog" aria-controls="access-panel">SIGN IN</button>
+        <button type="button" id="title-desk" aria-haspopup="dialog" aria-controls="pilot-desk">PILOT HQ</button>
         <button type="button" id="title-ranking-button" aria-haspopup="dialog" aria-controls="leaderboard-screen">
-          <span class="title-ranking-mark">✦</span><span>PILOT RANKINGS</span><small>TOP 30 &nbsp;·&nbsp; R</small>
+          <span class="title-ranking-mark">✦</span><span>LOCAL RANKS</span><small>TOP 30 &nbsp;·&nbsp; R</small>
         </button>
         <button type="button" id="title-settings-button" aria-haspopup="dialog" aria-controls="pause-screen">
           <span class="title-settings-mark">⚙</span><span>FLIGHT OPTIONS</span><small>O</small>
@@ -213,11 +215,11 @@
       <div class="leaderboard-scanline"></div>
       <header class="leaderboard-header">
         <div class="leaderboard-kicker">SKYBLAZER FLIGHT NETWORK</div>
-        <h1 id="leaderboard-title">PILOT RANKINGS</h1>
+        <h1 id="leaderboard-title">LOCAL RANKINGS</h1>
         <div class="leaderboard-sub">TOP 30 &nbsp;·&nbsp; LOCAL FLIGHT RECORDS</div>
       </header>
       <div class="leaderboard-status"><span>LIVE FLIGHT LOG</span><b id="leaderboard-count">0 / 30 ENTRIES</b></div>
-      <div class="leaderboard-table-wrap" tabindex="0" aria-label="上位30位のスコアランキング">
+      <div class="leaderboard-table-wrap" tabindex="0" aria-label="Top 30 scores on this device">
         <table class="leaderboard-table">
           <thead><tr><th scope="col">RANK</th><th scope="col">PILOT</th><th scope="col">SCORE</th><th scope="col">RUN</th></tr></thead>
           <tbody id="leaderboard-body"></tbody>
@@ -240,7 +242,7 @@
         <button type="button" id="rank-entry-submit">REGISTER SCORE</button>
         <button type="button" id="rank-entry-skip">NOT NOW</button>
       </div>
-      <div class="rank-entry-note">LOCAL FLIGHT LOG &nbsp;·&nbsp; CLOUD SYNC READY</div>
+      <div class="rank-entry-note">LOCAL FLIGHT LOG &nbsp;·&nbsp; THIS DEVICE ONLY</div>
     </section>
   </div>
 
@@ -268,6 +270,7 @@
       </button>
     </div>
     <div id="mode-help" class="mode-foot"></div>
+    <section id="pilot-launch" aria-label="Pilot headquarters"></section>
     <button type="button" id="mode-back">‹ &nbsp; BACK TO TITLE</button>
   </div>
 
@@ -334,7 +337,7 @@
       <h2 id="pause-title">PAUSED</h2>
       <div class="pause-options">
         <div class="opt-row">
-          <div class="opt-info"><b>INVERT Y-AXIS</b><span>Flip vertical steering (上下反転)</span></div>
+          <div class="opt-info"><b>INVERT Y-AXIS</b><span>Flip vertical steering</span></div>
           <button type="button" class="opt-toggle" id="opt-invert-y" aria-pressed="false">OFF</button>
         </div>
         <div class="opt-row">
@@ -430,8 +433,10 @@
     <div class="upgrade-foot">PRESS <b>1</b> / <b>2</b> / <b>3</b> OR CLICK A MODULE TO INSTALL</div>
   </div>
 </div>
+<div id="pilot-toast" role="status" hidden></div>
+<dialog id="pilot-desk" lang="en" aria-label="Pilot headquarters"></dialog>
 <dialog id="access-panel" lang="en" aria-labelledby="access-title"></dialog>
 <div id="wave-loading" lang="en" role="status" hidden>CONNECTING TO FLIGHT CONTROL…</div>
-<script type="module" src="./api/play.js?v=flight-49"></script>
+<script type="module" src="./api/play.js?v=flight-50"></script>
 </body>
 </html>
