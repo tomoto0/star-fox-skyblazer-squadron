@@ -473,13 +473,18 @@ function makeWaterMaterial(opts) {
       void main() {
         vec4 world = modelMatrix * vec4(position, 1.0);
         vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        #ifdef DUEL_COAST
+          float rangeToEye=distance(cameraPosition,world.xyz);
+        #else
+          float rangeToEye=-world.z;
+        #endif
         if (uMode<1.5) {
           vec2 p=world.xz-vec2(0.,uScroll);
           float sea=uMode<.5?1.:.47;
           float a=dot(p,vec2(.031,.067))-uTime*1.19;
           float b=dot(p,vec2(-.056,.028))+uTime*.97;
           float c=dot(p,vec2(.078,.103))-uTime*1.61;
-          float fade=1.-smoothstep(160.,510.,-world.z);
+          float fade=1.-smoothstep(160.,510.,rangeToEye);
           // A peaked forward face and a wider trough under the wind.
           // The two shorter waves shear in the direction of river flow.
           float gust=sin(.009*p.x-.015*p.y+uTime*.46);
@@ -500,7 +505,7 @@ function makeWaterMaterial(opts) {
           vec2 p=world.xz-vec2(0.,uScroll);
           float v=.128*p.y+.59*sin(.088*p.x)-uTime*.58;
           float w=.071*p.x-.053*p.y+uTime*.29;
-          float fade=1.-smoothstep(130.,390.,-world.z);
+          float fade=1.-smoothstep(130.,390.,rangeToEye);
           world.y+=fade*(.36*sin(v)+.17*cos(w)+.084*sin(v*2.));
           vWorldNormal=normalize(vec3(-.025*cos(w),1.,-.056*cos(v)*fade));
         }
@@ -530,6 +535,10 @@ function makeWaterMaterial(opts) {
       uniform float uOpacity;
       uniform float uGlow;
       uniform float uCrust;
+      #ifdef DUEL_COAST
+        uniform sampler2D coastline;
+        uniform float coastSize;
+      #endif
       varying vec3 vWorldPos;
       varying vec3 vWorldNormal;
       #include <fog_pars_fragment>
@@ -742,6 +751,23 @@ function makeWaterMaterial(opts) {
           col += uFoamColor * uGlow * (0.12 + crest * 0.28);
         }
 
+        #ifdef DUEL_COAST
+          vec2 shoreUV=.5+(vWorldPos.xz+N.xz*4.+ripples*3.)/coastSize;
+          vec3 nearBank=texture2D(coastline,shoreUV,1.35).rgb;
+          vec3 farBank=texture2D(coastline,shoreUV,3.22).rgb;
+          float canopy=.68*nearBank.r+.32*farBank.r;
+          float edge=smoothstep(.065,.51,nearBank.g+.18*farBank.g);
+          if(uMode<1.5){
+            float wave=smoothstep(.44,.81,edge*.22+chop*.4+flecks*.51);
+            col=mix(col,uShallow*1.31,.51*farBank.g);
+            col*=1.-.46*nearBank.b;
+            col=mix(col,col*vec3(.19,.43,.46)+vec3(.004,.033,.049),canopy);
+            col+=uFoamColor*edge*wave*(.87-.44*canopy);
+          }else{
+            col*=1.-.42*canopy;
+            col+=vec3(1.46,.36,.018)*edge*(.37+.6*chop);
+          }
+        #endif
         gl_FragColor = vec4(col, uOpacity);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -763,11 +789,16 @@ const LIQUID_MATS = {
 };
 const FLUID_MATS = [...Object.values(WATER_MATS), ...Object.values(LIQUID_MATS)];
 
-// Shared shader and sky bindings. Only one flight scene runs at a time.
-export function arenaFluid(zone) {
-  const mat=WATER_MATS[zone]||LIQUID_MATS[zone];
-  mat.uniforms.uScroll.value=0;
-  return mat;
+// Air Duel shares the sky and texture bindings, but keeps its own clock,
+// stationary shoreline and program variant. The campaign can resume unchanged.
+export function arenaFluid(map,mask) {
+  const src=WATER_MATS[map.base]||LIQUID_MATS[map.base];
+  return new THREE.ShaderMaterial({
+    uniforms:{...src.uniforms,uTime:{value:0},uScroll:{value:0},riverStrength:{value:0},
+      coastline:{value:mask},coastSize:{value:map.radius*2.4}},
+    defines:{DUEL_COAST:1},fog:true,
+    vertexShader:src.vertexShader,fragmentShader:src.fragmentShader,
+  });
 }
 
 function fluidRibbon(width, length, material, y = 0.7) {

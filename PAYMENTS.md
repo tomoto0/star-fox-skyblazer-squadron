@@ -13,6 +13,8 @@ Waves 1–12 are free, including the Wave 12 boss. Once you win, the game saves 
 
 ### Air Duel battlefields
 
+The arena selector and hangar display prices in US dollars regardless of the browser language. At checkout, choose USD, JPY, EUR or GBP. The payment button shows the amount in the selected currency. Resuming an open order selects its original currency.
+
 Select **Air Duel** on the sortie screen. Azure Atoll is free. Each of Cascade Labyrinth, Ember Crown and Periapsis Drift is a separate, permanent unlock for the signed-in pilot. A single arena costs **US$1.49 / ¥150 / €1.19 / £1.19**. A campaign purchase and a fighter purchase each have their own entitlements. Choose an arena to sign in, purchase or check a pending payment. To restore it on another device, sign in with the same pilot account.
 
 ### Individual fighters

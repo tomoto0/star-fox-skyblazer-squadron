@@ -68,11 +68,18 @@ export class AirDuel {
     this.busy=true;
     try{
       this.root.setAttribute('aria-busy','true');
-      const map=this.arena==='atoll'?atoll():await shop.map(this.arena);
+      const source=this.arena==='atoll'?atoll():await shop.map(this.arena);
+      // Always recheck ownership. Only retain the old collision tree when
+      // the fresh server layout matches the mesh used by this replay.
+      const same=replay&&this.view&&JSON.stringify(source)===JSON.stringify(this.match.map);
+      const map=same?this.match.map:source;
       if(map.id!==this.arena||!g.career.data.ships.includes(this.ship))throw Error('Refresh your hangar to fly.');
       this.match=new DuelMatch(map,this.ship,this.level);
-      if(replay&&this.view)this.view.reset(this.match);
-      else this.view=new DuelView(g,this.match);
+      if(same)this.view.reset(this.match);
+      else{
+        this.view?.dispose();
+        this.view=new DuelView(g,this.match);
+      }
       this.phase='ready';this.timer=3;
       this.hud=new DuelHUD(this.root,this.match);
       this.controls(true);this.labels();

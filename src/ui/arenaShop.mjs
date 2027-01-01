@@ -1,4 +1,4 @@
-import { fighterPrice } from './fighterShop.mjs';
+import { cataloguePrice, fighterPrice } from './fighterShop.mjs';
 import { arenaById } from '../duel/arenas.mjs';
 
 export class ArenaShop {
@@ -12,8 +12,8 @@ export class ArenaShop {
     a.auth();
   }
   quote(){
-    const a=this.access,prices=a.account.arenaPrices;
-    return prices?fighterPrice(a.currency,prices[a.currency]):'Locked';
+    const prices=this.access.account.arenaPrices;
+    return prices?cataloguePrice(prices):'Locked';
   }
   async refresh(){
     const a=this.access;
@@ -41,7 +41,7 @@ export class ArenaShop {
       <p>Unlock this battlefield permanently for <strong id="arena-pilot"></strong>. Sign in with this pilot account on any device to restore it.</p>
       <p>One payment. No subscription. Campaign access, fighters and other arenas are sold separately.</p>
       <form id="duel-order">
-        <fieldset><legend>Currency</legend><div class="flight-prices">
+        <fieldset><legend>Choose your currency</legend><div class="flight-prices">
           ${Object.entries(prices).map(([code,value])=>`<label><input type="radio" name="currency" value="${code}" ${a.currency===code?'checked':''}><span>${code.toUpperCase()}<b>${fighterPrice(code,value)}</b></span></label>`).join('')}
         </div></fieldset>
         <label class="flight-consent"><input type="checkbox" required name="consent"><span>I want immediate access upon payment confirmation. I understand that digital sales are final and non-refundable except where required by law.</span></label>
@@ -52,7 +52,7 @@ export class ArenaShop {
     const form=document.getElementById('duel-order');
     form.onchange=()=>{
       a.currency=form.elements.currency.value;
-      form.querySelector('button').textContent=(prior?.state==='open'&&a.currency===prior.currency?'Resume checkout':'Unlock arena')+' · '+this.quote(id);
+      form.querySelector('button').textContent=(prior?.state==='open'&&a.currency===prior.currency?'Resume checkout':'Unlock arena')+' · '+fighterPrice(a.currency,prices[a.currency]);
     };
     form.onchange();
     form.onsubmit=event=>{

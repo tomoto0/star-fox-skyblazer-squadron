@@ -23,12 +23,14 @@ iPhone では Safari で開き、共有メニューから「ホーム画面に�
 
 | Battlefield | Flight tip | Access |
 | --- | --- | --- |
-| Azure Atoll | Brake between the sea stacks to force an overshoot. | Free |
-| Cascade Labyrinth | Change direction under the waterfall arch. | Single arena |
-| Ember Crown | Dive under a basalt bridge and loop above the rim. | Single arena |
-| Periapsis Drift | Use the orbital dock and asteroid belt to change planes. | Single arena |
+| Azure Atoll | Skim through the tidal cave, then brake behind a sea stack. | Free |
+| Cascade Labyrinth | Slip between the falls and break line of sight in the mountain tunnel. | Single arena |
+| Ember Crown | Follow the amber lights through the lava tube, then climb over the crater rim. | Single arena |
+| Periapsis Drift | Lose a pursuer inside the crystal asteroid or turn through the orbital dock. | Single arena |
 
-**Node.js / Manus** · Each additional battlefield costs US$1.49, ¥150, €1.19 or £1.19 once. Sign in with the same pilot account to restore your purchases. The campaign and fighters are separate. See [Payments](PAYMENTS.md).
+4 戦場のトンネルはどちらの入口からでも通り抜けられます。岩山とトンネルの描画、機体と弾の衝突判定、CPU の視界には同じ三角形メッシュを使っています。壁際の誘導灯に沿って飛び、出口を抜けてから旋回すると安全です。
+
+**Node.js / Manus** · The arena selector and hangar show US dollars. Choose USD, JPY, EUR or GBP at checkout. Each additional battlefield costs US$1.49, ¥150, €1.19 or £1.19 once. Sign in with the same pilot account to restore your purchases. The campaign and fighters are separate. See [Payments](PAYMENTS.md).
 
 1 試合 180 秒、回復なし。撃墜するか、時間切れ時のシールド残率で勝敗が決まります。同率なら 30 秒間の延長戦で、先にダメージを受けた側が負けます。同時撃墜または延長時間切れは引き分けです。**Rematch** で同じ条件のまま再戦できます。最短勝利タイムはアカウント、戦場、難易度ごとにブラウザへ保存します。
 
@@ -140,7 +142,7 @@ The [store bundler](server/bundles.mjs) strips `serverOnly:` from both browser b
 | 目的 | 主なファイル |
 | --- | --- |
 | 起動、画面、セーブ | [映像](opening.js)・[起動](src/main.js)・[出撃メニュー](src/ui/sortie.js)・[保存形式](src/game/checkpoints.js) |
-| Air Duel | [操縦・衝突](src/duel/flight.mjs)・[対戦](src/duel/match.mjs)・[CPU](src/duel/ace.mjs)・[地形](src/duel/landscape.mjs)・[追加戦場](server/arenas.mjs)・[購入画面](src/ui/arenaShop.mjs) |
+| Air Duel | [操縦・衝突](src/duel/flight.mjs)・[対戦](src/duel/match.mjs)・[CPU](src/duel/ace.mjs)・[地形](src/duel/landscape.mjs)・[トンネルと衝突](src/duel/relief.mjs)・[海岸線](src/duel/shore.mjs)・[追加戦場](server/arenas.mjs)・[購入画面](src/ui/arenaShop.mjs) |
 | Pilot HQ・ランキング | [報酬と性能](src/game/career.mjs)・[表示](src/ui/pilotDesk.js)・[同期](src/ui/career.js)・[機体](src/refit/advancedFleet.mjs)・[MySQL](server/career.mjs) |
 | 進行、敵、衝突 | [ゲーム本体](src/game/game.js)・[Wave 台本](src/game/waves.js)・[機体とボス](src/entities/)・[接触判定](src/game/contact.mjs) |
 | 僚機 | [行動と救援](src/entities/wingmates.js)・[照準と被弾](src/game/support.mjs)・[機体別の装備](src/refit/wingEquipment.mjs) |

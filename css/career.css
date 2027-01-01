@@ -441,6 +441,7 @@
   #pilot-desk .ordering .hq-spec h2 {font-size:27px}
   #pilot-desk .ordering .hq-checkout {gap:9px}
   #pilot-desk .ordering .hq-consent {padding:8px 0}
+  #pilot-desk .ordering .hq-quotes {grid-template-columns:1.3fr repeat(3,1fr)}
   #pilot-desk .ordering .hq-quotes b {font-size:13px}
 }
 

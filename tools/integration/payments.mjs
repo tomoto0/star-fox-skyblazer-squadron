@@ -185,13 +185,25 @@ test('MySQL, account restore, Checkout and signed event delivery', async t=>{
     assert.equal((await get('arenas/cascade',cookie)).status,403);
     assert.equal((await pay('atoll')).status,400);
     assert.equal((await pay('cascade',{fighter:'titan'})).status,400);
-    for(const arena of ['cascade','ember','drift']){
+    // Open the default quote, then change currency on the same arena.
+    const usd=await (await pay('cascade',{currency:'usd'})).json();
+    const first=sessions.get(usd.url.split('/').pop());
+    assert.equal(first.currency,'usd');
+    assert.equal(first.amount_total,149);
+    assert.equal(first.status,'open');
+    const orders=[['cascade','jpy',150],['ember','eur',119],['drift','gbp',119]];
+    for(const [arena,currency,amount] of orders){
       const path='arenas/'+arena;
-      const [a,b]=await Promise.all([pay(arena),pay(arena)]);
+      const [a,b]=await Promise.all([pay(arena,{currency}),pay(arena,{currency})]);
+      assert.equal(a.status,200);
+      assert.equal(b.status,200);
       const order=await a.json();
       assert.deepEqual(order,await b.json());
       const item=sessions.get(order.url.split('/').pop());
-      assert.equal(item.amount_total,150);
+      assert.equal(first.status,'expired');
+      assert.equal(item.currency,currency);
+      assert.equal(item.amount_total,amount);
+      assert.equal((await status(user)).arenas[arena].currency,currency);
       assert.equal((await get(path,user)).status,403);
       const deliver=fields=>event({...item,status:'complete',payment_status:'paid',...fields});
       assert.equal((await webhook(deliver({payment_status:'unpaid'}))).status,200);
@@ -206,6 +218,7 @@ test('MySQL, account restore, Checkout and signed event delivery', async t=>{
       assert.match(level.headers.get('cache-control'),/no-store/);
       const map=await level.json();
       assert.equal(map.id,arena);assert(map.rocks.length>10);
+      assert.ok(map.ridges.some(r=>r.axis && r.halfLength>0));
       assert.equal((await get(path,other)).status,403);
       assert.equal((await get('waves/13',fresh)).status,403);
     }

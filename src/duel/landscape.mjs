@@ -1,3 +1,7 @@
+import { coastMask } from './shore.mjs';
+import { landforms } from './relief.mjs';
+import { paintMassif, horizon } from './scenery.mjs';
+import { formation, weathering } from '../world/bedrock.mjs';
 import * as T from 'three';
 import { Landscape, vistaMaterial } from '../world/frontier.mjs';
 import { meadow, cataract, skerries, scatter } from '../world/ecology.mjs';
@@ -19,6 +23,7 @@ function carve(g,r,map,zone,seed) {
   const base=C(orbit?0x36384b:zone.rock.base),ridge=C(orbit?0xa69d9d:zone.rock.top);
   const seam=C(hot?0xe26527:island?0xffdd9a:0xb9b7a1),tone=new T.Color();
   const moss=C(map.base==='sea'?0x3e7b3e:0x486028);
+  const geology=formation(map.base,seed);
   for(let i=0;i<=steps;i++){
     const lat=(i/steps-.5)*Math.PI,alt=Math.sin(lat),radius=Math.cos(lat);
     const first=g.kind.length;
@@ -28,7 +33,8 @@ function carve(g,r,map,zone,seed) {
       const stratum=alt*31+2*Math.sin(a*3+seed)+1.2*Math.sin(a*7-alt*6);
       const cleft=Math.sin(a*11+Math.cos(alt*4))*Math.sin(a*5+seed);
       const grit=Math.sin(stratum)*.49+.24*Math.sin(2.9*stratum)+cleft*.57;
-      const worn=1+grit*Math.min(.081,3.7/w);
+      const split=weathering(geology,seed,a,alt*.5+.5);
+      const worn=1+Math.max(-.17,Math.min(.17,split*.45+grit*.053))*Math.min(1,5.4/(.17*w));
       const y=h*alt+radius*grit*Math.min(h*.033,1.68);
       const level=r.y+y;
       tone.copy(base).lerp(ridge,.29+.25*alt+.16*grit+.13*Math.cos(a*7));
@@ -36,8 +42,15 @@ function carve(g,r,map,zone,seed) {
         const beach=island && level<9+2*grit;
         tone.lerp(beach?seam:moss,beach?.82:.46+.18*grit);
       }else if(Math.cos(stratum*.47)>.87)tone.lerp(seam,.18);
-      const vent=hot && (level<6 || (Math.sin(8*a+alt*3+seed)>.952 && alt>.18));
-      g.add(w*x*radius*worn,y,d*z*radius*worn,vent?seam:tone,vent?3:0,.88+.21*grit+.11*x);
+      const vent=hot && (level<7 || (Math.sin(5*a+alt*4+seed+.53*grit)>.925 && alt>.05));
+      if(!hot&&!island&&!orbit&&alt>.35)tone.lerp(moss,Math.max(0,split+.27*grit+.2*alt));
+      if(hot&&level<60)tone.lerp(seam,Math.max(0,.6-level*.01));
+      if(vent)tone.lerp(seam,.78);
+      // Keep one shader branch across each triangle. Heat is interpolated
+      // separately from the material ID to avoid bright white bands.
+      const heat=vent?.98+.32*grit:0;
+      g.add(w*x*radius*worn,y,d*z*radius*worn,tone,hot?8:0,
+        .88+.21*grit+.11*x+.35*split,a,heat);
       if(i){
         const m=first+j,n=first+(j+1)%slices;
         g.index.push(m-slices,m,n,n,n-slices,m-slices);
@@ -72,23 +85,19 @@ function zAt(a,s,d){return Math.sin(a)*s*d;}
 
 // Mechanical service ring. Each pair of luminous guide strips follows
 // the actual inner bore, which remains traversable on both approaches.
-function dock(scene){
+function dock(scene,material){
   const root=new T.Group();
   const iron=new T.MeshStandardMaterial({color:0x4a586d,metalness:.72,roughness:.36});
   const steel=new T.MeshStandardMaterial({color:0xbabfb7,metalness:.64,roughness:.42});
   const signal=new T.MeshBasicMaterial({color:0x65f9ff});
-  const amber=new T.MeshBasicMaterial({color:0xff922d});
   const rib=new T.BoxGeometry(32,34,74,2,3,5);
   const cap=new T.BoxGeometry(36,8,59);
-  const latch=new T.BoxGeometry(24,12,9);
-  const lamp=new T.BoxGeometry(20,3,3);
   const dummy=new T.Object3D();
-  for(const [geometry,material,r,z,number] of [[rib,iron,141,0,24],[cap,steel,145,0,24],
-    [latch,steel,141,37,48],[lamp,signal,134,42,48],[lamp,amber,150,42,48]]){
-    const section=new T.InstancedMesh(geometry,material,number);
-    for(let i=0;i<number;i++){
+  for(const [geometry,finish,r] of [[rib,iron,141],[cap,steel,145]]){
+    const section=new T.InstancedMesh(geometry,finish,24);
+    for(let i=0;i<24;i++){
       const a=i*tau/24;
-      dummy.position.set(Math.cos(a)*r,Math.sin(a)*r,i<24?z:-z);
+      dummy.position.set(Math.cos(a)*r,Math.sin(a)*r,0);
       dummy.rotation.set(0,0,a);
       dummy.updateMatrix();section.setMatrixAt(i,dummy.matrix);
     }
@@ -100,6 +109,43 @@ function dock(scene){
       ring.position.z=z;root.add(ring);
     }
   }
+  // Recessed service bays and heat fins are batched together, including
+  // the reverse face seen when circling back underneath the station.
+  const g=new Landscape(204);
+  const hull=C(0x343952),panel=C(0x808e9f),white=C(0xc4d1d4),trim=C(0xa15b27);
+  const dark=C(0x101625),blue=C(0x59dcff),amber=C(0xff8130);
+  for(let i=0;i<24;i++){
+    const a=i*tau/24,c=Math.cos(a),s=Math.sin(a);
+    const box=(r,t,z,w,h,d,paint,lit=false)=>{
+      const first=g.kind.length;
+      g.put('box',c*r-s*t,s*r+c*t,z,w,h,d,paint,lit?11:10,0,0,a);
+      if(lit)for(let j=first;j<g.kind.length;j++)g.local[2*j]=a*3;
+    };
+    const bay=i%3===0;
+    box(124,0,0,4,30,45,dark);
+    for(const q of [-1,1]){
+      box(122,q*9,0,3,2.7,38,panel);
+      box(122,q*5,0,2.4,1,29,blue,true);
+      box(158,q*13,0,5,4,49,panel);
+      box(158,q*8,0,4,1.5,53,trim);
+      box(141,0,q*37,31,32,2,hull);
+      box(141,-4,q*38,24,19,2,dark);
+      box(141,11,q*38,29,9,3,i%4?panel:trim);
+      box(144,11,q*40,15,5,2,hull);
+      box(130,11,q*40,4,6,2,white);
+      for(let j=0;j<5;j++)box(133+j*4,-4,q*39,1.6,16,2,panel);
+      box(126,0,q*39,4,28,4,white);
+      box(126,0,q*41,1.4,bay?22:12,1.1,bay?amber:blue,true);
+      box(155,0,q*38,4,33,3,panel);
+      box(155,-8,q*40,1.4,8,.6,amber,true);
+      if(bay){
+        box(142,-1,q*40,17,19,4,trim);
+        box(142,-1,q*42,12,13,2,hull);
+        box(142,-1,q*43,7,7,.8,blue,true);
+      }
+    }
+  }
+  g.finish(root,material);
   scene.add(root);
 }
 function starfield(scene) {
@@ -122,6 +168,18 @@ function starfield(scene) {
 export class ArenaWorld{
   constructor(game,scene,map){
     this.clock={value:0};this.details=[];
+    // Foliage and spray occupy only a small part of most cliffs. Measure
+    // their actual bounds once instead of using the whole rock's height.
+    const detailBounds=group=>{
+      const geo=group.children[0].geometry,first=geo.userData.distant;
+      if(!first)return;
+      const box=new T.Box3(),point=new T.Vector3();
+      const {index,attributes}=geo;
+      for(let i=first;i<index.count;i++){
+        box.expandByPoint(point.fromBufferAttribute(attributes.position,index.getX(i)));
+      }
+      this.details.push({geo,box:box.translate(group.position)});
+    };
     const orbit=map.base==='space';
     const zone=orbit?{...ZONES.dune,skyImage:null,sky:{...ZONES.dune.sky,top:0x060619,mid:0x102243,horizon:0x362452,
       planet:0xeeb782,planetRing:0xffe0ac},sun:{color:0xffd7bb,pos:[.4,.4,-1],i:2.3},
@@ -137,24 +195,37 @@ export class ArenaWorld{
     const fill=new T.DirectionalLight(0x91ceff,1.18);
     fill.position.set(-9,4,8);
     scene.add(key,fill,new T.HemisphereLight(0xfff9ee,0x536388,1.72));
+    this.vista=vistaMaterial(this.clock);
+    this.vista.uniforms.fogTint.value.setHex(zone.fog.color);
+    this.vista.uniforms.fogEnd.value=zone.fog.far;
+    this.vista.uniforms.leafSun=this.sky.uniforms.uSunDir;
     if(orbit){
-      dock(scene);
+      dock(scene,this.vista);
       this.stars=starfield(scene);
       this.sky.skyDecor.visible=true;
       this.decor=this.sky.skyDecor.children.filter(o=>o!==this.sky.giant.root && o.visible);
       for(const o of this.decor)o.visible=false;
       this.sky.giant.rings.visible=true;
     }else{
-      const mat=arenaFluid(map.base);
+      this.coast=coastMask(map,zone.sun.pos);
+      const mat=arenaFluid(map,this.coast);
       const surface=new T.Mesh(new T.PlaneGeometry(6000,6000,164,164),mat);
       surface.rotation.x=-Math.PI/2;
       this.water=mat.uniforms.uTime;
       scene.add(surface);
     }
-    this.vista=vistaMaterial(this.clock);
-    this.vista.uniforms.fogTint.value.setHex(zone.fog.color);
-    this.vista.uniforms.fogEnd.value=zone.fog.far;
-    this.vista.uniforms.leafSun=this.sky.uniforms.uSunDir;
+    if(!orbit){
+      const g=new Landscape(map.stage);
+      horizon(g,map,zone);
+      g.finish(scene,this.vista);
+    }
+    for(const shape of landforms(map)){
+      const group=new T.Group(),g=new Landscape(shape.spec.seed);
+      paintMassif(g,shape,map,zone);
+      g.finish(group,this.vista);
+      detailBounds(group);
+      scene.add(group);
+    }
     for(const [i,r] of map.rocks.entries()){
       if(r.kind==='dock')continue;
       const group=new T.Group();
@@ -170,8 +241,7 @@ export class ArenaWorld{
         const g=new Landscape(309+i*17);
         carve(g,r,map,zone,i*.64);
         g.finish(group,this.vista);
-        const geo=group.children[0].geometry;
-        if(geo.userData.distant)this.details.push({group,geo,r});
+        detailBounds(group);
       }
       scene.add(group);
     }
@@ -193,14 +263,16 @@ export class ArenaWorld{
       this.stars.position.copy(camera.position);
       this.sky.skyDecor.position.copy(camera.position);
     }
-    for(const {geo,group,r} of this.details){
-      const d=group.position.distanceTo(camera.position)-Math.max(r.h,r.w);
-      geo.setDrawRange(0,d<(quality>1?196:350)?geo.index.count:geo.userData.distant);
+    const range=quality>1?122:quality===1?176:235;
+    for(const {geo,box} of this.details){
+      const d=box.distanceToPoint(camera.position);
+      geo.setDrawRange(0,d<range?geo.index.count:geo.userData.distant);
     }
   }
   dispose(){
     this.sky.weather.group.position.set(0,0,0);
     if(this.decor)for(const o of this.decor)o.visible=true;
+    this.coast?.dispose();
     this.sky.releasePhotos();
     this.vista.dispose();
   }

@@ -41,13 +41,6 @@ class PilotSaves {
   clear() { return this.write(null); }
 }
 
-function localCurrency() {
-  const region = new Intl.Locale(navigator.language).maximize().region;
-  if (region==='JP') return 'jpy';
-  if (region==='GB') return 'gbp';
-  return 'AT BE BG HR CY EE FI FR DE GR IE IT LV LT LU MT NL PT SK SI ES'.split(' ').includes(region) ? 'eur' : 'usd';
-}
-
 export class FlightAccess {
   static async connect() {
     const account = await request('account').catch(()=>({offline:true}));
@@ -58,7 +51,7 @@ export class FlightAccess {
     this.full = !!account.pilot?.unlocked && __SKY_FULL__;
     this.repository = account.pilot ? new PilotSaves(account.pilot) : new LocalCheckpointRepository();
     this.panel = $('access-panel');
-    this.currency = localCurrency();
+    this.currency = 'usd';
     this.shop = new FighterShop(this,request);
     this.arenaShop=new ArenaShop(this,request);
   }

@@ -4,6 +4,9 @@ export function fighterPrice(code,amount) {
   return code==='jpy' ? '¥'+amount : ({usd:'US$',eur:'€',gbp:'£'})[code]+(amount/100).toFixed(2);
 }
 
+// Catalogue labels are independent of the currency selected inside Checkout.
+export const cataloguePrice=prices=>fighterPrice('usd',prices.usd);
+
 // Only instantiated by FlightAccess in the account edition. All decisions
 // about ownership, open orders and prices come from the signed-in server.
 export class FighterShop {
@@ -64,7 +67,7 @@ export class FighterShop {
     const desk=this.desk, id=ship.id, prices=this.prices?.[id], order=desk.account.orders[id];
     if (!prices || desk.account.problem) return alternatives;
     if (!desk.account.pilot)
-      return '<button class="hq-action" data-do="fighter-login">Sign in to unlock · '+fighterPrice(this.currency,prices[this.currency])+'</button>';
+      return '<button class="hq-action" data-do="fighter-login">Sign in to unlock · '+cataloguePrice(prices)+'</button>';
     if (order?.state==='pending'||this.polling===id) return `
       <p role="status">Waiting for payment confirmation. You can close this window and return later.</p>
       <button data-do="fighter-check">Check payment status</button>`;
@@ -82,9 +85,9 @@ export class FighterShop {
         <button type="button" class="hq-back" data-do="cancel">← Back to hangar</button>
       </form>`;
     }
-    if (order) return `<button class="hq-action" data-pay="stripe">Resume checkout · ${fighterPrice(order.currency,prices[order.currency])}</button>
+    if (order) return `<button class="hq-action" data-pay="stripe">Resume checkout</button>
       ${order.state==='open'?'<button data-do="fighter-cancel">Close unpaid order</button>':''}`;
-    const buy=`<button class="hq-money" data-pay="stripe">Buy once <b>${fighterPrice(this.currency,prices[this.currency])} →</b></button>`;
+    const buy=`<button class="hq-money" data-pay="stripe">Buy once <b>${cataloguePrice(prices)} →</b></button>`;
     return buy+alternatives;
   }
   currencyChanged(form) {

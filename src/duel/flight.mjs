@@ -1,3 +1,4 @@
+import {traceRelief} from './relief.mjs';
 import {Vector3,Quaternion,MathUtils} from 'three';
 import {advanceDrive,CRUISE,resetDrive} from '../game/drive.mjs';
 import {computeBuildStats} from '../game/upgrades.js';
@@ -54,7 +55,7 @@ export function trace(map,from,to,pad=0,hit=null){
       (p.z-rock.z)/(rock.d+pad)**2).normalize();
     else hit.normal.copy(vertical);
   }
-  return best;
+  return traceRelief(map,from,to,pad,hit,best);
 }
 
 const contact={normal:vec(),point:vec()};

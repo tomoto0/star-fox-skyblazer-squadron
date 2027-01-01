@@ -7,6 +7,7 @@ const delays=[.46,.31,.19];
 export class Ace {
   constructor(map,level=1){
     this.level=level;
+    this.tunnel=map.ridges?.find(r=>r.axis);
     this.map=map;
     this.next=0;this.seen=-10;this.disengage=0;
     this.last=new Vector3(0,map.altitude,200);
@@ -54,7 +55,10 @@ export class Ace {
           this.escape.addScaledVector(s.up,180*wing);
           this.disengage=t+2.3;
         }
-        else if(map.id==='cascade')this.escape.set(-515,89,0);
+        else if(map.id==='cascade'&&this.tunnel){
+          const {x,y,z,halfLength}=this.tunnel;
+          this.escape.set(x-halfLength,y,z);
+        }
         else if(map.id==='ember')this.escape.y+=280;
         else if(map.base==='space')this.escape.y+=230*wing;
         else this.escape.addScaledVector(s.right,190*wing);
@@ -69,6 +73,18 @@ export class Ace {
         if(age>2.4){
           this.aim.multiplyScalar(.6);
           this.aim.y=map.base==='space'?240*Math.sin(t):map.altitude+180;
+          // If the contact disappeared at a portal, inspect that portal
+          // from outside. Searching the last horizontal coordinates at
+          // altitude alone can leave the two pilots circling a solid roof.
+          const b=this.tunnel;
+          if(b&&Math.abs(this.last[b.axis]-b[b.axis])<b.halfLength+95&&
+              Math.abs(this.last[b.axis==='x'?'z':'x']-b[b.axis==='x'?'z':'x'])<b.width*1.7&&
+              Math.abs(this.last.y-b.y)<b.rise*1.45){
+            const side=s.pos[b.axis]<b[b.axis]?-1:1;
+            this.aim.set(b.x,b.y,b.z);
+            if(trace(map,s.pos,this.aim,12)<=1)this.aim[b.axis]+=side*(b.halfLength+153);
+            else this.aim[b.axis]-=side*b.halfLength;
+          }
         } else if(map.id==='cascade'){
           this.aim.y+=75;
           this.aim.x+=Math.sin(t)*72;
@@ -86,6 +102,25 @@ export class Ace {
       out.shoot=visible&&facing>[.968,.94,.91][this.level]&&d<348&&t%2.7<[1.46,1.97,2.49][this.level];
       out.lock=visible&&d>92&&d<410&&facing>.89&&s.missileCd===0&&s.lock<1;
       out.bomb=visible&&s.bomb&&d<98&&facing>.88&&t>[12,10,4][this.level];
+    }
+    // A pursuer cannot turn a full circle inside the bore. Keep flying
+    // to the clear exit even when the other fighter doubles back.
+    const bore=this.tunnel;
+    if(bore){
+      const axis=bore.axis,lateral=axis==='x'?'z':'x';
+      const along=s.forward[axis];
+      if(Math.abs(s.pos[axis]-bore[axis])<bore.halfLength+6&&
+          Math.hypot((s.pos[lateral]-bore[lateral])/bore.width,(s.pos.y-bore.y)/bore.rise)<.92){
+        test.set(bore.x,bore.y,bore.z);
+        test[axis]+=Math.sign(along||1)*(bore.halfLength+72);
+        if(trace(map,s.pos,test,8)>1){
+          this.mode='tunnel';
+          out.roll=0;
+          out.braking=Math.abs(along)<.82&&s.meter>4;
+          out.boosting=!out.braking&&Math.abs(along)>.966&&delta.subVectors(this.aim,s.pos).dot(s.forward)<0&&s.meter>21;
+          return pointAt(s,test,out);
+        }
+      }
     }
     if(terrainAhead(s,map,1.95,14)<=1 || (map.base!=='space' && s.pos.y<32 && s.forward.y<.18)){
       this.mode='avoid';

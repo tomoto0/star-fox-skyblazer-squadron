@@ -106,6 +106,11 @@
 .flight-form[aria-busy] { opacity:.75; }
 #wave-loading { position:fixed; z-index:3000; inset:auto 0 10%; text-align:center;
   color:#9bffef; padding:12px; background:#041332b0; font:800 14px 'Exo 2'; letter-spacing:2px; }
+/* Keep the longer US dollar label clear of the selection outline. */
+@media(max-width:900px) {
+  #duel-order .flight-prices { grid-template-columns:1.3fr repeat(3,1fr); }
+  .flight-prices b { font-size:19px; }
+}
 @media(max-width:700px) {
   #access-panel[open] { display:block; border-radius:16px; }
   .flight-art { padding:18px 22px; background-position:center 47%; gap:0; }
@@ -113,7 +118,7 @@
   .flight-brand { font-size:10px; }
   .flight-form { padding:23px 22px 14px; font-size:14px; }
   .flight-prices { gap:5px; }
-  .flight-prices b { font-size:19px; }
+  .flight-prices b { font-size:clamp(14px,4.55vw,19px); }
   .flight-included {padding:11px;gap:9px}
   .flight-included strong {font-size:14px}
   .flight-included span {font-size:12px}

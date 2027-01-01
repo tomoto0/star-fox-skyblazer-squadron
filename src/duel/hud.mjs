@@ -21,9 +21,9 @@ function record(d,win=0){
 export function lobby(d){
   const map=arenaById(d.arena),pilot=d.g.career.data,shop=d.g.access?.arenaShop;
   const open=d.allowed(map.id),best=record(d);
-  const price=id=>shop?.quote(id)||'Locked';
+  const price=shop?.quote()||'Locked';
   const paid=d.g.access?.account;
-  const badge=id=>id==='atoll'?'FREE':d.allowed(id)?'OWNED':lock+' '+price(id);
+  const badge=id=>id==='atoll'?'FREE':d.allowed(id)?'OWNED':lock+' '+price;
   const entry=paid?.arenas?.[map.id];
   const buy=entry?.state==='pending'?'Check payment':!shop?'Store edition only':!paid.accounts?'Store offline':!paid.pilot?'Sign in to unlock':'Unlock arena';
   return `<div class="ad-lobby" style="--art:url('../assets/ui/arenas/${map.id}.jpg')"><section>
@@ -36,7 +36,7 @@ export function lobby(d){
       <div><small>YOUR FIGHTER</small><div class="ad-fleet">${SHIPS.filter(ship=>pilot.ships.includes(ship.id)).map(ship=>`<button data-ship="${ship.id}" title="${ship.name}" aria-pressed="${ship.id===d.ship}"><img src="./assets/ui/fleet/${ship.id}.png" alt="${ship.name}"></button>`).join('')}<div><b>${shipById(d.ship).name}</b><p>${shipById(d.ship).role}</p></div></div></div>
       <div><small>RIVAL SKILL</small><div class="ad-level">${levels.map((l,i)=>`<button aria-pressed="${d.level===i}" data-level="${i}">${l}</button>`).join('')}</div></div>
     </div>
-    <footer><div><p>${open?'Win by knockout or highest shield percentage.':!shop?'This edition includes Azure Atoll. The other arenas require the account edition.':'One-time purchase per arena. Sign in with the same pilot account to restore access.'}</p>
+    <footer><div><p>${open?'Win by knockout or highest shield percentage.':!shop?'This edition includes Azure Atoll. The other arenas require the account edition.':'One-time purchase per arena. Choose your currency at checkout. Sign in to restore access.'}</p>
       <span id="ad-message" role="status">${open?'Campaign checkpoints stay safe.':shop&&!paid?.checkout?'Checkout is offline. You can still play Azure Atoll.':''}</span></div>
       ${button('guide','Controls')}<button class="ad-go" data-op="launch" ${!open&&!paid?.accounts?'disabled':''}>${open?'Start duel':buy}</button></footer>
     </section></div>`;
