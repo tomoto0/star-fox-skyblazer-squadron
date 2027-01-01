@@ -45,9 +45,11 @@ function enamel() {
       .replace('#include <begin_vertex>','#include <begin_vertex>\n coating=finish;');
     shader.fragmentShader='varying vec4 coating;\n'+shader.fragmentShader
       .replace('#include <map_fragment>',`
-        diffuseColor.rgb*=mix(1.,texture2D(map,vMapUv).r,max(0.,coating.w));
+        float skin=texture2D(map,vMapUv).r;
+        float foil=texture2D(map,vMapUv*vec2(1.9,.64)+vec2(.241,.527)).r;
+        diffuseColor.rgb*=mix(1.,skin*(.93+.09*foil),max(0.,coating.w));
       `)
-      .replace('#include <roughnessmap_fragment>','float roughnessFactor=coating.x;')
+      .replace('#include <roughnessmap_fragment>','float roughnessFactor=coating.x; roughnessFactor=clamp(roughnessFactor + max(0.,coating.w)*(.21*(.86-skin)+.145*(.75-foil)),.10,.96);')
       .replace('#include <metalnessmap_fragment>','float metalnessFactor=coating.y;')
       .replace('#include <emissivemap_fragment>',`
         totalEmissiveRadiance+=diffuseColor.rgb*coating.z;
@@ -55,7 +57,12 @@ function enamel() {
           vec3 eye=normalize(vViewPosition);
           float light=dot(reflect(-eye,normal),normalize(vec3(-.43,.76,.46)));
           float rim=pow(1.-max(0.,dot(normal,eye)),3.);
-          totalEmissiveRadiance+=vec3(.55,.79,.99)*(.31*rim+.66*smoothstep(.935,.989,light));
+          vec3 reflected=reflect(-eye,normal);
+          float sky=smoothstep(-.34,.72,reflected.y);
+          float glint=smoothstep(.89,.995,light);
+          float band=1.-smoothstep(.005,.025,abs(reflected.y+.18*reflected.x-.27));
+          totalEmissiveRadiance+=vec3(.38,.64,1.)*(.47*rim+.115*sky+.16*band)
+            +vec3(1.,.91,.77)*(.48*glint+.57*pow(glint,8.));
         }
       `);
   };

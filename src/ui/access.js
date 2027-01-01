@@ -217,7 +217,7 @@ export class FlightAccess {
   auth(register=false,message='') {
     const heading = register ? 'Create your pilot ID' : 'Sign in to fly';
     this.draw(this.atGate?'WAVE 12 COMPLETE  /  FULL GAME':'PILOT ACCOUNT',heading,`
-      <p>${this.atGate ? 'You cleared Wave 12. Sign in or create an account to save your flight and unlock Waves 13–26 with a one-time purchase.'
+      <p>${this.afterLogin ? 'Sign in to add a fighter to your hangar. Already own it? Use the same pilot account to restore your fleet.' : this.atGate ? 'You cleared Wave 12. Sign in or create an account to save your flight and unlock Waves 13–26 with a one-time purchase.'
         : 'Collect daily Star Credits, earn medals and keep your fleet and checkpoint across devices.'}</p>
       <form id="access-auth" novalidate>
         <label>Username<input autocomplete="username" name="username" autocapitalize="none" spellcheck="false" pattern="[a-zA-Z0-9_\\-]{3,24}" maxlength="24" required placeholder="${register?'3–24 letters, numbers, _ or -':'Pilot username'}"></label>
@@ -277,7 +277,12 @@ export class FlightAccess {
   offer(message='') {
     if (this.account.pilot?.unlocked) return location.replace('/?resume=1');
     this.draw('ONE-TIME PURCHASE  /  NO SUBSCRIPTION','Unlock Waves 13–26',`
-      <p>You’ve finished the free campaign. One payment unlocks all 14 remaining waves and one fighter of your choice for <strong id="pilot-name"></strong>. Sign in with the same account on any device to restore your purchase and continue from your checkpoint.</p>
+      <div class="flight-included">
+        <img src="./assets/ui/fleet/phantom.png" alt="">
+        <div><strong>14 new waves</strong><span>Continue from your saved flight.</span></div>
+        <div><strong>One fighter of your choice</strong><span>Pick any unowned fighter in the Hangar.</span></div>
+      </div>
+      <p>Your purchase stays with <strong id="pilot-name"></strong>. Sign in on any device to restore it and resume your flight.</p>
       <form id="access-order" novalidate>
         <fieldset><legend>Choose your currency</legend>
           <div class="flight-prices">${Object.entries(prices).map(([code,label])=>`

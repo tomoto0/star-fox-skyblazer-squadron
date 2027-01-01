@@ -105,7 +105,7 @@ function fuselage(type,shape,gunZ){
       pipe(steel,[u,y,-3.394],[u,y,z],.463,12,.322);
       pipe(dark,[u,y,z+.387],[u,y,z-1.04],.301,12,.279);
       fit('Muzzle',u,y,gunZ+.287,.688,.688,.75,0,Math.PI);
-      for(let j=0;j<4;j++)hoop(j===0?gold:steel,u,y,-3.982-.29*j,.439,.12,.122,9);
+      for(let j=0;j<4;j++)hoop(j===0?gold:steel,u,y,-3.982-.29*j,.439,.12,.122,8);
       // Two hydraulics running along the fairing and recessed afterbody.
       cable(steel,[[s*2.05,1.099,-2.435],[s*2.164,1.341,.097],[s*2.18,.78,3.244],[x,.57,5.48]],.115,7);
       cable(gold,[[s*.95,1.388,2.261],[s*1.052,1.361,3.887],[s*1.533,.617,4.521],[s*2.48,.124,5.216]],.077);
@@ -238,10 +238,20 @@ export function flightEnemy(type,def,sprite){
   detail.name='Near-field fittings';
   frame.add(detail);
   const radius=eye?2.51:.623;
-  const dial=assembly('Reticle '+type,spec.paint,spec.metal,({hoop,box})=>{
+  const dial=assembly('Reticle '+type,spec.paint,spec.metal,({hoop,box,slab,pipe})=>{
+    // A mechanical iris turns with the warning ring. Each leaf overlaps
+    // its neighbour in projection while the centre stays open to the lens.
+    const polar=(a,r)=>[radius*r*Math.cos(a),radius*r*Math.sin(a)];
+    const count=eye?12:8;
+    for(let j=0;j<count;j++){
+      const a=tau*j/count,b=a+tau/count;
+      slab(j%2?steel:dark,[polar(a,.99),polar(b,.99),polar(b+.48,.57),polar(a+.46,.57)],
+        -.048*radius,.098*radius,.16);
+      if(eye)pipe(gold,[...polar(a,.84),-.15*radius],[...polar(a,.84),0],radius*.045,6);
+    }
     for(let j=0;j<6;j++){
       const a=tau*j/6;
-      hoop(def.glow,0,0,0,radius,.104*radius,.131*radius,9,a+.091,.884);
+      hoop(def.glow,0,0,0,radius,.104*radius,.131*radius,6,a+.091,.884);
       box(edge,radius*Math.cos(a),radius*Math.sin(a),0,.279*radius,.091*radius,.188*radius,a);
     }
   });
@@ -287,7 +297,7 @@ function skinDetail(type,spec,eye){
         const a=j*tau/12;
         hoop(j%3===0?gold:steel,x,-.32,6.571,1.163,.195,.513,2,a+.034,.416);
         const u=x+1.021*Math.cos(a),v=-.32+1.021*Math.sin(a);
-        pipe(dark,[u,v,6.276],[u,v,6.478],.078,5);
+        pipe(dark,[u,v,6.276],[u,v,6.478],.078,5,.078,false);
       }
       if(eye){
         // Restricted to the near detail pass, above the edge of the
@@ -295,6 +305,15 @@ function skinDetail(type,spec,eye){
         fit('Parallax',s*2.12,2.32,-3.837,s*1.22,1.03,.91,0,Math.PI,s*.69);
         fit('Bleed',x,1.02,5.04,s*.846,.96,.84);
         const u=s*6.522;
+        // An external fork supports the duct on a gimbal, with a vented
+        // collar and counterweights. The rotor still clears the inner lip.
+        for(const t of sides){
+          const z=t*2.51;
+          pipe(steel,[u,.17,z*.88],[u,.17,z*1.16],.518,10,.375);
+          pipe(gold,[u,.17,z*1.16],[u,.17,z*1.21],.192,8);
+          cable(spec.metal,[[s*3.47,.51,z*.53],[s*4.72,.18,z],[u,.17,z]],.22);
+          for(let i=0;i<3;i++)box(edge,s*(4.69+i*.52),.38,z,.213,.111,.216);
+        }
         pipe(dark,[s*1.027,2.987,-2.426],[s*1.846,1.81,-4.445],.157,7);
         cable(gold,[[x,-.95,3.497],[x,-1.25,4.17],[x,-1.259,6.491]],.095);
         for(let j=0;j<8;j++){
@@ -335,8 +354,14 @@ function skinDetail(type,spec,eye){
       // Flange sits on the engine nacelle, recessed below the leading lip.
       for(let j=0;j<8;j++){
         const angle=j*tau/8;
-        hoop(j%2===0?spec.paint:steel,x,.14,-4.191,1.058,.146,.323,4,angle+.044,.691);
+        hoop(j%2===0?spec.paint:steel,x,.14,-4.191,1.058,.146,.323,3,angle+.044,.691);
       }
+      // A pair of swept splitters and an offset pitot on each intake.
+      for(const sign of sides){
+        const dx=sign*.678;
+        pipe(steel,[x+dx,.103,-4.32],[x+dx*.49,.14,-5.24],.086,6,.037,false);
+      }
+      pipe(gold,[x+s*.85,.61,-4.013],[x+s*.84,.603,-5.679],.084,6,.019);
       // Profiled hinge and bolt pads follow the outer tapered wing.
       const stations=spec.stations;
       for(let i=2;i<stations.length;i++){
@@ -344,8 +369,16 @@ function skinDetail(type,spec,eye){
         const edgeAt=(k,t,h=0)=>[s*k[0]*20,(k[3]+k[4]*h)*20,(k[1]+t*(k[2]-k[1]))*20];
         const A=edgeAt(p,.793,.46),B=edgeAt(q,.793,.46);
         pipe(steel,A,B,.084,7,.054);
-        const F=edgeAt(p,.079,.631),G=edgeAt(q,.079,.631);
-        pipe(i===3?spec.paint:steel,F,G,.062,7,.051);
+        // Reinforced leading edge with a swept, chamfered ice guard.
+        // Use the real chord rather than a rectangular patch at the tip.
+        const seat=(u,h)=>{
+          const rib=p.map((v,k)=>v+u*(q[k]-v));
+          return edgeAt(rib,.067,h);
+        };
+        const l=seat(.12,.62),r=seat(.84,.62);
+        pipe(i===2?edge:spec.paint,l,r,.103,6,.073,false);
+        const F=edgeAt(p,.025,.254),G=edgeAt(q,.025,.254);
+        pipe(i===3?spec.paint:steel,F,G,.062,7,.051,false);
         for(const t of [.13,.72]){
           const r=p.map((v,j)=>v+t*(q[j]-v));
           pipe(gold,edgeAt(r,.793,.18),edgeAt(r,.793,.631),.096,6,.075);

@@ -79,6 +79,32 @@ export function spillwayArray(){
   });
 }
 
+// Both halves are stamped into the existing port and starboard draws.
+// Run the drive housings back to the backbone. Keep the space between
+// them open for the exposed reactor at z=26 and the four firing points.
+function sternTruss(m,c,engineX,engineZ){
+  const {box,pipe,slab,cable,hoop}=m;
+  const x=engineX;
+  slab(c,[[3,-2],[x+1,-3],[x+4,1],[x-1,5],[8,8],[3,6]],15.4,14.6,.12);
+  slab(steel,[[0,-2.6],[4,-4],[11,-2],[9,6.3],[4,9],[0,8]],17.7,10.7,.18);
+  pipe(carbon,[x,0,9],[x,0,engineZ-2],4.2,16,2.86);
+  for(let j=0;j<4;j++){
+    const z=engineZ-3.6-j*2.5;
+    hoop(j===1?brass:steel,x,0,z,3.04+j*.22,.52,.83,16);
+  }
+  for(const side of [-1,1]){
+    cable(brass,[[x+.94*side,2.7,engineZ-2],[x+1.41*side,4.2,engineZ-6],
+      [x+1.41*side,5,15],[x*.61,6.7,10]],.266,7);
+  }
+  for(let i=0;i<5;i++){
+    const u=x-3.4+i*1.9;
+    box(i===2?c:steel,u,3.64,17-i*.32,1.61,.81,7.4,-.31);
+  }
+  strut(m,[4.5,-2.2,21],[x-1.6,-2.1,engineZ-4],.77);
+  intake(m,x+5.5,1.76,18.2,6,4.1,-.15,c);
+  strut(m,[x+3,1.7,16],[x+9,1.7,10],.84);
+}
+
 function body(w,c){
   return machine('Bilateral service frame '+w,m=>{
     const {slab,box,pin,pipe,cable,hoop,stamp}=m;
@@ -152,6 +178,7 @@ function body(w,c){
       strut(m,[6.6,.12,4],[4.6,-5,6],.39);
       strut(m,[7.25,.7,3],[5.7,5.2,-3],.45);
     }else if(w===12){
+      sternTruss(m,c,16.5,34);
       slab(c,[[5,2],[16,1],[36,4],[33,9],[17,10],[9,8]],3,5.3);
       slab(steel,[[6,5],[12,8],[16,14],[12,17],[7,13]],1,5);
       for(let j=0;j<4;j++){
@@ -167,6 +194,10 @@ function body(w,c){
       for(let j=0;j<4;j++)box(j===1?amber:steel,36.4+j*.94,5,12,1.21,4.75,1.73,-.36);
     }
     fullGame: if(w===14){
+      sternTruss(m,c,14,36.5);
+      strut(m,[18,-.82,17],[28,.2,27],1.81);
+      pipe(carbon,[28,.2,12],[28,.2,26],3.6,14,3.27);
+      for(let j=0;j<4;j++)hoop(j%2?steel:c,28,.2,16+j*2.62,3.56,.68,1.18,14);
       // Folded pincer shoulders. Cylinders rise out of the carapace,
       // clear of the dorsal turrets and the rotating blade pivots.
       slab(c,[[6,2],[12,1],[37,2],[35,7],[22,10],[16,17],[8,15]],5,6);

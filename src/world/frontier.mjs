@@ -50,6 +50,10 @@ export class Landscape {
   }
   put(type,x,y,z,w,h,d,c,k=0,rx=0,ry=0,rz=0) {
     const p=template(type),v=this.v;
+    // Retain the baked strata and mineral seams in Blender's orbital
+    // specimens instead of replacing every face with a single tint.
+    let mineral=null;
+    fullGame: if(type==='Iron'||type==='Breccia')mineral=specimen(type).attributes.color;
     this.q.setFromEuler(new T.Euler(rx,ry,rz));
     this.m.compose(v.set(x,y,z),this.q,new T.Vector3(w,h,d));
     for(let i=0;i<p.count;i++){
@@ -69,7 +73,8 @@ export class Landscape {
         v.multiplyScalar(.972+rough+rim-pit+chips);
       }
       v.applyMatrix4(this.m);
-      this.index.push(this.add(v.x,v.y,v.z,c,k));
+      const albedo=mineral ? .74+.46*mineral.getX(i)+.67*mineral.getY(i) : 1;
+      this.index.push(this.add(v.x,v.y,v.z,c,k,albedo));
     }
   }
   // Layered rock contours with undercuts. Match each collider to the
@@ -397,7 +402,11 @@ export function vistaMaterial(clock) {
           float detailMask=1.-smoothstep(.27,1.44,footprint);
           float regolith=mix(.48,grain(plate*1.73+vec2(d,warp.y)),detailMask);
           float iron=grain(plate*.12+b)+.21*mix(.5,grain(plate*.8),detailMask)+.19*regolith;
-          float pit=smoothstep(.24,.49,iron);
+          vec4 ore=texture2D(mineral,plate*.138+warp*.062);
+          float fracture=smoothstep(.018,.146,ore.g+.043*ore.a);
+          float facet=ore.b-.58*ore.g+.36*ore.r;
+          float rim=clamp(dot(vec2(dFdx(facet),dFdy(facet)),vec2(-.62,.73)),-.43,.43);
+          float pit=smoothstep(.24,.49,iron+.12*(ore.r-.5));
           float edge=smoothstep(.5,.81,iron);
           float light=max(0.,dot(N,vec3(-.54,.69,-.48)));
           float amber=pow(max(0.,dot(N,vec3(.67,.61,-.42))),4.);
@@ -411,6 +420,8 @@ export function vistaMaterial(clock) {
           float seam=(1.-smoothstep(.006,.066,abs(.42-d+.08*regolith)))*detailMask;
           float metal=smoothstep(.65,.87,iron)*seam;
           col*=.81+.28*pit+.15*amber;
+          col*=mix(1.,(.56+.44*fracture)*(1.+.78*rim+.17*(ore.a-.5)),detailMask);
+          col+=vec3(.24,.21,.19)*max(0.,rim)*edge*detailMask*(.32+.7*light);
           col+=metal*(vec3(.17,.064,.029)+vec3(.46,.31,.18)*light);
           col+=vec3(.11,.24,.42)*pow(clamp(1.-abs(N.z),0.,1.),4.)*edge;
         }

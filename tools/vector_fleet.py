@@ -207,6 +207,19 @@ def canopy(z,y,w,h,l,angular=False):
         for j in [2,3,4,5,6]:
             pts=[(s*w*u*1.07,y+.076,z+a*l) for a,u,v in guide[j:j+2]]
             pin(*pts,.037,METAL,8)
+    # Stainless canopy runners, separate flush bolts, gas struts and
+    # amber ejection handles paired on either side of the rear bulkhead.
+    for s in [-1,1]:
+        for j in (3,4,5,6):
+            a,u,v=guide[j]
+            x=s*w*u*1.075
+            pin((x,y+.081,z+a*l),(x,y+.13,z+a*l),.037,PLATE,8,.026,RIM)
+        p=(s*w*1.02,y+.114,z+.165*l)
+        q=(s*w*.83,y+.18*h,z+.54*l)
+        pin(p,q,.029,COPPER,8,.022)
+        pin(q,(s*w*.69,y+.225*h,z+.66*l),.04,METAL,8)
+        for j in range(3):
+            mark(s*w*.98,y+.125,z+l*(.03+j*.043),.077,.039,WARNING if j==1 else WHITE)
     link('Cage',pair=False)
 
 def engine(x,y,z,r,count=16,paired=True):
@@ -269,6 +282,14 @@ def wing_inlay(stations):
     def inlay(poly,coat,base=.013):
         shell([[surface(u,v,dy) for u,v in poly] for dy in [base,base+.018]],
               RUBBER,(METAL,coat))
+    # A flush inspection strip follows the same airfoil section as the
+    # badge. Leave a visible reveal around the inset removable panel.
+    def strip(u1,u2,v1,v2,coat,lift):
+        inlay([(u1,v1),(u2,v1),(u2,v2),(u1,v2)],coat,lift)
+    strip(.028,.968,.909,1.032,PLATE,.011)
+    strip(.065,.94,.933,1.003,METAL,.032)
+    for u in [.091,.851]:
+        strip(u,u+.052,.945,.989,WHITE,.053)
     if ship=='phantom':
         # Twin arrowheads over a swept pearl panel.
         for u,c in [(.09,TRIM),(.43,PAINT)]:
@@ -312,11 +333,24 @@ def wing(stations,flap,tip,mirror_fin=False):
     root=stations[0]
     link('Wing',(root[0],root[1],(root[2]+root[3])*.5))
     foil(flap)
+    # Actuator casings move with the flap. Locate each bearing on the
+    # actual hinge, even on the downward-swept wing of the heavy fighter.
+    for j in range(1,len(flap)-1):
+        x,y,z,b,t,_=flap[j]
+        pin((x,y+t*.24,z-.03),(x,y+t*.44,z+.53*(b-z)),t*.74,METAL,8,t*.49,TRIM)
+        pin((x-t*.83,y+t*.71,z),(x+t*.83,y+t*.71,z),t*.57,PLATE,8,None,COPPER)
     link('Flap',(flap[0][0],flap[0][1],flap[0][2]))
     foil(tip,axis='y',cant=(-.34 if mirror_fin else .28))
     a,x,z0,z1,_,_=tip[0]
     last=tip[-1]
     rig['tip']=[last[1]+(-.34 if mirror_fin else .28)*last[0],last[0],last[3]-.04]
+    # Recessed marker and contrasting cap on the inclined vertical tail.
+    cant=-.34 if mirror_fin else .28
+    for u,v,c in [(.29,.39,METAL),(.52,.62,LIGHT)]:
+        def light(q):
+            y,x,f,b,t=[aa+(bb-aa)*q for aa,bb in zip(tip[0][:5],tip[1][:5])]
+            return (x+cant*y+t*.965,y,f+.347*(b-f))
+        pin(light(u),light(v),.033,c,8)
     link('Fin',(x,a,(z0+z1)*.5))
 
 def brake(x,y,z,w,d):

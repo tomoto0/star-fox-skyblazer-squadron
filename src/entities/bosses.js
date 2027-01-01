@@ -1,3 +1,4 @@
+import { coolingJacket, burntSocket, plasmaCore, turretCheeks } from '../refit/reactor.mjs';
 import { releaseTree } from '../core/release.mjs';
 import { spillwayArray } from '../refit/bossWorks.mjs';
 import { pursuitDepth } from '../game/drive.mjs';
@@ -323,7 +324,7 @@ function buildTrackingTurret(boss, armorMat, hazardMat, darkMat, litMat, accent,
   const head = new THREE.Group();
   head.position.y = 2.0 * scale;
   const mantlet = taperHull(3.2 * scale, 1.75 * scale, 2.5 * scale, 1.45 * scale, 3.8 * scale, armorMat, { topPinch: 0.72 });
-  head.add(mantlet);
+  head.add(mantlet, turretCheeks(scale));
   const optic = new THREE.Mesh(new THREE.BoxGeometry(1.4 * scale, 0.45 * scale, 0.35 * scale), litMat);
   optic.position.set(0, 0.55 * scale, 1.9 * scale);
   head.add(optic);
@@ -397,7 +398,7 @@ class Weakpoint {
     bezel.position.z = -radius * 0.24;
     this.housing.add(bezel);
 
-    this.housing.add(fitting('Stator', radius));
+    this.housing.add(fitting('Stator', radius), coolingJacket(radius));
     this.inductor = fitting('Inductor', radius);
     this.inductor.position.z = radius * .24;
     this.housing.add(this.inductor);
@@ -415,19 +416,11 @@ class Weakpoint {
     }
     this.obj.add(this.housing);
 
-    // Charred scorched inner crater facing +Z shown after destruction
-    this.crater = new THREE.Mesh(
-      new THREE.CircleGeometry(radius * 0.72, 32),
-      toonMat(0x141218, { emissive: 0xff4518, emissiveIntensity: 0.25, flat: true })
-    );
-    this.crater.position.z = radius * 0.12;
+    this.crater = burntSocket(radius);
     this.crater.visible = false;
     this.obj.add(this.crater);
 
-    this.core = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(radius * 0.58, 5),
-      toonMat(0x552233, { emissive: color, emissiveIntensity: 2.0, flat: true })
-    );
+    this.core = plasmaCore(radius, color);
     this.glow = glowSprite(color, radius * 2.8);
     this.cageA = new THREE.Mesh(
       new THREE.TorusGeometry(radius * 0.82, Math.max(0.13, radius * 0.058), 8, 40),
@@ -1107,6 +1100,9 @@ class TempestRay extends BossBase {
 
     // Temporary fallback fuselage (hidden automatically once `ships/bob.gltf` loads)
     const fallbackBody = taperHull(16, 4.2, 26, 7.2, 28, hullMat, { topPinch: 0.65 });
+    // Expose the reactor even on a slow first load. Match the imported
+    // stern plane instead of extending the temporary hull through the core.
+    fallbackBody.position.z = -3;
     this.group.add(fallbackBody);
 
     const rig = new THREE.Group();
@@ -1191,7 +1187,7 @@ class TempestRay extends BossBase {
     this.group.position.set(0, 24, -360);
     this.fireCd = 2.1;
     scaleBoss(this, 2.05);
-    this._modelKey = 'ray'; this._modelOpts = { rotY: Math.PI };
+    this._modelKey = 'ray'; this._modelOpts = { rotY: Math.PI, z: -4 };
   }
 
   update(ctx) {
@@ -1837,6 +1833,7 @@ class DreadSovereign extends BossBase {
     this.phaseGlows.push({ mat: litMat, base: 1.50 }, { mat: gunLit, base: 1.40 });
 
     const fallbackHull = taperHull(28, 9, 34, 12, 68, hullMat);
+    fallbackHull.position.z = -17;
     this.group.add(fallbackHull);
 
     const rig = new THREE.Group();
@@ -2053,6 +2050,7 @@ class ObsidianMatriarch extends BossBase {
     this.phaseGlows.push({ mat: violetLit, base: 1.52 }, { mat: coralLit, base: 1.42 });
 
     const fallbackBody = taperHull(36, 12, 46, 18, 80, hullMat);
+    fallbackBody.position.z = -31;
     this.group.add(fallbackBody);
 
     const rig = new THREE.Group();

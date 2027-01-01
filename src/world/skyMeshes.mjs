@@ -64,7 +64,7 @@ export function cloudBank(seed, resolution = 38, type = 'cumulus') {
       }
     }
     const ridge = Math.sin(x*29 + y*9 + seed) * Math.sin(z*19 + y*17);
-    sampler.setCell(i,j,k, Math.min(d + (type==='lens'?.19:1)*(.025*ridge + .012*Math.cos(x*44 - z*27 + y*26)),
+    sampler.setCell(i,j,k, Math.min(d + (type==='lens'?.19:1)*(.013*ridge + .007*Math.cos(x*44 - z*27 + y*26)),
       below + .23 + .066*Math.sin(x*11 + seed + z*7)+.034*ridge, .86-Math.max(Math.abs(x),Math.abs(y),Math.abs(z))));
   }
   sampler.update();
@@ -78,11 +78,26 @@ export function cloudBank(seed, resolution = 38, type = 'cumulus') {
   // cloud. Three short rays account for backlight from either side and
   // light from above. Interpolate the result as the sun crosses the sky.
   const transmission=new Uint8Array(3*sampler.count);
+  const thickness=new Uint8Array(sampler.count);
   const pos=g.getAttribute('position');
   for (let i=0;i<pos.count;i++) {
     const x=Math.round((pos.getX(i)+1)*.5*n);
     const y=Math.round((pos.getY(i)+1)*.5*n);
     const z=Math.round((pos.getZ(i)+1)*.5*n);
+    // Integrate into the cloud away from the viewer. Thin filaments
+    // transmit more skylight than a deep lobe, even face-on. Sample the
+    // continuous surface, avoiding density steps from rounded voxel indices.
+    const fx=(pos.getX(i)+1)*.5*n,fy=(pos.getY(i)+1)*.5*n,fz=(pos.getZ(i)+1)*.5*n;
+    const u0=Math.floor(fx),v0=Math.floor(fy);
+    const fx1=fx-u0,fy1=fy-v0;
+    let column=0;
+    for(let w=Math.floor(fz);w>0;w--){
+      const j=u0+n*(v0+n*w),field=sampler.field;
+      const top=field[j]+fx1*(field[j+1]-field[j]);
+      const bottom=field[j+n]+fx1*(field[j+n+1]-field[j+n]);
+      column+=Math.min(1,Math.max(0,.5+10*(top+fy1*(bottom-top))));
+    }
+    thickness[i]=Math.round(255*(1-Math.exp(-column*5/n)));
     for (let side=-1;side<=1;side++){
       let density=0;
       for(let k=1;k<=6;k++){
@@ -94,6 +109,7 @@ export function cloudBank(seed, resolution = 38, type = 'cumulus') {
       transmission[3*i+side+1]=Math.round(255*Math.exp(-density*.62));
     }
   }
+  g.setAttribute('thickness',new THREE.BufferAttribute(thickness,1,true));
   g.setAttribute('transmission',new THREE.BufferAttribute(transmission,3,true));
   sampler.geometry.dispose();
   sampler.material.dispose();
@@ -139,6 +155,8 @@ export function cumulus(uniforms) {
       varying vec3 local;
       varying vec2 climate;
       attribute vec3 transmission;
+      attribute float thickness;
+      varying float column;
       uniform vec3 sun;
       uniform float drift;
       void main() {
@@ -146,6 +164,7 @@ export function cumulus(uniforms) {
         // carry identical displacement at every shared edge.
         // Size stays fixed while the front drifts. Each instance samples
         // a different part of the vapour field without sliding over it.
+        column=thickness;
         vec3 east=modelMatrix[0].xyz;
         float seed=length(east)*.179;
         float lightSide=clamp(dot(normalize(east),sun)*1.6,-1.,1.);
@@ -163,6 +182,7 @@ export function cumulus(uniforms) {
       }`,
     fragmentShader: `
       uniform vec3 tint, sun, horizon, sky, glow;
+      varying float column;
       uniform float alpha, drift;
       ${skyNoise}
       varying vec3 n, viewDir;
@@ -171,7 +191,7 @@ export function cumulus(uniforms) {
       void main() {
         vec3 N = normalize(n), V = normalize(viewDir);
         vec3 S = normalize(mat3(viewMatrix)*normalize(sun + vec3(0.,.58,0.)));
-        float edge = 1.-clamp(dot(N,V),0.,1.);
+        float edge = mix(1.-clamp(dot(N,V),0.,1.),1.-column,.54);
         vec2 pos=vec2(local.x+.39*local.z,local.y-.14*local.z);
         vec2 wind=pos*4.8+vec2(.043*drift+climate.x,.28*climate.x);
         float roll=cloudField(wind);
@@ -182,7 +202,7 @@ export function cumulus(uniforms) {
         float cover=noise2(wind*.7+lightStep)*.63+noise2(wind*1.48+lightStep*2.)*.37;
         float depth=roll*.53+tuft*.28+.19*cover;
         float height=local.y+.45*(depth-.51);
-        float beam=climate.y;
+        float beam=climate.y*.75+.25*(1.-column);
         float light=smoothstep(-.48,.64,dot(N,S)*.08+height*.78+.12+.22*(tuft-.48)+.34*(.48-cover)+.53*(beam-.51));
         vec3 shade=mix(sky,horizon,.22)*.39+vec3(.039,.061,.106);
         vec3 col=mix(shade,tint*1.13,light);
@@ -192,7 +212,8 @@ export function cumulus(uniforms) {
         col*=.81+.32*depth;
         float wisps=cloudField(wind*7.2+tuft*1.14);
         float optical=max(0.,depth+.125-.55*edge+.33*(wisps-.5)-.12*beam*edge);
-        float opacity=(1.-exp(-3.18*optical))*smoothstep(.02,.39,optical);
+        float opacity=(1.-exp(-3.35*optical))*smoothstep(.015,.345,optical);
+        opacity*=smoothstep(.005,.49,column+.081*wisps);
         float scallop=smoothstep(.24,.85,tuft+.27*(wisps-.5));
         float lining=pow(edge,2.6)*smoothstep(-.42,.43,dot(S,N)+.45*depth);
         col*=.84+.14*wisps+.15*scallop;
@@ -204,7 +225,10 @@ export function cumulus(uniforms) {
         col=mix(col,shade,.27*(1.-light)*(1.-scallop)+.18*passing);
         col+=glow*(.21*lining+.17*light*light)*(.61+ragged);
         opacity*=smoothstep(.018,.58,optical+.14+.54*ragged+.26*scallop);
-        col*=.96+.12*ragged+.19*scallop;
+        col*=.94+.091*ragged+.14*scallop;
+        float diffusion=pow(max(dot(V,-S),0.),4.)*(1.-column);
+        col+=glow*(.43*diffusion+.22*beam*beam*(1.-column));
+        col=mix(col,shade,.21*column*cover);
         float mist=smoothstep(500.,1700.,length(viewDir));
         // A cool skirt under the cloud makes its sunlit lobe stand out.
         col*=1.-.16*passing*(.61+.39*cover);
@@ -223,8 +247,8 @@ export function cumulus(uniforms) {
     bank.name = 'Cumulus';
     const far = i < 11, dist = far ? 1290 : 820;
     const a = far ? (i-5)*.22+.041 : (i-14.5)*.35;
-    const size = (far ? 278 : 170) * (1 + .17*Math.sin(i*4.1));
-    bank.scale.set(size, size*(.76+.23*Math.cos(i*1.57)), size*.88);
+    const size = (far ? 314 : 184) * (1 + .24*Math.sin(i*4.1));
+    bank.scale.set(size*(1.16+.11*Math.sin(i*2.2)), size*(.65+.19*Math.cos(i*1.57)), size*.88);
     bank.position.set(Math.sin(a)*dist, (far ? 181 : 259)+ Math.sin(i*3.88)*73, -dist*Math.cos(a));
     bank.rotation.y = -.19*Math.cos(i*2.1) - a;
     bank.userData.drift = far ? 1.3 : 3.65;
@@ -396,6 +420,13 @@ export function gasGiant(uniforms) {
             float ribbon=.5+.5*cos(83.*y+3.7*filaments+.59*sin(9.*uv.x+time*.29));
             gas*=.78+.22*mix(.45,stormBelt,fineWeight)+.088*filaments+.134*ribbon*bandMask;
             float eyeCore=exp(-298.*dot(v,v))*smoothstep(.2,.67,p.z);
+            // Two spiral arms of ice cloud curl around the oval. Use the
+            // same latitude warp as the bands, retaining a clear central eye.
+            float radial=length(v);
+            float arm=cos(2.*atan(v.y,v.x+.00001)+radial*43.+time*.26+1.7*wave);
+            float wall=exp(-148.*(radial-.139)*(radial-.139))*smoothstep(.19,.66,p.z);
+            gas=mix(gas,vec3(.99,.72,.42),wall*(.25+.21*arm)*(.42+.58*filaments));
+            gas*=1.-.18*wall*(1.-smoothstep(-.8,.4,arm));
             gas=mix(gas,vec3(.49,.125,.052),eyeCore*.83);
             sun=.022+.978*sun;
           }

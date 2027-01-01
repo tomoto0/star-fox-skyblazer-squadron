@@ -1,8 +1,13 @@
+import { fighterImage, fighterReadout } from './aircraftCard.mjs';
 import { request } from './access.js';
 import { Preview } from './preview.js';
 import { SHIPS, shipById, EXTRAS, reward, untilReset, MEDALS, PRICE, BOARDS, BOSS_WAVES } from '../game/career.mjs';
 
 const marks={
+  rotate:'M5 8C-5 14 12 21 21 14C26 10 17 6 9 7m3-3L8 7l4 3M12 14v7',
+  paint:'M3 4h15v6H3zM18 7h3v6h-9v3m-2 0h4v6h-4z',
+  ion:'M14 3Q6 8 6 15a6 6 0 1 0 12 0q0-3-3-6v4q-4-3-1-10Z',
+  violet:'M3 16L17 2l1 4 4 1L8 21l-1-4zM11 12l5-5',
   daily:'M4 5h16v16H4zM4 10h16M8 3v4m8-4v4M9 15l2 2 4-4',
   hangar:'M12 2l2 4v3l8 6v2l-8-2v4l2 2v1l-4-1-4 1v-1l2-2v-4l-8 2v-2l8-6V6Z',
   medals:'M4 2h5l4 7m7-7h-5l-4 7m1 0a6.5 6.5 0 1 0 .01 0M10 16l1.5 1.5L15 14',
@@ -60,8 +65,7 @@ export class PilotDesk {
       if (e.code==='Escape' && this.busy) { e.preventDefault(); return; }
       if (e.code==='Escape' && this.confirm) {
         e.preventDefault();
-        this.confirm=null;
-        this.draw();
+        this.returnToFighter();
       }
     };
     this.root.onclick=e=>this.click(e.target.closest('button'));
@@ -112,6 +116,7 @@ export class PilotDesk {
     this.shop?.stop();
     if (tab!=='hangar') this.stopPreview();
     this.tab=tab;
+    this.root.dataset.view=tab;
     this.confirm=null;
     this.notice();
     this.root.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tab===tab)));
@@ -134,22 +139,38 @@ export class PilotDesk {
         this.preview.show($('hq-aircraft'),shipById(this.ship),this.account.data.extras);
       } catch (error) {
         this.stopPreview();
-        $('hq-aircraft').textContent='3D preview unavailable';
+        const still=document.createElement('img');
+        still.src=fighterImage(this.ship);
+        still.alt=shipById(this.ship).name+' · 3D preview unavailable';
+        $('hq-aircraft').replaceChildren(still);
+        view.querySelector('.hq-camera').hidden=true;
         console.warn('Hangar preview unavailable',error);
       }
     }
     if (this.tab==='world' && !this.account.device) this.loadBoard();
     this.countdown();
   }
+  returnToFighter() {
+    const method=this.confirm;
+    this.confirm=null;
+    this.draw();
+    this.root.querySelector('[data-pay="'+method+'"]')?.focus();
+  }
   click(b) {
     if (!b || this.busy) return;
     const {tab,ship,period,extra,pay}=b.dataset;
+    if (b.dataset.angle) {
+      this.preview?.setAngle(b.dataset.angle);
+      this.root.querySelectorAll('[data-angle]').forEach(btn=>btn.setAttribute('aria-pressed',String(btn===b)));
+      return;
+    }
     if (tab) return this.select(tab);
     if (ship) {
       this.shop?.stop();
       this.notice();
       this.ship=ship; this.confirm=null; this.draw();
       if (this.account.orders[ship]?.state==='pending') this.shop?.wait(ship);
+      this.root.querySelector('[data-ship="'+ship+'"]')?.focus({preventScroll:true});
       return;
     }
     if (period) { this.period=period; this.draw(); return; }
@@ -159,7 +180,14 @@ export class PilotDesk {
       this.confirm=pay;
       this.notice();
       this.draw();
-      if (pay==='stripe') this.root.querySelector('.hq-checkout')?.scrollIntoView({block:'nearest'});
+      const target=this.root.querySelector('.hq-checkout,.hq-confirm');
+      if (pay==='stripe') {
+        // Anchor the heading and selected aircraft, even when the consent
+        // text must scroll on a short display.
+        const stage=this.root.querySelector('.hq-stage');
+        stage.scrollIntoView({block:stage.clientHeight>$('hq-scroll').clientHeight?'start':'nearest'});
+      } else target?.scrollIntoView({block:'nearest'});
+      target?.querySelector('input:checked,button')?.focus({preventScroll:true});
       return;
     }
     switch (b.dataset.do) {
@@ -176,7 +204,7 @@ export class PilotDesk {
         if (b.dataset.do==='local') this.game._openLeaderboard();
         else $('access-button')?.click();
         break;
-      case 'cancel': this.confirm=null; this.draw(); break;
+      case 'cancel': return this.returnToFighter();
       case 'buy': this.change({action:'unlock',id:this.ship,payment:this.confirm}); break;
       case 'equip': this.change({action:'equip',id:this.ship}); break;
       case 'hide': this.change({action:'callsign',name:null}); break;
@@ -193,6 +221,7 @@ export class PilotDesk {
       await this.account.send(input);
       this.confirm=null;
       this.draw();
+      if (input.action==='extra') this.root.querySelector('[data-extra="'+input.id+'"]')?.focus({preventScroll:true});
       if (input.action==='callsign') this.notice(input.name?'Your callsign is now public.':'Your records are now private.');
     } catch (error) {
       this.notice(error.message);
@@ -216,15 +245,16 @@ export class PilotDesk {
       const state=n===day?'today':n<day?'claimed':n===day+1?'next':'';
       return `<div class="hq-day ${state} ${prize.sc?'':'rare'}" aria-label="Day ${n}, ${prize.label}${n<=day?', collected':''}">
         <small>DAY ${pad(n)} ${n<=day?icon('check'):''}</small>
+        ${icon(prize.sc?'sc':prize.ticket?'hangar':prize.extra==='solar'?'paint':prize.extra)}
         <b>${prize.sc?prize.sc+' SC':prize.ticket?'Fighter':prize.extra==='violet'?'Lasers':prize.extra==='solar'?'Paint':'Exhaust'}</b></div>`;
     }).join('');
     return `<div class="hq-hero daily"><small>${device?'On this device':'Daily login bonus'} &nbsp; / &nbsp; UTC</small>
       <h2>${day?'Day '+pad(day)+' <em>·</em> '+reward(day).label:'Report for duty'}</h2>
       <p>${day?'Collected automatically. Next reward in <strong id="hq-countdown"></strong>':'Collect Star Credits (SC) on each login day. Pick a fighter on Day 30.'}</p>
       ${enabled?'':'<button class="hq-action" data-do="login">Sign in or create account →</button>'}</div>
-      <div class="hq-caption"><h3>Flight log</h3><span>Cumulative days · No streak reset</span></div>
+      <div class="hq-caption"><h3>Reward calendar</h3><span>Cumulative days · No streak reset</span></div>
       <div class="hq-days">${slots}</div>
-      <button class="hq-link" data-tab="hangar">${icon('hangar')}<span>${gifts.length?gifts.map(x=>freeName[x]).join(' + ')+' available':
+      <button class="hq-link hq-gift" data-tab="hangar"><img src="${fighterImage('phantom')}" alt=""><span>${gifts.length?gifts.map(x=>freeName[x]).join(' + ')+' available':
       day>=30?'Day 30 complete · Keep collecting SC':'Day 30 · Choose one of five fighters'}</span><b>Hangar →</b></button>`;
   }
   hangar() {
@@ -234,32 +264,61 @@ export class PilotDesk {
     const active=d.selected===this.ship;
     const cost=fmt(PRICE)+' SC';
     const payment=this.confirm==='credits'?cost:freeName[this.confirm];
+    const checkout=this.confirm==='stripe';
+    const angle=this.preview?.angle ?? 'orbit';
+    const extraIcons={violet:'violet',solar:'paint',ion:'ion'};
     let controls;
     if (active) controls=`<span class="hq-active">${icon('check')} Equipped for next sortie</span>`;
     else if (!enabled) controls='<button class="hq-action" data-do="login">Sign in to unlock →</button>';
     else if (owned) controls='<button class="hq-action" data-do="equip">Equip fighter →</button>';
-    else if (this.confirm && this.confirm!=='stripe') controls=`<div class="hq-confirm"><p>Use ${payment} for ${ship.name}? This choice is permanent.</p>
-      <button class="hq-action" data-do="buy">Confirm</button><button data-do="cancel">Cancel</button></div>`;
+    else if (this.confirm && !checkout) controls=`<div class="hq-confirm"><p>Use ${payment} for ${ship.name}? This will equip it immediately. Your choice is permanent.</p>
+      ${this.confirm==='credits'?`<strong>Remaining balance · ${fmt(d.sc-PRICE)} SC</strong>`:''}
+      <div><button data-do="cancel">Cancel</button><button class="hq-action" data-do="buy">Confirm &amp; equip</button></div></div>`;
     else controls=`${gifts.map(id=>`<button class="hq-action" data-pay="${id}">Use ${freeName[id]} →</button>`).join('')}
-      <button class="${gifts.length?'':'hq-action'}" data-pay="credits" ${d.sc<PRICE?'disabled':''}>${icon('sc')} Unlock · ${cost}</button>`;
+      <button class="${gifts.length?'':'hq-action'}" data-pay="credits" ${d.sc<PRICE?'disabled':''}>${icon('sc')} Unlock for ${cost}</button>`;
     if (this.shop && !owned && (!this.confirm || this.confirm==='stripe')) controls=this.shop.controls(ship,controls);
-    return `<div class="hq-fleet">${SHIPS.map(s=>`<button data-ship="${s.id}" style="--paint:${s.color}" aria-pressed="${this.ship===s.id}">
-      <small>${s.code} ${icon(s.id===d.selected?'check':d.ships.includes(s.id)?'hangar':'lock')}</small><b>${s.name}</b></button>`).join('')}</div>
-      <div class="hq-stage" style="--paint:${ship.color}">
-        <div id="hq-aircraft"><small>${ship.code} &nbsp; / &nbsp; 3D VIEW</small><span>↔ &nbsp; Drag to rotate</span></div>
-        <div class="hq-spec"><small>${ship.role}</small><h2>${ship.name}</h2><p>${ship.description}</p>
-          <ul>${ship.perks.map(p=>'<li>'+p+'</li>').join('')}</ul>
-          <div class="hq-controls">${controls}</div></div>
+    const showSavings=enabled && !owned && !this.confirm && !this.account.orders[ship.id] && d.sc<PRICE && !gifts.length;
+    const detail=checkout ? '' : `<p>${ship.description}</p>
+        <div class="hq-compare">${ship.id==='skyblazer'?'Standard loadout':'Compared with Skyblazer'}</div>
+        <dl class="hq-stats">${fighterReadout(ship).map(([mark,title,value])=>
+          `<div><dt>${icon(mark)}${title}</dt><dd>${value}</dd></div>`).join('')}</dl>`;
+    return `<div class="hq-fleet" role="group" aria-label="Choose a fighter">${SHIPS.map(s=>{
+        const status=s.id===d.selected?'Equipped':d.ships.includes(s.id)?'Owned':'Locked';
+        return `<button data-ship="${s.id}" style="--paint:${s.color}" aria-pressed="${this.ship===s.id}" aria-label="${s.name}, ${status}">
+        <small>${s.code} ${icon(status==='Equipped'?'check':status==='Owned'?'hangar':'lock')}</small>
+        <img src="${fighterImage(s.id)}" alt=""><b>${s.name}</b></button>`;
+      }).join('')}</div>
+      <div class="hq-stage ${checkout?'ordering':''}" style="--paint:${ship.color}">
+        <div class="hq-bay">
+          <div id="hq-aircraft"><small>${ship.code} &nbsp; / &nbsp; ${ship.name}</small></div>
+          <div class="hq-camera"><span>${icon('rotate')}Drag to rotate</span>
+            <div role="group" aria-label="Camera view">${[['orbit','Orbit'],['plan','Top'],['rear','Rear']].map(([key,label])=>
+            `<button data-angle="${key}" aria-pressed="${angle===key}">${label}</button>`).join('')}</div>
+          </div>
+        </div>
+        <div class="hq-spec">
+          <small>${checkout?'One-time purchase':ship.role} <span>${owned?(active?'Equipped':'Owned'):'Locked'}</span></small>
+          <h2>${ship.name}</h2>${detail}
+          <div class="hq-controls">${controls}</div>
+          ${showSavings?`<div class="hq-saving"><progress aria-label="Star Credits saved" max="${PRICE}" value="${d.sc}"></progress>${fmt(PRICE-d.sc)} SC to go</div>`:''}
+        </div>
       </div>
-      <div class="hq-caption"><h3>Finishes</h3><span>Shared across your fleet</span></div>
-      <div class="hq-finishes">${EXTRAS.map(x=>`<button data-extra="${x.id}" aria-pressed="${d.extras.includes(x.id)}" ${d.days<x.day?'disabled':''}>
-        <small>${d.days<x.day?'Day '+x.day:d.extras.includes(x.id)?'On':'Off'}</small>${x.name}</button>`).join('')}</div>
-      <p class="hq-foot">Earn any fighter for ${cost}.${this.shop?.prices?' Individual purchases are permanent and do not unlock extra waves.':''} Day 30 grants one free choice.${device?' Stored on this device.':' Full game owners get a separate free choice.'}</p>`;
+      ${checkout?'':`<div class="hq-caption"><h3>Fleet finishes</h3><span>Applied to all fighters</span></div>
+      <div class="hq-finishes">${EXTRAS.map(x=>{
+        const on=d.extras.includes(x.id);
+        return `<button data-extra="${x.id}" aria-pressed="${on}" ${d.days<x.day?'disabled':''}>
+          ${icon(extraIcons[x.id])}<span>${x.name}<small>${d.days<x.day?'Day '+x.day:on?'On':'Off'}</small></span>
+          ${icon(d.days<x.day?'lock':on?'check':'ring')}</button>`;
+        }).join('')}</div>
+      <p class="hq-foot">${device?'Saved on this device.':this.account.pilot?'Saved to your account.':'Sign in to restore your fleet.'} Choose one fighter on Day 30.${device?'':' Full game owners get a second choice.'}
+        ${this.shop?.prices?'Fighter purchases exclude campaign access.':''}</p>`}
+      `;
   }
   medals() {
     const {data:d,enabled,device}=this.account;
     return `<div class="hq-hero medals"><small>Squadron honors &nbsp; / &nbsp; ${device?'Device':'Pilot record'}</small>
       <h2>${pad(Object.keys(d.medals).length)} <em>/</em> ${MEDALS.length} medals</h2>
+      <div class="hq-ribbon">${MEDALS.map(m=>`<i class="${d.medals[m.id]?'earned':''}"></i>`).join('')}</div>
       <p>${enabled?'Earn SC once per medal. Progress is recorded at wave clear or defeat.':'Sign in before takeoff to earn medals and Star Credits.'}</p></div>
       <div class="hq-medals">${MEDALS.map(m=>{
         const date=d.medals[m.id], n=Math.min(m.goal,d.counts[m.stat]);
@@ -273,7 +332,12 @@ export class PilotDesk {
       }).join('')}</div>`;
   }
   world() {
-    const {pilot,callsign,device}=this.account;
+    const {pilot,callsign,device,data}=this.account;
+    const active=shipById(data.selected);
+    const record=data.counts;
+    const stats=[['Highest wave cleared',record.furthest],['Total score',record.score],
+      ['Enemies down',record.kills],['Bosses defeated',record.bosses],
+      ['Wingmates saved',record.rescues],['Best combo',record.combo]];
     const option=([key,name],selected)=>`<option value="${key}" ${key===selected?'selected':''}>${name}</option>`;
     const account=pilot ? `<form class="hq-name"><label>Public callsign
         <input value="${esc(callsign||'')}" name="callsign" required pattern="[a-zA-Z0-9_\\-]{3,14}" maxlength="14" title="3–14 letters, digits, dashes or underscores" autocomplete="off" placeholder="Your alias" spellcheck="false"></label>
@@ -282,7 +346,12 @@ export class PilotDesk {
         <p>Only your callsign and flight results are public. Use a different name from your login.</p></form>` : '<button class="hq-action" data-do="login">Sign in to compete →</button>';
     return `<div class="hq-hero world"><small>Skyblazer Squadron &nbsp; / &nbsp; Top 50</small>
         <h2>World rankings</h2><p>${device?'World rankings require the online edition.':'One entry per callsign. Daily and Monday resets use UTC.'}</p></div>
-      ${device?'':`<div class="hq-filters"><select id="hq-board" aria-label="Ranking category">${Object.entries(BOARDS).map(item=>option(item,this.board)).join('')}</select>
+      ${device?`<section class="hq-record" style="--paint:${active.color}">
+        <div><small>Equipped fighter</small><h3>${active.name}</h3>
+          <img src="${fighterImage(active.id)}" alt=""><button data-tab="hangar">Visit hangar →</button></div>
+        <div><small>Your career &nbsp; / &nbsp; This device</small>
+          <dl>${stats.map(([label,value])=>`<div><dt>${label}</dt><dd>${fmt(value)}</dd></div>`).join('')}</dl>
+        </div></section>`:`<div class="hq-filters"><select id="hq-board" aria-label="Ranking category">${Object.entries(BOARDS).map(item=>option(item,this.board)).join('')}</select>
         ${this.board==='boss'?`<select id="hq-boss" aria-label="Boss wave">${BOSS_WAVES.map(n=>option([n,'Wave '+n],this.boss)).join('')}</select>`:''}
         <div>${[['all','All time'],['week','Week'],['day','Today']].map(([p,label])=>`<button data-period="${p}" aria-pressed="${p===this.period}">${label}</button>`).join('')}</div></div>
         <p class="hq-defined">${({score:'Highest score in a single flight',kills:'Personal kills in a single flight',rescues:'Wingmates saved in a single flight',boss:'Fastest time from first sight to destruction',clears:'Total campaigns completed'})[this.board]}</p>
@@ -301,7 +370,7 @@ export class PilotDesk {
       }
       if (mine && mine.rank>50) entries.push(mine);
       const points=e=>board==='boss'?(e.points/1000).toFixed(3)+' s':fmt(e.points);
-      const row=e=>`<tr class="${e.mine?'is-me':''}"><td>${pad(e.rank)}</td><th scope="row">${esc(e.callsign)}${e.mine?' · YOU':''}</th>
+      const row=e=>`<tr class="${e.mine?'is-me':''}"><td>${e.rank<=3?icon('crown'):''}${pad(e.rank)}</td><th scope="row">${esc(e.callsign)}${e.mine?' · YOU':''}</th>
         <td>${shipById(e.ship)?.name||'—'}</td><td>${pad(e.wave)}</td><td>${points(e)}</td></tr>`;
       target.innerHTML=`${mine?`<strong>Your rank &nbsp; #${mine.rank} &nbsp; · &nbsp; ${points(mine)}</strong>`:''}
         <div><table><thead><tr><th>#</th><th>Pilot</th><th>Fighter</th><th>Wave</th><th>${board==='boss'?'Time':board}</th></tr></thead>

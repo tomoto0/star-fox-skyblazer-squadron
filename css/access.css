@@ -37,6 +37,15 @@
 .flight-track i { display:block; flex:auto; height:7px; background:#97bee85c; }
 .flight-track i.passed { background:#65f5df; box-shadow:0 0 10px #66ffdc80; }
 .flight-route span { font-size:10px; }
+.flight-included {
+  position:relative;overflow:hidden;display:grid;gap:12px;padding:15px;
+  background:radial-gradient(ellipse at right,#24527288,transparent 65%),#0b1c30;
+  border:1px solid #89effc33;border-radius:12px;
+}
+.flight-included img {position:absolute;right:3%;width:30%;top:50%;transform:translateY(-50%);filter:drop-shadow(0 7px 6px #04112099)}
+.flight-included div {width:69%;border-left:2px solid #73f1de;padding-left:10px}
+.flight-included strong {display:block;font:760 16px 'Exo 2'}
+.flight-included span {display:block;color:#cadaed;margin-top:3px;font-size:13px;line-height:1.3}
 .flight-form { align-self:center; min-width:0; padding:42px clamp(24px,4vw,48px) 28px; }
 .flight-form h1 {
   font:850 clamp(29px,3.4vw,40px)/1.1 'Exo 2',sans-serif;
@@ -105,6 +114,9 @@
   .flight-form { padding:23px 22px 14px; font-size:14px; }
   .flight-prices { gap:5px; }
   .flight-prices b { font-size:19px; }
+  .flight-included {padding:11px;gap:9px}
+  .flight-included strong {font-size:14px}
+  .flight-included span {font-size:12px}
   .flight-form #access-close { top:11px; right:12px; background:#051a35a8; }
   .flight-form h1 { font-size:clamp(24px,7vw,33px); }
   .flight-kicker { font-size:10px; letter-spacing:1.1px; padding-right:0; }

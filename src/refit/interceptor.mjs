@@ -36,13 +36,39 @@ for(const [id,[base,paint,metal,glass,outer]] of Object.entries(variants)){
 }
 export const wingDesign=type=>Object.hasOwn(designs,type)?designs[type]:null;
 
+// Keep a single pressure-hull draw. Windows sit on a smooth, tinted
+// substrate. The canopy reflects the sky as the fighter banks. Deriving
+// from FlightAlloy preserves the material when hit flashes clone the skin.
+class GlazedHull extends FlightAlloy {
+  onBeforeCompile(shader){
+    super.onBeforeCompile(shader);
+    shader.vertexShader='attribute float glassMask; varying float glazing;\n'+shader.vertexShader
+      .replace('#include <begin_vertex>','#include <begin_vertex>\n glazing=glassMask;');
+    shader.fragmentShader='varying float glazing;\n'+shader.fragmentShader
+      .replace('float panel=max(gap.x,gap.y);','float panel=max(gap.x,gap.y)*(1.-glazing);')
+      .replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>
+        roughnessFactor=mix(roughnessFactor,.135,glazing);
+        metalnessFactor=mix(metalnessFactor,.55,glazing);`)
+      .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+        vec3 glassEye=normalize(vViewPosition);
+        vec3 ray=reflect(-glassEye,normal);
+        float highlight=pow(clamp(dot(ray,vec3(-.46,.79,.40)),0.,1.),16.);
+        float horizon=smoothstep(-.26,.39,ray.y);
+        float fresnel=1.-abs(dot(glassEye,normal));
+        totalEmissiveRadiance+=glazing*(vec3(.061,.18,.32)*(horizon+fresnel*fresnel)
+          +vec3(.93,.87,.78)*highlight);
+      `);
+  }
+}
+
 export function interceptor(type,size) {
   const spec=designs[type], paint=new T.Color(spec.paint),metal=new T.Color(spec.metal);
   const dark=new T.Color(0x192333), seam=new T.Color(0x0b1420), silver=new T.Color(0xcad7dc);
   const lens=new T.Color(spec.glass), glass=new T.Color(0x123951);
-  const xyz=[],rgb=[],idx=[];
+  const xyz=[],rgb=[],idx=[],windows=[];
   function face(p,q,r,s,c,l=1){
     const j=xyz.length/3;
+    if(c===glass || c===lens)windows.push(j);
     for(const v of [p,q,r,s]){
       xyz.push(...v);
       rgb.push(c.r*l,c.g*l,c.b*l);
@@ -158,7 +184,10 @@ export function interceptor(type,size) {
   geometry.setAttribute('color',new T.Float32BufferAttribute(rgb,3));
   geometry.setIndex(idx);
   geometry.computeVertexNormals();
-  const finish=new FlightAlloy(size);
+  const panes=new Uint8Array(xyz.length/3);
+  for(const start of windows)panes.fill(1,start,start+4);
+  geometry.setAttribute('glassMask',new T.BufferAttribute(panes,1));
+  const finish=new GlazedHull(size);
   finish.side=T.DoubleSide;
   const hull=new T.Mesh(geometry,finish);
   hull.scale.setScalar(size);

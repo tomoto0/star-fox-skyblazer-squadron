@@ -41,7 +41,7 @@ iPhone では Safari で開き、共有メニューから「ホーム画面に�
 出撃前の **Select Sortie** から各タブを直接開くか、タイトルの **Pilot HQ** を選びます。Manus 版では出撃前に **Sign in** でアカウントを作成すると、所持機体、SC、勲章、公開順位が端末間で共有されます。撃墜や離脱でこれらは消えません。
 
 - **Daily** は UTC で日付が変わるごとに、サインイン中のアカウントに一度だけ付与されます。ログイン日数は累積です。Day 3 でレーザー色、Day 7 で機体塗装、Day 14 で噴射色、Day 30 で新型機の選択権を得ます。31 日目以降も SC が貯まります。
-- **Hangar** は各機をドラッグで回転できます。新型機は 1 機 5,000 SC（Star Credits）。Day 30 とフルゲーム購入の特典は別々に 1 機ずつ、好きな未所持機に交換できます。塗装などは **Finishes** で切り替えます。再開時の HP は保存値と装備中の機体の上限の低い方になります。
+- **Hangar** で機体を選ぶと、英語の戦術ガイドと標準機（Skyblazer）からの性能差が表示されます。**Orbit / Top / Rear** で視点を切り替え、ドラッグまたは格納庫の機体にフォーカスした状態で左右キーを押すと回転できます。新型機は 1 機 5,000 SC（Star Credits）。Day 30 とフルゲーム購入の特典は別々に 1 機ずつ、好きな未所持機に交換できます。塗装などは **Fleet finishes** で切り替えます。再開時の HP は保存値と装備中の機体の上限の低い方になります。
 - **Medals** は 15 種類。撃墜、無傷クリア、僚機救援、弾の反射、リング回収などを Wave クリア時と撃墜時に集計し、初めて獲得した勲章ごとに SC が加算されます。
 - **World** でログイン名と異なるコールサインを登録すると、通算・週別・日別の上位 50 人と自分の順位を確認できます。スコア、自機の撃墜数、救援数は 1 回の出撃の最高記録、ボス戦は Wave ごとの最短時間、全クリアは回数です。公開を止めるには **Hide my records** を選びます。
 
@@ -127,7 +127,7 @@ The [store bundler](server/bundles.mjs) strips `serverOnly:` from both browser b
 
 - 自機の基準位置は `z = -20`。前方は負の Z、地形は正の Z にスクロールします。遠景の描画を省く場合も、衝突判定とコース進行は更新します。
 - Blender の原型は [tools](tools/) 内の Python と対応する `.blend` です。岩壁の再生成例は `blender -b -t 2 --python-exit-code 1 -P tools/escarpments.py`。保存前に手作業の変更を退避し、原型と `src/refit/*Data.mjs` を一緒に更新します。
-- Pilot HQ の新型 5 機は [vector_fleet.blend](tools/vector_fleet.blend) の機種別コレクションで確認できます。[生成スクリプト](tools/vector_fleet.py) を編集し、`blender -b --factory-startup --python-exit-code 1 -P tools/vector_fleet.py` を実行すると、原型と `src/refit/vectorFleetData.mjs` を上書きします。[ゲーム側](src/refit/vectorFleet.mjs) は選択した機体を展開し、左右でメッシュを共有します。`node --test tools/tests/flight51.mjs tools/tests/flight52.mjs` で面の向き、翼端、塗装、格納庫での回転表示、噴射口、発射位置、連射速度と接触判定を検査できます。
+- Pilot HQ の新型 5 機は [vector_fleet.blend](tools/vector_fleet.blend) の機種別コレクションで確認できます。[生成スクリプト](tools/vector_fleet.py) を編集し、`blender -b --factory-startup --python-exit-code 1 -P tools/vector_fleet.py` を実行すると、原型と `src/refit/vectorFleetData.mjs` を上書きします。[ゲーム側](src/refit/vectorFleet.mjs) は選択した機体を展開し、左右でメッシュを共有します。`node --test tools/tests/flight51.mjs tools/tests/flight52.mjs tools/tests/flight53.mjs` で面の向き、翼端、塗装、格納庫での回転表示、噴射口、発射位置、連射速度、接触判定、性能表示とボスのリアクターを検査できます。格納庫の小型画像は [assets/ui/fleet](assets/ui/fleet) にある各機体の 288 × 168 px の透過 PNG です。
 - 僚機音声を差し替えたら `python3 tools/voice_levels.py` で音量データを再生成します。撃墜時には 3 人から 1 人を選び、その人の 3 種類の叫びから直前と異なる 1 本を流します。音声は OpenAI Sound で制作しました。
 - オープニングは全 26 Wave の戦闘、9 つのボス戦、僚機の英語通信をオリジナル曲に合わせて編集した PV です。1080p、30 fps、H.264 / AAC、約 83 MB。先頭から順に再生でき、スキップ時は動画の読み込みを打ち切ります。
 

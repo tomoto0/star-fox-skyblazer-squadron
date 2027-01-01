@@ -348,29 +348,28 @@ export class Sky {
         const yn = (y0 / h) + 0.5; // 0 = base, 1 = ridge crest
         const x = pos.getX(i), z = pos.getZ(i);
         const a = Math.atan2(z, x);
-        // Multi-octave ridged alpine profile (sharp peaks & sweeping river valleys)
-        const p1 = Math.pow(ridge(a * f1 + seed), 1.35) * 0.52;
-        const p2 = Math.pow(ridge(a * f2 + seed * 2.1), 1.45) * 0.30;
-        const p3 = ridge(a * f3 + seed * 3.7) * 0.14;
-        const p4 = (0.5 + 0.5 * Math.sin(a * (f3 * 2 + 1) + seed)) * 0.04;
-        // Leave an inviting open valley / sea channel directly ahead (-Z) for the sun & flight corridor
-        const frontNotch = 1.0 - Math.exp(-Math.pow(Math.sin(a + Math.PI * 0.5) * notchWidth, 2)) * notchDepth;
-        const crest=.054*ridge(a*89+3.6*seed)+.037*ridge(189*a-4*seed);
-        const mesa=.15*Math.sin(6*a+seed*3.3)+.09*Math.cos(10*a+seed);
-        const spurRidge=.079*Math.abs(Math.sin(37*a+Math.sin(11*a)*2.4+seed));
-        const profile = (.71+mesa+crest+spurRidge+(p1+p2+p3+p4)*1.08)*(.54+.46*frontNotch);
-        // Intermediate rows follow the mountain silhouette smoothly and push outward slightly at spurs
+        // Warp the watershed rather than repeating the same sawtooth
+        // around the horizon. Integer angular frequencies meet at the seam.
+        const slope=a+.049*Math.sin(5*a+seed)+.018*Math.sin(11*a-2*seed);
+        const shoulder=ridge(slope*f1+seed);
+        const basin=.5+.5*Math.sin(3*a+seed*2.1);
+        const spine=slope*f2+seed*2.1+.68*Math.sin(a*7+yn*1.2);
+        const saddle=.5+.5*Math.cos(spine*2);
+        const ridgelet=ridge(slope*f3+seed*3.7+.7*Math.cos(yn*2.4+13*a));
+        const talus=saddle*(.55+.45*basin);
+        const buttress=.47*shoulder+.18*talus+.14*ridgelet+.15*basin;
+        const frontNotch=1-Math.exp(-Math.pow(Math.cos(a)*notchWidth,2))*notchDepth;
+        const peak=.09*ridge(67*slope+seed)+.032*ridge(139*slope-3*seed);
+        const profile=(.644+1.17*buttress+peak)*(.5+.5*frontNotch);
+        // Branching gullies descend diagonally then widen into talus fans.
         const shelf=yn*(1-yn);
-        const spine=a*37+seed+.65*Math.sin(9*a+yn*3.);
-        const ribs=ridge(spine)+.43*ridge(1.97*spine+yn)+.18*ridge(7*spine);
-        // Sloping watersheds meet at a broken crest. Smaller gullies fade
-        // toward the foot, where adjacent ranges overlap.
-        const gully=a*57+1.35*Math.sin(a*7+seed)+yn*.81;
-        const spurlets=ridge(gully*2+seed)+.46*ridge(gully*4.0+yn*1.81);
-        const cleft=Math.pow(ridge(gully),5);
-        const sculptedY = -h*.5 + yn*h*profile+shelf*h*.22*(ribs-.5)
-          + h*yn*yn*(.072*(spurlets-.58)-.093*cleft);
-        const spur = -(1-yn)*(65*p2+44*Math.sin(a*f2+yn*3.1)) - 139*ribs*(shelf+.15) - 24*yn*(spurlets-cleft);
+        const gully=44*slope+1.2*Math.sin(8*a+seed)+.93*yn+yn*yn*Math.sin(13*a);
+        const ribs=ridge(gully)+.45*ridge(gully*2+yn*2.4)+.19*ridge(gully*4-yn);
+        const cleft=Math.pow(ridge(gully+yn*.68),4);
+        const sculptedY=-h*.5+h*(yn*profile+.26*shelf*(ribs-.53)
+          +yn*yn*(.061*(ridgelet-.42)-.077*cleft));
+        const spur=-(1-yn)*(62*talus+32*Math.sin(a*f2+yn*3.1))
+          -134*ribs*(shelf+.12)-22*yn*(ridgelet-cleft);
         const lenXZ = Math.hypot(x, z) || 1;
         pos.setX(i, x + (x / lenXZ) * spur);
         pos.setZ(i, z + (z / lenXZ) * spur);
@@ -439,9 +438,15 @@ export class Sky {
             vec2 scar=vec2(map.x*11.+.52*map.y+flutes*1.71,map.y*3.1);
             float ravine=cloudField(scar+erosion*.83);
             float spurLight=smoothstep(.31,.72,ravine+.27*(erosion-.46));
+            // Fine rock faces catch light independently of their parent
+            // facet. Fade subpixel ledges before they shimmer in a bank.
+            float relief=vein+.52*ravine+.16*strata;
+            vec2 grade=vec2(dFdx(relief),dFdy(relief));
+            float detail=1.-smoothstep(.19,.87,length(fwidth(map)));
+            float ledge=clamp(dot(grade,vec2(-.86,.62)),-.45,.45)*detail;
             rockCol *= .46 + strata*.05+gully*.038+flutes*.32+vein*.31+spurLight*.36;
             // Warm directional sunlight & atmospheric shadow contrast
-            float skylight=smoothstep(.22,.81,sunStep*.66+.34*vein);
+            float skylight=smoothstep(.22,.81,sunStep*.64+.36*vein+.43*ledge);
             rockCol = mix(rockCol * vec3(.32,.48,.63), rockCol * .92 + uSunColor*.14, skylight);
             rockCol += uSunColor*backlit*(.09+.19*smoothstep(.48,.99,vElev));
             // Altitude snow peaks / sunlit sandstone crowns / glowing volcanic ridge crests
@@ -451,7 +456,10 @@ export class Sky {
             vec3 ice=mix(uPeak*vec3(.11,.23,.36),mix(uPeak,uSunColor,.19),skylight);
             rockCol = mix(rockCol,ice,snowMask*(.63+.22*erosion+.15*spurLight));
             float ribbon=exp(-.0034*pow(abs(vRelY-79.-38.*flutes),2.));
-            rockCol=mix(rockCol,uHorizon,.13*ribbon*erosion);
+            float pool=1.-smoothstep(36.,127.,vRelY+51.*(flutes-.59)+13.*erosion);
+            float haze=clamp(.23*ribbon*erosion+.29*pool*(1.-skylight),0.,.54);
+            rockCol=mix(rockCol,mix(uHorizon,uPeak,.19),haze);
+            rockCol+=uSunColor*max(0.,ledge)*.14*(.3+.7*skylight);
             // Atmospheric aerial perspective + misty valley base anchored right at horizon y=0..80
             float valleyMist = 1.0 - smoothstep(-8.0, 82.0, vRelY);
             vec3 col = mix(rockCol, uHorizon, clamp(uHaze*.48 + valleyMist*.73, 0.0, 0.94));

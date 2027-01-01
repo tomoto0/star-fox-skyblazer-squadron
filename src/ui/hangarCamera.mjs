@@ -3,13 +3,13 @@ import * as T from 'three';
 // Fit the complete orbit once at each viewport size. A vertex traces a circle
 // of radius r about Y. For each clip plane the extreme is the dot product
 // along Y plus the length of the plane normal in XZ times that radius.
-export function aimHangarCamera(camera,model,aspect) {
+export function aimHangarCamera(camera,model,aspect,elevation=.77,framing=1) {
   const point=new T.Vector3(),focus=.34;
-  const dir=new T.Vector3(0,.77,-1).normalize();
+  const dir=new T.Vector3(0,elevation,-1).normalize();
   const up=dir.y,back=-dir.z;
   const v=1/Math.tan(T.MathUtils.degToRad(camera.fov/2));
-  const width=Math.hypot(v/(.92*aspect),back);
-  const height=v/.85;
+  const width=Math.hypot(v/(.92*aspect*framing),back);
+  const height=v/(.85*framing);
   const top=up+back*height, bottom=up-back*height;
   const front=Math.abs(-back+up*height), near=back+up*height;
   let distance=18;

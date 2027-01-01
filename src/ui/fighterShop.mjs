@@ -71,21 +71,21 @@ export class FighterShop {
     if (desk.confirm==='stripe') {
       const currency=this.currency;
       return `<form class="hq-checkout">
-        <fieldset><legend>One-time purchase · Choose currency</legend>
+        <fieldset><legend>Choose your currency</legend>
         <div class="hq-quotes">${Object.entries(prices).map(([code,amount])=>`
           <label><input type="radio" name="currency" value="${code}" ${code===currency?'checked':''}>
           <span>${code.toUpperCase()}<b>${fighterPrice(code,amount)}</b></span></label>`).join('')}</div></fieldset>
-        <p>Keep ${ship.name} on this account. Sign in on any device to restore it. Campaign access is separate.</p>
+        <p><strong>${ship.name}</strong> is yours to keep. Sign in on any device to restore it. Campaign access is separate.</p>
         <label class="hq-consent"><input type="checkbox" name="consent" required>
         <span>I want immediate access once payment is confirmed. I understand that my right to cancel ends when delivery begins. No refunds except where required by law.</span></label>
         <button type="submit" class="hq-action">Pay ${fighterPrice(currency,prices[currency])} with Stripe →</button>
-        <button type="button" data-do="cancel">Back to hangar</button>
+        <button type="button" class="hq-back" data-do="cancel">← Back to hangar</button>
       </form>`;
     }
     if (order) return `<button class="hq-action" data-pay="stripe">Resume checkout · ${fighterPrice(order.currency,prices[order.currency])}</button>
       ${order.state==='open'?'<button data-do="fighter-cancel">Close unpaid order</button>':''}`;
     const buy=`<button class="hq-money" data-pay="stripe">Buy once <b>${fighterPrice(this.currency,prices[this.currency])} →</b></button>`;
-    return alternatives+buy;
+    return buy+alternatives;
   }
   currencyChanged(form) {
     this.currency=form.elements.currency.value;
