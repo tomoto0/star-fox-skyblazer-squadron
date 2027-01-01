@@ -1,3 +1,4 @@
+import { skin } from './stone.mjs';
 import { DataTexture,LinearFilter,LinearMipmapLinearFilter } from 'three';
 import { landforms } from './relief.mjs';
 
@@ -18,7 +19,9 @@ export function coastMask(map,sun){
       for(let i=pixel(cx-span);i<=last;i++)data[code(i,j)+channel]=255;
     }
   }
+  const shapes=landforms(map).slice();
   for(const r of map.rocks){
+    if(r.seed!==undefined){shapes.push(skin(r));continue;}
     ellipse(r.x,r.z,r.w,r.d,0);
     if(Math.abs(r.y)<r.h){
       const f=Math.sqrt(1-(r.y/r.h)**2);
@@ -29,7 +32,8 @@ export function coastMask(map,sun){
       if(h>=0)ellipse(r.x+sx*h,r.z+sz*h,k*r.w,k*r.d,2);
     }
   }
-  for(const {vertices,index} of landforms(map)){
+  for(const {vertices,index} of shapes){
+    let left=size,right=-1,bottom=size,top=-1;
     for(const project of [false,true]){
       const points=vertices.map(({p})=>{
         const dy=project?Math.max(0,p.y):0;
@@ -43,6 +47,10 @@ export function coastMask(map,sun){
         if(Math.abs(area)<1e-6)continue;
         const x0=pixel(Math.min(a.x,b.x,c.x)),x1=pixel(Math.max(a.x,b.x,c.x));
         const z0=pixel(Math.min(a.z,b.z,c.z)),z1=pixel(Math.max(a.z,b.z,c.z));
+        if(!project){
+          left=Math.min(left,x0);right=Math.max(right,x1);
+          bottom=Math.min(bottom,z0);top=Math.max(top,z1);
+        }
         for(let j=z0;j<=z1;j++)for(let i=x0;i<=x1;i++){
           const u=i+.5-a.x,v=j+.5-a.z;
           const m=(u*wz-v*wx)/area,n=(v*dx-u*dz)/area;
@@ -58,7 +66,7 @@ export function coastMask(map,sun){
         }
       }
     }
-    for(let i=0;i<data.length;i+=4){
+    for(let j=bottom;j<=top;j++)for(let i=code(left,j);i<=code(right,j);i+=4){
       data[i+1]|=data[i+3];
       data[i+3]=0;
     }

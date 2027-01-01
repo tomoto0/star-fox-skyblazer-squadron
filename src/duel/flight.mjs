@@ -7,8 +7,12 @@ const vec=()=>new Vector3();
 const {clamp}=MathUtils;
 const a=vec(),b=vec(),c=vec(),axis=vec(),rot=new Quaternion();
 const vertical=vec().set(0,1,0);
+// Heavy armour keeps its full HP and reflection bonus in a duel, but
+// trades some sustained turn rate for that protection. Rail handling is unchanged.
+export const TITAN_TURN=.94;
 export function aircraft(id,side,map) {
   const build=computeBuildStats({},0,id), pos=new Vector3(-side*31,map.altitude+(side<0?18:0),side*325);
+  if(id==='titan')build.steering=TITAN_TURN;
   const ship={id,side,build,pos,prev:pos.clone(),q:new Quaternion().setFromAxisAngle(vertical,side>0?0:Math.PI),
     forward:vec(),right:vec(),up:vec(),vel:vec(),bank:0,turn:0,lift:0,roll:0,rollTime:0,rollCd:0,
     meter:100,hp:build.maxHp,fireCd:0,missileCd:0,bomb:1,lock:0,damageCd:0,flash:0,
@@ -41,6 +45,7 @@ export function trace(map,from,to,pad=0,hit=null){
   let best=Infinity,rock=null;
   if(map.base!=='space' && to.y<=pad)best=from.y>pad?(pad-from.y)/dy:0;
   for(const r of map.rocks){
+    if(r.seed!==undefined)continue;
     const w=r.w+pad,h=r.h+pad,d=r.d+pad;
     const x=from.x-r.x,y=from.y-r.y,z=from.z-r.z;
     if((x>w&&x+dx>w)||(x< -w&&x+dx< -w)||(y>h&&y+dy>h)||(y< -h&&y+dy< -h)
@@ -59,10 +64,15 @@ export function trace(map,from,to,pad=0,hit=null){
 }
 
 const contact={normal:vec(),point:vec()};
-const front=vec(),end=vec(),shift=vec();
+const front=vec(),end=vec(),shift=vec(),previous=vec(),bounce=vec();
+function span(s,target){
+  const angle=s.bank-(s.rollTime?s.roll*(1-s.rollTime/.62)*Math.PI*2:0);
+  return target.copy(s.right).multiplyScalar(Math.cos(angle)*7.4).addScaledVector(s.up,Math.sin(angle)*7.4);
+}
 export function fly(s,command,dt,game) {
   const {map}=game;
   s.prev.copy(s.pos);
+  span(s,previous);
   for(const key of ['fireCd','missileCd','rollCd','rollTime','damageCd','flash'])s[key]=Math.max(0,s[key]-dt);
   advanceDrive(s,command,dt,s.build.boostRegenMul);
   if(command.roll && !s.rollCd){
@@ -100,28 +110,31 @@ export function fly(s,command,dt,game) {
   const phase=s.rollTime?1-s.rollTime/.62:0;
   if(phase)s.vel.addScaledVector(s.right,s.roll*45*Math.sin(phase*Math.PI));
   p.addScaledVector(s.vel,dt);
-  const bank=s.bank-s.roll*phase*Math.PI*2;
-  shift.copy(s.right).multiplyScalar(Math.cos(bank)).addScaledVector(s.up,Math.sin(bank));
-  for(const wing of [0,-1,1]){
+  // Sweep the old and new wing positions through a roll. Both tips and
+  // the fuselage compete for the earliest contact, regardless of side.
+  span(s,shift);
+  let first=Infinity;
+  for(let wing=-1;wing<=1;wing++){
     const pad=wing?1.15:3.2;
-    front.copy(s.prev).addScaledVector(shift,wing*7.4);
-    end.copy(p).addScaledVector(shift,wing*7.4);
+    front.copy(s.prev).addScaledVector(previous,wing);
+    end.copy(p).addScaledVector(shift,wing);
     const t=trace(map,front,end,pad,contact);
-    if(t>1)continue;
-    const n=contact.normal;
-    p.lerpVectors(s.prev,p,t).addScaledVector(n,1.35);
+    if(t<first){first=t;bounce.copy(contact.normal);}
+  }
+  if(first<=1){
+    p.lerpVectors(s.prev,p,first).addScaledVector(bounce,1.35);
     if(!space)p.y=Math.max(4,p.y);
-    const into=s.forward.dot(n);
+    const into=s.forward.dot(bounce);
     if(into<.12){
-      b.copy(s.forward).addScaledVector(n,.36-1.52*into).normalize();
+      b.copy(s.forward).addScaledVector(bounce,.36-1.52*into).normalize();
       s.q.premultiply(rot.setFromUnitVectors(s.forward,b));
       basis(s);
+      s.vel.copy(s.forward).multiplyScalar(CRUISE*s.speedFactor);
     }
     if(!s.damageCd){
       s.damageCd=.88;s.crashes++;
       game.hurt(s,Math.round(7+6*s.speedFactor),'impact');
     }
-    break;
   }
   s.q.normalize();
 }

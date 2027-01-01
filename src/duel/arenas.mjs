@@ -9,13 +9,18 @@ export const arenas = [
 export const arenaById=id=>arenas.find(arena=>arena.id===id);
 export const levels=['Cadet','Pilot','Ace'];
 
-// Half axes are also the collision volumes. GPU detail never defines
-// line of sight, so distance culling cannot reveal a hidden opponent.
+// Terrain descriptions never depend on the camera's draw distance.
+// Rocks with a surface seed share the same mesh for flight and rendering.
 export function field(id,radius,height,base,stage,altitude) {
   return {id,radius,height,base,stage,altitude,rocks:[],ridges:[]};
 }
 export function solid(map,kind,x,y,z,w,h,d=w) {
-  map.rocks.push({kind,x,y,z,w,h,d});
+  const r={kind,x,y,z,w,h,d};
+  if(w>=16&&['meteor','basalt','span','stack','falls','island'].includes(kind)){
+    r.zone=map.base;
+    r.seed=map.rocks.length*.64;
+  }
+  map.rocks.push(r);
 }
 // Dimensions and positions are world units. The flight solver and the
 // renderer build the same closed rock shells from these compact records.

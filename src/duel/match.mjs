@@ -28,11 +28,11 @@ export class DuelMatch {
     const b=this.rounds.find(b=>!b.live);
     if(!b)return;
     const e=other(this,s);
-    const laser=kind==='laser',rocket=kind==='rocket';
-    b.live=true;b.owner=s;b.kind=kind;b.reflected=false;
-    b.life=laser?.7:rocket?2.5:2.1;
-    b.damage=laser?1.65*s.build.laserDmgMul:rocket?12*s.build.chargeDmgMul:22;
-    b.pos.copy(s.pos).addScaledVector(s.forward,5);
+    const laser=kind==='laser',rocket=kind==='rocket',mine=kind==='mine';
+    b.live=true;b.owner=s;b.kind=kind;b.reflected=false;b.jammed=false;
+    b.life=laser?.7:rocket?2.5:mine?4:2.1;
+    b.damage=laser?1.65*s.build.laserDmgMul:rocket?12*s.build.chargeDmgMul:mine?16:22;
+    b.pos.copy(s.pos).addScaledVector(s.forward,mine?-5:5);
     if(laser)b.pos.addScaledVector(s.right,s.shots%2?2.82:-2.82);
     b.prev.copy(b.pos);
     b.vel.copy(s.forward);
@@ -43,7 +43,7 @@ export class DuelMatch {
       const cone=s===this.pilot?.143:[.064,.108,.143][this.ai.level];
       if(angle<cone)b.vel.lerp(aim,1-.052*angle/cone).normalize();
     }
-    b.vel.multiplyScalar(laser?520:rocket?284:145);
+    b.vel.multiplyScalar(laser?520:rocket?284:mine?7:145);
     // The muzzle can protrude through an obstacle at point-blank range.
     if(trace(this.map,s.pos,b.pos)<=1){b.live=false;return;}
     s.shots++;
@@ -70,7 +70,10 @@ export class DuelMatch {
       }
       s.lock=0;
     }
-    if(input.bomb){
+    if(input.mine&&s===this.ace&&s.bomb){
+      s.bomb=0;
+      this.launch(s,'mine');
+    }else if(input.bomb){
       const active=this.rounds.find(b=>b.live&&b.kind==='bomb'&&b.owner===s);
       if(active)this.blast(active);
       else if(s.bomb){s.bomb=0;this.launch(s,'bomb');}
@@ -79,17 +82,21 @@ export class DuelMatch {
   blast(b){
     const e=other(this,b.owner);
     b.live=false;
-    const d=b.pos.distanceTo(e.pos);
-    if(d<61&&trace(this.map,b.pos,e.pos)>1){
+    const d=b.pos.distanceTo(e.pos),range=b.kind==='mine'?31:61;
+    if(d<range&&trace(this.map,b.pos,e.pos)>1){
       b.owner.hits++;
-      this.hurt(e,Math.round(b.damage*(1-.65*d/61)),'hit');
+      this.hurt(e,Math.round(b.damage*(1-.65*d/range)),'hit');
     }
     this.fx('blast',b.owner,b);
   }
   moveRound(b,dt){
     const targetShip=other(this,b.owner);
     const rocket=b.kind==='rocket',laser=b.kind==='laser';
-    if(rocket && trace(this.map,b.pos,targetShip.pos)>1){
+    // A timely barrel roll can spoil the seeker on final approach.
+    // The rocket still travels along its last heading and can hit.
+    if(rocket && !b.jammed && targetShip.rollTime>.33 &&
+        b.pos.distanceToSquared(targetShip.pos)<126**2)b.jammed=true;
+    if(rocket && !b.jammed && trace(this.map,b.pos,targetShip.pos)>1){
       target.subVectors(targetShip.pos,b.pos).normalize();
       aim.copy(b.vel).normalize();
       const angle=aim.angleTo(target);
@@ -101,12 +108,30 @@ export class DuelMatch {
     }
     b.prev.copy(b.pos);b.pos.addScaledVector(b.vel,dt);b.life-=dt;
     const wall=trace(this.map,b.prev,b.pos,laser?.12:.45);
+    // A dropped charge coasts forward. No contact damage during its
+    // visible arming phase, and cover shields both fuse and explosion.
+    if(b.kind==='mine'){
+      if(wall<=1){
+        b.pos.lerpVectors(b.prev,b.pos,wall);
+        b.live=false;this.fx('rock',b.owner,b);
+      }else if(b.life<=3.2 && b.pos.distanceToSquared(targetShip.pos)<23**2 &&
+          trace(this.map,b.pos,targetShip.pos)>1)this.blast(b);
+      else if(b.life<=0)b.live=false;
+      return;
+    }
     const reflect=laser&&!b.reflected&&targetShip.rollTime>0;
     const radius=reflect?10*targetShip.build.reflectRadMul:(rocket?6.7:5.75)*(targetShip.build.shotRadiusMul||1);
     // Relative sweep avoids skipping a target crossing the path of a fast bolt.
     rel.subVectors(b.prev,targetShip.prev).multiplyScalar(1/radius);
     delta.subVectors(b.pos,targetShip.pos).multiplyScalar(1/radius).sub(rel);
-    const hit=cross(rel.x,rel.y,rel.z,delta.x,delta.y,delta.z);
+    let hit=cross(rel.x,rel.y,rel.z,delta.x,delta.y,delta.z);
+    // Near cover the expanded hit sphere may protrude through a wall.
+    // Require a clear path from the contact to the actual hull.
+    if(hit<=1&&hit<wall){
+      target.lerpVectors(targetShip.prev,targetShip.pos,hit);
+      aim.lerpVectors(b.prev,b.pos,hit);
+      if(trace(this.map,aim,target)<=1)hit=Infinity;
+    }
     if(wall<=1 && wall<=hit){
       b.pos.lerpVectors(b.prev,b.pos,Math.max(0,wall-.012));b.live=false;
       if(b.kind==='bomb')this.blast(b);
@@ -133,10 +158,10 @@ export class DuelMatch {
     this.time+=dt;this.left=Math.max(0,this.left-dt);
     const cmd=this.ai.command(this,e,p);
     fly(p,input,dt,this);fly(e,cmd,dt,this);
-    if(p.pos.distanceToSquared(e.pos)<8**2){
+    this.sight=trace(this.map,p.pos,e.pos)>1;
+    if(this.sight&&p.pos.distanceToSquared(e.pos)<8**2){
       for(const s of [p,e])if(!s.damageCd){s.damageCd=.85;this.hurt(s,10,'impact');}
     }
-    this.sight=trace(this.map,p.pos,e.pos)>1;
     this.weapons(p,e,input,dt);this.weapons(e,p,cmd,dt);
     for(const b of this.rounds)if(b.live)this.moveRound(b,dt);
     if(p.hp<=0||e.hp<=0)this.result=p.hp===e.hp?'DRAW':p.hp<=0?'DEFEAT':'VICTORY';

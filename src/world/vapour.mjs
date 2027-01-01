@@ -98,7 +98,7 @@ export class Vapour {
     mesh.name='Spindrift and volcanic aerosol';
     scene.add(mesh);
   }
-  update(chunks,quality) {
+  update(chunks,quality,view=null) {
     const mesh=this.mesh, a=mesh.instanceMatrix.array;
     const layers=quality===0?4:quality===1?3:quality===2?2:0;
     const limit=layers?count/layers:0;
@@ -110,7 +110,10 @@ export class Vapour {
       const list=chunk.userData.vapour;
       if(!chunk.visible||!list)continue;
       for(const source of list){
-        const depth=chunk.position.z+source[2];
+        // Air Duel supplies world coordinates. Sort by view-space depth
+        // through rolls and loops without moving the source itself.
+        const v=view?.elements;
+        const depth=v?v[2]*source[0]+v[6]*source[1]+v[10]*source[2]+v[14]:chunk.position.z+source[2];
         if(depth>2||depth< -910)continue;
         if(used===limit&&depth<=depths[used-1])continue;
         let i=Math.min(used,limit-1);
@@ -127,7 +130,7 @@ export class Vapour {
     let n=0;
     for(let k=used-1;k>=0;k--){
       const [x,y,z,width,height,kind]=sources[k];
-      const depth=depths[k];
+      const depth=view?z:depths[k];
       sources[k]=null;
       for(let j=0;j<layers;j++){
         // This shader uses only translation and two custom attribute columns.

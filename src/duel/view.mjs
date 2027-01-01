@@ -21,7 +21,7 @@ function model(scene,s,extras){
   const d=m.userData;
   const trails=[d.tipL,d.tipR].map((tip,i)=>new FlightWake(scene,tip,i?1:-1,player?cyan:0xff7047));
   const arcs=new T.Group();
-  const hoop=new T.TorusGeometry(8.9,.19,6,44,Math.PI*1.36);
+  const hoop=new T.TorusGeometry(8.45,.095,6,36,Math.PI*.58);
   const glow=new T.MeshBasicMaterial({color:player?cyan:pink,blending:T.AdditiveBlending,transparent:true,depthWrite:false});
   for(let i=0;i<3;i++){
     const arc=new T.Mesh(hoop,glow);
@@ -41,6 +41,21 @@ function makeShot(kind,team,tint){
     const spark=new T.Mesh(beam,core),halo=new T.Mesh(beam,outer);
     spark.scale.set(.37,.37,5.6);halo.scale.set(.83,.83,7.2);
     group.add(spark,halo);
+  }else if(kind==='mine'){
+    const hull=new T.MeshStandardMaterial({color:0x402c39,metalness:.72,roughness:.39});
+    const shell=new T.Mesh(new T.IcosahedronGeometry(2.24,1),hull);
+    const vents=new T.Mesh(new T.TorusGeometry(2.25,.27,6,28),core);
+    const fins=new T.InstancedMesh(new T.ConeGeometry(.76,2.1,5),hull,8);
+    const matrix=new T.Matrix4();
+    for(let i=0;i<8;i++){
+      const a=i*Math.PI*.25;
+      matrix.makeRotationZ(a).setPosition(-3*Math.sin(a),3*Math.cos(a),0);
+      fins.setMatrixAt(i,matrix);
+    }
+    const halo=new T.Mesh(new T.IcosahedronGeometry(3.2,2),outer);
+    outer.color.setHex(0xff5011);
+    group.add(shell,fins,vents,halo);
+    group.userData.pulse=halo;
   }else if(kind==='rocket'){
     const {geometry,material}=guidedRound('missile');
     const rocket=new T.Mesh(geometry,material);rocket.userData.shared=true;
@@ -86,9 +101,9 @@ export class DuelView {
     switch(kind){
       case 'fire':
         if(b.kind==='rocket')audio.missileLaunch();
-        else if(b.kind==='bomb')audio.bomb(hero);
+        else if(b.kind==='bomb'||b.kind==='mine')audio.bomb(hero);
         else if(hero)audio.laser();else audio.enemyFire('bolt');
-        fx.muzzle(x,y,z,.68,hero?cyan:pink);break;
+        fx.muzzle(x,y,z,.68,b.kind==='mine'?0xff952b:hero?cyan:pink);break;
       case 'hit':case 'impact':
         if(hero){this.kick=.12;audio.playerHit();}else audio.hitTick();
         if(kind==='impact')fx.sparks(x,y,z,1.6);
@@ -116,6 +131,7 @@ export class DuelView {
     const spin=s.rollTime?s.roll*(1-s.rollTime/.62)*Math.PI*2:0;
     m.quaternion.copy(s.q);m.rotateZ(s.bank-spin);
     arcs.visible=s.rollTime>0;
+    if(arcs.visible)arcs.children[0].material.opacity=.14+.36*Math.sin(s.rollTime*Math.PI/.62);
     const boost=Math.max(0,s.speedFactor-1),brake=Math.max(0,1-s.speedFactor);
     const d=m.userData;
     animateAirframe(d,this.match.time*6,s.lock,boost,brake);
@@ -148,6 +164,13 @@ export class DuelView {
       mesh.visible=true;
       mesh.position.copy(b.pos);
       mesh.quaternion.setFromUnitVectors(zAxis,v.copy(b.vel).normalize());
+      if(b.kind==='mine'){
+        const glow=mesh.userData.pulse;
+        const intensity=.5+.5*Math.sin(b.life*(b.life>3.2?9:19));
+        mesh.rotateZ(b.life*2.5);
+        glow.scale.setScalar(1+.5*intensity);
+        glow.material.opacity=.24+.47*intensity;
+      }
       if(b.kind==='rocket')this.fx.missileTrail(b.pos.x,b.pos.y,b.pos.z,0xffab43,true);
     }
     for(const {list,used} of this.shots.values())for(let i=used;i<list.length;i++)list[i].visible=false;

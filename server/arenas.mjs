@@ -8,8 +8,9 @@ function cascade(){
       // Leave a clear western outlet beyond the arch.
       if(side===-1 && !i)continue;
       const x=side*(424+142*Math.cos(.84*i));
-      solid(m,i%3?'stack':'falls',x,0,i*137,102,260+156*Math.cos(i*.92+side),117);
-      solid(m,'island',x,0,i*137,138,42,138);
+      const z=i*137+(side<0&&Math.abs(i)===1?i*28:0);
+      solid(m,i%3?'stack':'falls',x,0,z,102,260+156*Math.cos(i*.92+side),117);
+      solid(m,'island',x,0,z,138,42,138);
     }
     for(let i=-1;i<=1;i++){
       if(side===-1 && !i)continue;
@@ -59,10 +60,12 @@ function drift(){
     if(Math.abs(z-78)<370 && Math.hypot(x+343,y+91)<w*1.38+109)continue;
     solid(m,'meteor',x,y,z,w,w*(1+.38*Math.cos(a)),w*1.17);
   }
-  for(let i=0;i<24;i++){
-    const a=i*Math.PI/12;
-    solid(m,'dock',141*Math.cos(a),141*Math.sin(a),0,24,24,43);
-  }
+  // Radial section (radius, axial offset). The flared edges follow the
+  // light rails. Rotating the section closes gaps between service bays.
+  m.ridges.push({kind:'dock',seed:141,section:[
+    [124,-38],[157,-38],[161,-33],[163,-28],[160,-23],[160,23],[163,28],[161,33],
+    [157,38],[124,38],[121,32],[118.65,28],[121,24],[121,-24],[118.65,-28],[121,-32]
+  ]});
   return m;
 }
 const layouts=new Map([['cascade',cascade],['ember',ember],['drift',drift]]);

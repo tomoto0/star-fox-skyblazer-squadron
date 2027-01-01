@@ -3,13 +3,24 @@ import {pointAt,terrainAhead,trace} from './flight.mjs';
 
 const delta=new Vector3(),test=new Vector3();
 const routes=[[0,1],[1,.4],[-1,.4],[1,-.5],[-1,-.5],[0,-1]];
-const delays=[.46,.31,.19];
+const delays=[.44,.26,.19];
+// Cadet pauses to line up each volley. Veterans brake into a crossing
+// and conserve fuel for a second turn instead of chasing a tail forever.
+const tactics=[
+  {arc:.924,burst:.59,pause:1.03,cut:.98,breakTime:8.1,lead:.72},
+  {arc:.91,burst:.92,pause:.64,cut:1.58,breakTime:6,lead:1},
+  {arc:.88,burst:1.25,pause:.38,cut:1.78,breakTime:5,lead:1.05}
+];
 export class Ace {
   constructor(map,level=1){
     this.level=level;
     this.tunnel=map.ridges?.find(r=>r.axis);
+    this.dock=map.ridges?.find(r=>r.kind==='dock');
+    this.dockSide=0;
     this.map=map;
-    this.next=0;this.seen=-10;this.disengage=0;
+    this.tactic=tactics[level];
+    this.burstEnd=0;this.rearm=0;this.cutUntil=0;this.nextCut=0;this.fuse=0;
+    this.nextRoll=0;this.dropAt=0;this.next=0;this.seen=-10;this.disengage=0;
     this.last=new Vector3(0,map.altitude,200);
     this.velocity=new Vector3();this.aim=this.last.clone();this.escape=new Vector3();
     this.order={x:0,y:0};
@@ -19,52 +30,73 @@ export class Ace {
   // other pilot's controls. Near-field collision avoidance runs separately.
   command(game,s,enemy){
     const t=game.time,out=this.order,map=this.map;
-    out.roll=0;out.bomb=false;
-    const delay=delays[this.level];
+    out.roll=0;out.bomb=false;out.mine=false;
+    const delay=delays[this.level],tactic=this.tactic;
     if(t>=this.next){
       this.next=t+delay;
       const visible=trace(map,s.pos,enemy.pos)>1;
       if(s.flash>0||(visible&&enemy.flash>0))this.lastExchange=t;
       if(visible){
-        this.last.copy(enemy.pos);this.velocity.copy(enemy.vel);this.seen=t;
+        this.last.copy(enemy.pos);this.velocity.copy(enemy.vel);this.seen=t;this.dockSide=0;
       }
       const age=t-this.seen;
       const d=delta.subVectors(this.last,s.pos).length();
       const facing=delta.normalize().dot(s.forward);
       this.chase=d<212 && facing<.7?this.chase+delay:0;
-      const threat=game.rounds.some(b=>b.live&&b.owner!==s&&b.kind==='rocket'&&b.pos.distanceToSquared(s.pos)<170**2);
+      // Only break for ordnance on an approach, in unobstructed air.
+      const threat=game.rounds.find(b=>{
+        if(!b.live||b.owner===s||b.jammed||b.kind==='laser')return false;
+        if(b.kind==='bomb'&&this.level<2)return false;
+        test.subVectors(s.pos,b.pos);
+        return test.lengthSq()<(b.kind==='bomb'?123:170)**2 &&
+          test.dot(b.vel)>0&&trace(map,s.pos,b.pos)>1;
+      });
       // Intercept a visible, inbound volley. Never react to a trigger
       // before the shots exist or to lasers approaching from behind.
-      const incoming=this.level===2&&visible&&(s.flash>0 || (facing>.64 &&
+      const incoming=this.level>0&&visible&&((this.level===2&&s.flash>0) || (facing>.64 &&
         game.rounds.some(b=>b.live&&b.owner!==s&&b.kind==='laser'&&
-          test.subVectors(s.pos,b.pos).lengthSq()<150**2&&test.normalize().dot(b.vel)>516)));
+          test.subVectors(s.pos,b.pos).lengthSq()<(this.level===2?150:109)**2&&test.normalize().dot(b.vel)>516)));
       if(threat||incoming||visible&&s.flash>0 && this.level>0 && facing<.58){
-        if(!s.rollCd)out.roll=Math.sin(t*3)>0?1:-1;
-        if(!incoming||facing<.72)this.evadeUntil=t+.63;
+        if(!s.rollCd&&t>=this.nextRoll){
+          out.roll=Math.sin(t*3)>0?1:-1;
+          this.nextRoll=t+[3.6,1.85,1.5][this.level];
+        }
+        if(threat?.kind==='bomb')this.evadeUntil=t+.72;
+        else if(!incoming||facing<.72)this.evadeUntil=t+[.68,.32,.24][this.level];
       }
-      // Break a tight circle with a lateral pass. The ace makes a
-      // shorter extension to avoid offering a steady tail shot.
-      const circling=t-this.lastExchange>12 && d<340;
-      if(circling || (t>this.nextBreak && (this.chase>3.6 || (d<69&&facing>0 && s.meter>24)))){
-        this.disengage=t+[2.8,2.26,1.35][this.level];this.chase=0;
-        this.nextBreak=t+7;
-        this.escape.copy(s.pos).addScaledVector(s.forward,125);
-        const wing=Math.cos(t)>0?1:-1;
-        if(circling){
-          this.lastExchange=t;
-          this.escape.addScaledVector(s.up,180*wing);
-          this.disengage=t+2.3;
-        }
-        else if(map.id==='cascade'&&this.tunnel){
+      // Spend the brake on a tight inside turn. Once committed, keep
+      // turning even if the target crosses the tail for a moment.
+      if(visible && t>=this.nextCut && d<145 && facing<.31 &&
+          s.meter>14 && t>this.disengage){
+        this.cutUntil=t+tactic.cut;
+        this.nextCut=t+3.3;
+      }
+      const cutting=t<this.cutUntil;
+      // Follow a missed pass with a short escape, choosing the side
+      // with more runway. Do not extend out of a firing opportunity.
+      const circling=t-this.lastExchange>tactic.breakTime && d<308;
+      if(visible&&!cutting&&facing<.53&&t>this.nextBreak&&
+          (circling||this.chase>3.9)){
+        this.disengage=t+[2.5,1.4,1.1][this.level];
+        this.nextBreak=t+7;this.chase=0;
+        if(circling)this.lastExchange=t;
+        const side=Math.sin(t*1.31)>0?1:-1;
+        const climb=map.base==='space'?side:1;
+        this.escape.copy(s.pos).addScaledVector(s.forward,162);
+        if(map.id==='cascade'&&this.tunnel&&s.pos.x>-195&&Math.abs(s.pos.z)<96&&s.forward.x<-.52){
           const {x,y,z,halfLength}=this.tunnel;
-          this.escape.set(x-halfLength,y,z);
+          this.escape.set(x+halfLength,y,z);
+        }else if(map.id==='ember')this.escape.y+=196;
+        else this.escape.addScaledVector(s.right,116*side).addScaledVector(s.up,96*climb);
+        if(trace(map,s.pos,this.escape,12)<=1){
+          this.escape.copy(s.pos).addScaledVector(s.forward,105).addScaledVector(s.right,-105*side);
+          if(map.base!=='space')this.escape.y+=118;
         }
-        else if(map.id==='ember')this.escape.y+=280;
-        else if(map.base==='space')this.escape.y+=230*wing;
-        else this.escape.addScaledVector(s.right,190*wing);
       }
       const err=[17,7,2][this.level];
-      this.aim.copy(this.last).addScaledVector(this.velocity,Math.min(2.2,age)+d/520+delay*.42);
+      const corner=visible&&d<210&&facing<.8;
+      const lead=corner?tactic.lead*(1-facing*.75):delay*.42;
+      this.aim.copy(this.last).addScaledVector(this.velocity,Math.min(2.2,age)+d/520+lead);
       this.aim.x+=err*Math.sin(t*2.1);
       this.aim.y+=err*Math.cos(t*2.54);
       this.mode='pursuit';
@@ -73,6 +105,19 @@ export class Ace {
         if(age>2.4){
           this.aim.multiplyScalar(.6);
           this.aim.y=map.base==='space'?240*Math.sin(t):map.altitude+180;
+          // Clear the near face of the orbital ring before crossing its
+          // rim. Otherwise the search can keep circling inside the bore
+          // while the contact stays on the outside of the same wall.
+          if(this.dock&&age>4&&Math.abs(this.last.z)<150){
+            const r=Math.hypot(this.last.x,this.last.y);
+            if(r>72&&r<238){
+              if(!this.dockSide)this.dockSide=Math.sign(s.pos.z||s.forward.z||1);
+              const side=this.dockSide;
+              const inside=Math.hypot(s.pos.x,s.pos.y)<142;
+              const radius=inside&&s.pos.z*side<92?54:246;
+              this.aim.set(this.last.x*radius/r,this.last.y*radius/r,side*164);
+            }
+          }
           // If the contact disappeared at a portal, inspect that portal
           // from outside. Searching the last horizontal coordinates at
           // altitude alone can leave the two pilots circling a solid roof.
@@ -82,7 +127,12 @@ export class Ace {
               Math.abs(this.last.y-b.y)<b.rise*1.45){
             const side=s.pos[b.axis]<b[b.axis]?-1:1;
             this.aim.set(b.x,b.y,b.z);
-            if(trace(map,s.pos,this.aim,12)<=1)this.aim[b.axis]+=side*(b.halfLength+153);
+            if(age>5.4){
+              // One empty pass is enough. Climb outside the nearest
+              // entrance, then look over the ridge instead of shuttling.
+              this.aim.y=map.base==='space'?b.y+278:Math.min(map.height-85,b.height+95);
+              if(s.pos.y<this.aim.y-44)this.aim[b.axis]+=side*(b.halfLength+123);
+            }else if(trace(map,s.pos,this.aim,12)<=1)this.aim[b.axis]+=side*(b.halfLength+153);
             else this.aim[b.axis]-=side*b.halfLength;
           }
         } else if(map.id==='cascade'){
@@ -91,18 +141,41 @@ export class Ace {
         }
       }else if(t<this.disengage){
         this.aim.copy(this.escape);this.mode='extend';
+      }else if(cutting && facing<.84){
+        this.mode='cut';
       }else if(d>304){
         this.mode='merge';
         if(map.id==='ember')this.aim.y+=128;
-        if(map.id==='drift')this.aim.y+=135*Math.sin(t*.65);
-        if(map.id==='cascade')this.aim.x+=47*Math.cos(t*.62);
+        if(map.id==='drift')this.aim.y+=95*Math.sin(t*.65);
+        if(map.id==='cascade')this.aim.x+=70*Math.cos(t*.62);
       }
-      out.boosting=((this.mode==='extend'&&d>65)||(d>(map.id==='atoll'?385:480)&&facing>.6))&&s.meter>18;
-      out.braking=!out.boosting&&d<182&&facing<[.41,.64,.86][this.level]&&s.meter>25;
-      out.shoot=visible&&facing>[.968,.94,.91][this.level]&&d<348&&t%2.7<[1.46,1.97,2.49][this.level];
-      out.lock=visible&&d>92&&d<410&&facing>.89&&s.missileCd===0&&s.lock<1;
-      out.bomb=visible&&s.bomb&&d<98&&facing>.88&&t>[12,10,4][this.level];
+      out.boosting=(this.mode==='extend'&&d>68&&s.meter>42)||(d>512&&facing>.65&&s.meter>44);
+      out.braking=!out.boosting&&s.meter>5&&
+        (this.mode==='cut'||(d<117&&visible&&facing>.72&&this.velocity.dot(s.forward)>20&&s.meter>29));
+      // A burst starts on contact, never on a global timer. A short
+      // window around the nose allows fire during a crossing pass.
+      const firingArc=d<148?.64:tactic.arc;
+      if(visible && facing>firingArc && d<344 && t>=this.rearm){
+        this.burstEnd=t+tactic.burst;
+        this.rearm=this.burstEnd+tactic.pause;
+      }
+      out.shoot=visible&&facing>firingArc&&d<360&&t<this.burstEnd;
+      out.lock=visible&&d>68&&d<425&&facing>.88&&s.missileCd===0&&s.lock<1;
+      // Spend a single bomb either as a head-on proximity charge or a
+      // trailing mine. Keep a visible wind-up before releasing either.
+      if(!visible||!s.bomb||d>196||facing>-.25)this.dropAt=0;
+      else if(!this.dropAt&&this.level>0&&t>9&&d>52&&facing<-.65&&
+          this.velocity.dot(delta)<-24&&s.forward.y>-.52)this.dropAt=t+.51;
+      if(this.dropAt&&t>=this.dropAt){
+        out.mine=true;this.dropAt=0;
+      }
+      if(!s.bomb||!visible||d>184||facing<.68)this.fuse=0;
+      else if(s.bomb&&t>[13,9,6][this.level]&&facing>.84&&!this.fuse)this.fuse=t+.52;
+      if(this.fuse&&t>=this.fuse&&d<127&&facing>.86){
+        out.bomb=true;this.fuse=0;
+      }
     }
+    if(t>=this.burstEnd||!game.sight)out.shoot=false;
     // A pursuer cannot turn a full circle inside the bore. Keep flying
     // to the clear exit even when the other fighter doubles back.
     const bore=this.tunnel;
@@ -115,14 +188,14 @@ export class Ace {
         test[axis]+=Math.sign(along||1)*(bore.halfLength+72);
         if(trace(map,s.pos,test,8)>1){
           this.mode='tunnel';
-          out.roll=0;
+          out.roll=0;out.mine=false;this.dropAt=0;
           out.braking=Math.abs(along)<.82&&s.meter>4;
           out.boosting=!out.braking&&Math.abs(along)>.966&&delta.subVectors(this.aim,s.pos).dot(s.forward)<0&&s.meter>21;
           return pointAt(s,test,out);
         }
       }
     }
-    if(terrainAhead(s,map,1.95,14)<=1 || (map.base!=='space' && s.pos.y<32 && s.forward.y<.18)){
+    if(terrainAhead(s,map,1.42,14)<=1 || (map.base!=='space' && s.pos.y<32 && s.forward.y<.18)){
       this.mode='avoid';
       let best=-Infinity;
       for(const [x,y] of routes){
@@ -132,9 +205,9 @@ export class Ace {
           (map.base==='space'?0:Math.min(90,test.y));
         if(grade>best){best=grade;out.x=x;out.y=y;}
       }
-      out.boosting=false;out.braking=s.meter>2;out.shoot=false;
-    }else if(t<this.evadeUntil){
-      out.x=Math.cos(t*3);out.y=.86;out.boosting=s.meter>5;
+      out.boosting=false;out.braking=s.meter>2;out.shoot=false;out.roll=0;out.mine=false;out.bomb=false;
+    }else if(t<this.evadeUntil&&this.mode!=='cut'){
+      out.x=Math.cos(t*3);out.y=.86;out.boosting=s.meter>55;out.braking=false;
     }else pointAt(s,this.aim,out);
     return out;
   }

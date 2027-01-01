@@ -1,3 +1,4 @@
+import { skin } from './stone.mjs';
 import { Box3, Triangle, Vector3 } from 'three';
 import { formation, weathering } from '../world/bedrock.mjs';
 
@@ -13,7 +14,7 @@ function shell(spec,base) {
   const {seed,x,z}=spec;
   const space=base==='space',lava=base==='ember';
   const stone=formation(base,seed);
-  const n=spec.axis?56:40;
+  const n=spec.kind==='dock'?96:spec.axis?56:40;
   const add=(p,light,cover,hot=0)=>vertices.push({p,light,cover,hot});
   function join(a,b){
     for(let i=0;i<n;i++){
@@ -28,7 +29,13 @@ function shell(spec,base) {
     if(start)join(start-n,start);
   }
 
-  if(spec.axis){
+  if(spec.kind==='dock'){
+    // Use the same 96 facets as the visible navigation rails.
+    for(const [radius,z] of spec.section){
+      ring('dock',z,a=>add(new Vector3(radius*cos(a),radius*sin(a),z),.68+.21*cos(a*24),0));
+    }
+    join(vertices.length-n,0);
+  }else if(spec.axis){
     const {halfLength:L,width,rise,y,height,shoulder}=spec;
     const point=(u,v,h)=>spec.axis==='x'?new Vector3(x+u,h,z+v):new Vector3(x+v,h,z-u);
     // Erosion near either entrance opens the throat slightly. Keep a
@@ -126,17 +133,20 @@ function partition(faces) {
   if(cut===0||cut===faces.length)cut=faces.length>>1;
   return {min,max,l:partition(faces.slice(0,cut)),r:partition(faces.slice(cut))};
 }
+function buildTree(shape){
+  const faces=[],{vertices:v,index}=shape;
+  for(let i=0;i<index.length;i+=3){
+    const tri=new Triangle(v[index[i]].p,v[index[i+1]].p,v[index[i+2]].p);
+    tri.normal=tri.getNormal(new Vector3());
+    faces.push(tri);
+  }
+  return partition(faces);
+}
 export function landforms(map){
   if(!cache.has(map)){
     const shapes=map.ridges.map(spec=>{
       const shape=shell(spec,map.base);
-      const faces=[],{vertices:v,index}=shape;
-      for(let i=0;i<index.length;i+=3){
-        const tri=new Triangle(v[index[i]].p,v[index[i+1]].p,v[index[i+2]].p);
-        tri.normal=tri.getNormal(new Vector3());
-        faces.push(tri);
-      }
-      shape.tree=partition(faces);
+      shape.tree=buildTree(shape);
       return shape;
     });
     cache.set(map,shapes);
@@ -145,7 +155,7 @@ export function landforms(map){
 }
 
 const dir=new Vector3(),sample=new Vector3(),nearest=new Vector3(),normal=new Vector3();
-const low=new Vector3(),high=new Vector3();
+const low=new Vector3(),high=new Vector3(),bary=new Vector3();
 const epsilon=1e-5;
 // Intersect a moving sphere with both sides of a triangle. Outside the
 // face, advance by the separation from its closest edge or vertex divided
@@ -162,7 +172,9 @@ function sweep(tri,from,radius,best){
     if(t>1||t>=best)return Infinity;
   }
   sample.copy(from).addScaledVector(dir,t);
-  if(tri.containsPoint(sample)){
+  // A sight ray exactly on a common edge can round to a tiny negative
+  // barycentric coordinate on both triangles. Keep that seam closed.
+  if(tri.getBarycoord(sample,bary)&&Math.min(bary.x,bary.y,bary.z)>=-1e-9){
     normal.copy(n).multiplyScalar(side);
     return t;
   }
@@ -202,10 +214,20 @@ function visit(node,from,pad,hit,best){
 }
 
 export function traceRelief(map,from,to,pad,hit,best){
-  if(!map.ridges?.length)return best;
+  if(!map.ridges?.length&&!map.rocks.length)return best;
   dir.subVectors(to,from);
-  low.copy(from).min(to).addScalar(-pad);
-  high.copy(from).max(to).addScalar(pad);
-  for(const shape of landforms(map))best=visit(shape.tree,from,pad,hit,best);
+  low.copy(from).min(to).addScalar(-pad-epsilon);
+  high.copy(from).max(to).addScalar(pad+epsilon);
+  if(map.ridges?.length)for(const shape of landforms(map))best=visit(shape.tree,from,pad,hit,best);
+  // Reject distant rocks before building their spatial index. The envelope
+  // includes the carved ledges and lean, even at the most eroded summit.
+  for(const r of map.rocks){
+    if(r.seed===undefined||low.x>r.x+1.36*r.w||high.x<r.x-1.36*r.w||
+        low.z>r.z+1.36*r.d||high.z<r.z-1.36*r.d||
+        low.y>r.y+1.32*r.h||high.y<r.y-1.32*r.h)continue;
+    const shape=skin(r);
+    shape.tree??=buildTree(shape);
+    best=visit(shape.tree,from,pad,hit,best);
+  }
   return best;
 }

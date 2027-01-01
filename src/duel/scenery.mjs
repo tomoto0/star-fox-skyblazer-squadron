@@ -112,6 +112,12 @@ function caveDetails(g,shape,map){
 
 export function paintMassif(g,shape,map,zone){
   const {vertices,index,n,bands,spec}=shape;
+  if(spec.kind==='dock'){
+    const plating=C(0x344258);
+    for(const {p,light} of vertices)g.add(p.x,p.y,p.z,plating,10,light);
+    for(const i of index)g.index.push(i);
+    return;
+  }
   const orbit=map.base==='space',hot=map.base==='ember',coast=map.base==='sea';
   const shadow=C(orbit?0x2c3657:hot?0x261e29:coast?0x25465a:0x564636);
   const sun=C(orbit?0xb6b3bb:hot?0x754449:coast?0xa0ad9e:zone.rock.top);

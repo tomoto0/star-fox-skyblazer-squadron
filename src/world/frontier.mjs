@@ -479,6 +479,12 @@ export function vistaMaterial(clock) {
           col+=vec3(.24,.21,.19)*max(0.,rim)*edge*detailMask*(.32+.7*light);
           col+=metal*(vec3(.17,.064,.029)+vec3(.46,.31,.18)*light);
           col+=vec3(.11,.24,.42)*pow(clamp(1.-abs(N.z),0.,1.),4.)*edge;
+          #ifdef DUEL_REGOLITH
+            // Pitted, silvery facets on the sunward side and cold occlusion
+            // in the bowls. Break up the long striations on small moons.
+            vec3 surface=bedColour(c*(.29+.57*light)*shade,pos,N,0.,0.,depth);
+            col=mix(col,surface,.54)+c*.046*regolith;
+          #endif
         }
         if(type>5.5 && type<6.5){
           vec4 mist=texture2D(mineral,uv*.72-vec2(.19,.38)*clock);
@@ -522,6 +528,20 @@ export function vistaMaterial(clock) {
           float embers=smoothstep(.49,.73,crust.r+.29*crust.b);
           float fire=coord.y*(.41+.42*embers+.17*sin(clock*2.1+coord.x));
           col=vec3(.037,.027,.038)*(.23+diff)*(.15+crust.r+.72*fine);
+          #ifdef DUEL_BASALT
+            // The lava tube is visible from below as well as overhead.
+            // Project narrow fissures along vertical faces, with cooler
+            // rims and a warm bounce from the surface of the caldera.
+            vec2 stone=vec2(pos.x+.69*pos.z,pos.y+.32*pos.z)*.047;
+            vec4 flakes=texture2D(mineral,stone+.089*warp);
+            float cracks=1.-smoothstep(.015,.096,abs(flakes.r+.21*flakes.b-.55));
+            float flow=.65+.35*cos(.21*pos.y+clock*3.2+flakes.b*5.);
+            float light=1.-smoothstep(0.,104.,pos.y);
+            vec3 column=vec3(.15,.093,.081)*strata*shade*(.24+.59*diff);
+            col=.37*col+bedColour(column,pos,N,0.,0.,depth);
+            col+=vec3(.49,.061,.004)*light*(.26+.48*flakes.b+.32*cracks);
+            fire*=.55+.69*cracks+.45*flow;
+          #endif
           col+=mix(vec3(.39,.024,.001),vec3(1.16,.18,.017),embers)*fire*fire;
         }else if(type>6.5){
           float plume=grain(uv*.27-vec2(.28,.93)*clock)+.44*grain(uv*.86-.84*clock);

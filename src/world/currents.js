@@ -3,7 +3,7 @@ import { animalGeometry } from './wildlife.mjs';
 
 // A common clock drives three offset flocks. Primaries flex behind the
 // wrists and the birds coast between short bursts of flapping.
-function seabirds(clock) {
+export function seabirds(clock) {
   const material=new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide,roughness:.74});
   material.onBeforeCompile=shader=>{
     shader.uniforms.birdTime=clock;

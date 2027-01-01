@@ -28,7 +28,11 @@ iPhone では Safari で開き、共有メニューから「ホーム画面に�
 | Ember Crown | Follow the amber lights through the lava tube, then climb over the crater rim. | Single arena |
 | Periapsis Drift | Lose a pursuer inside the crystal asteroid or turn through the orbital dock. | Single arena |
 
-4 戦場のトンネルはどちらの入口からでも通り抜けられます。岩山とトンネルの描画、機体と弾の衝突判定、CPU の視界には同じ三角形メッシュを使っています。壁際の誘導灯に沿って飛び、出口を抜けてから旋回すると安全です。
+4 戦場のトンネルはどちらの入口からでも通り抜けられます。岩山とトンネルの描画、機体と弾の衝突判定、CPU の視界には同じ三角形メッシュを使っています。壁際の誘導灯に沿って飛び、出口を抜けてから旋回すると安全です。岩柱、隕石、宇宙ドックにも描画と共通の形状を使います。
+
+Titan は Air Duel で最大 HP 135 とロール反射範囲 +20% を維持し、標準機より旋回速度が 6% 低くなります。キャンペーンの操作性は従来どおりです。
+
+THORNE はすれ違いざまに連射し、ブレーキを使って旋回の内側に入ります。Pilot と Ace では背後を取ると機雷を投下することがあります。ボムと機雷は合わせて 1 発です。**MINE DEPLOYING** が出たら進路をずらしてください。**MISSILE / ROLL** のタイミングでロールすると、接近したミサイルの誘導を切れます。ミサイルはそのまま直進します。
 
 **Node.js / Manus** · The arena selector and hangar show US dollars. Choose USD, JPY, EUR or GBP at checkout. Each additional battlefield costs US$1.49, ¥150, €1.19 or £1.19 once. Sign in with the same pilot account to restore your purchases. The campaign and fighters are separate. See [Payments](PAYMENTS.md).
 
@@ -170,7 +174,11 @@ The [store bundler](server/bundles.mjs) strips `serverOnly:` from both browser b
 npm test
 ```
 
-Air Duel は `node tools/duel-sweep.mjs` で 4 戦場 × 6 機種 × 3 難易度を自動試走できます。`--json` を付けると試合時間、初撃、最長の交戦間隔、見失った時間、衝突数、命中数が取得できます。相手の位置を参照する検証用の自動操縦なので、勝率は人間のプレイヤーの勝率とは異なります。
+Air Duel の試走は 2 種類あります。
+
+- `node tools/duel-trials.mjs` は標準機で 4 戦場 × 3 難易度 × 4 通りの操作を試します。遮蔽時は最後に見た位置を使い、100〜167 ms ごとに照準や周囲の地形を判断して 200〜300 ms 後にスティックとボタンに反映します。スティックは 16 段階で、入力の揺れとデッドゾーンを含みます。結果は自動操縦による比較用の数値です。
+- `node tools/duel-trials.mjs --arena=cascade --ship=skyblazer --seeds=34,79 --json` で特定条件を再現できます。`--replay` では 30 Hz のフレーム番号、左右軸、上下軸、ボタンのビットマスクの順に入力変化を記録します。両軸は −16〜16 で、上方向が正です。
+- `node tools/duel-sweep.mjs` は 4 戦場 × 6 機種 × 3 難易度の従来の回帰試験です。`--json` を付けると試合時間、初撃、最長の交戦間隔、見失った時間、衝突数、命中数が取得できます。相手の位置を参照する検証用の自動操縦なので、勝率は人間のプレイヤーの勝率とは異なります。
 
 ブラウザではオープニングの再生・スキップ、出撃、離脱のキャンセルと確定を確認します。両ビルドの Wave 12 クリア後の挙動が異なる点に注意してください。負荷は Flight Options の Performance HUD とブラウザの Performance パネルで確認できます。
 

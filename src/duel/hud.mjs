@@ -1,4 +1,5 @@
 import {Vector3} from 'three';
+import { terrainAhead,trace,TITAN_TURN } from './flight.mjs';
 import { arenas,levels,arenaById } from './arenas.mjs';
 import { SHIPS,shipById } from '../game/career.mjs';
 
@@ -22,6 +23,8 @@ export function lobby(d){
   const map=arenaById(d.arena),pilot=d.g.career.data,shop=d.g.access?.arenaShop;
   const open=d.allowed(map.id),best=record(d);
   const price=shop?.quote()||'Locked';
+  const fighter=shipById(d.ship);
+  const role=d.ship==='titan'?'Heavy guard · Turn −'+Math.round((1-TITAN_TURN)*100)+'%':fighter.role;
   const paid=d.g.access?.account;
   const badge=id=>id==='atoll'?'FREE':d.allowed(id)?'OWNED':lock+' '+price;
   const entry=paid?.arenas?.[map.id];
@@ -33,7 +36,7 @@ export function lobby(d){
       <em>${badge(m.id)}</em><small>${m.tag}</small><b>${m.name}</b></button>`).join('')}</div>
     <div class="ad-tactic"><p>${map.tactic}</p><span>${best?'Best win · '+best.toFixed(1)+' s':'No repair pickups'}</span></div>
     <div class="ad-setup">
-      <div><small>YOUR FIGHTER</small><div class="ad-fleet">${SHIPS.filter(ship=>pilot.ships.includes(ship.id)).map(ship=>`<button data-ship="${ship.id}" title="${ship.name}" aria-pressed="${ship.id===d.ship}"><img src="./assets/ui/fleet/${ship.id}.png" alt="${ship.name}"></button>`).join('')}<div><b>${shipById(d.ship).name}</b><p>${shipById(d.ship).role}</p></div></div></div>
+      <div><small>YOUR FIGHTER</small><div class="ad-fleet">${SHIPS.filter(ship=>pilot.ships.includes(ship.id)).map(ship=>`<button data-ship="${ship.id}" title="${ship.name}" aria-pressed="${ship.id===d.ship}"><img src="./assets/ui/fleet/${ship.id}.png" alt="${ship.name}"></button>`).join('')}<div><b>${fighter.name}</b><p>${role}</p></div></div></div>
       <div><small>RIVAL SKILL</small><div class="ad-level">${levels.map((l,i)=>`<button aria-pressed="${d.level===i}" data-level="${i}">${l}</button>`).join('')}</div></div>
     </div>
     <footer><div><p>${open?'Win by knockout or highest shield percentage.':!shop?'This edition includes Azure Atoll. The other arenas require the account edition.':'One-time purchase per arena. Choose your currency at checkout. Sign in to restore access.'}</p>
@@ -50,8 +53,8 @@ export function overlay(d){
     <dt>${d.g.input.touch.capable?'Stick':'Arrows · WASD · Mouse'}</dt><dd>Bank, climb and loop. Hold to turn.</dd>
     <dt>${d.g.input.touch.capable?'Auto fire':'Space · Click · F'}</dt><dd>Magnetic lasers · Aim ahead of the target.</dd>
     <dt>C · LOCK</dt><dd>Hold until locked, release to fire. Rocks break lock.</dd>
-    <dt>B · BOMB</dt><dd>One shot. Press again to detonate.</dd>
-    <dt>Q / E · ROLL</dt><dd>Roll to reflect lasers. Double-tap left or right.</dd>
+    <dt>B · BOMB</dt><dd>One shot. Press again to detonate. Break away from amber mines.</dd>
+    <dt>Q / E · ROLL</dt><dd>Reflect lasers or shake a closing missile. Double-tap left or right.</dd>
     <dt>⌘ · BOOST</dt><dd>Extend your lead or close the gap.</dd>
     <dt>⌥ · BRAKE</dt><dd>Tighten a turn. Release both to recharge.</dd>
     <dt>Radar</dt><dd>Up is forward. + / − shows height relative to your wings.</dd>
@@ -125,9 +128,21 @@ export class DuelHUD {
       this.lock.style.left=(50+50*aim.x)+'%';this.lock.style.top=(50-50*aim.y)+'%';
       this.lock.classList.toggle('held',p.lock===1);
     }
-    const missile=m.rounds.some(b=>b.live&&b.owner===e&&b.kind==='rocket');
-    const warning=p.warning?'RETURN TO AIRSPACE':missile?'MISSILE INBOUND':e.lock>.65?'ENEMY LOCK':m.sight&&z<0&&dist<235&&e.forward.dot(delta)<-.68*dist?'ON YOUR SIX':!m.sight?'LAST KNOWN POSITION':'';
-    put(this.warning,lost&&!p.warning&&!missile?'SEARCHING':warning);
+    const missile=m.rounds.find(b=>b.live&&b.owner===e&&b.kind==='rocket');
+    const mine=m.rounds.find(b=>b.live&&b.kind==='mine');
+    const payload=m.rounds.find(b=>b.live&&b.kind==='bomb'&&b.owner===e);
+    let warning='';
+    if(p.warning)warning='RETURN TO AIRSPACE';
+    else if(terrainAhead(p,m.map,.95,5.5)<=1)warning=m.map.base==='space'?'OBSTACLE AHEAD':'TERRAIN AHEAD';
+    else if(missile&&!missile.jammed)warning=missile.pos.distanceToSquared(p.pos)<196**2&&!p.rollCd?'MISSILE  /  ROLL':'MISSILE INBOUND';
+    else if(mine&&mine.pos.distanceToSquared(p.pos)<155**2&&trace(m.map,p.pos,mine.pos)>1)warning='MINE  /  BREAK AWAY';
+    else if(payload&&payload.pos.distanceToSquared(p.pos)<175**2&&trace(m.map,p.pos,payload.pos)>1)warning='BOMB INBOUND';
+    else if(m.sight&&m.ai.dropAt)warning='MINE DEPLOYING';
+    else if(m.sight&&m.ai.fuse)warning='BOMB ARMED';
+    else if(e.lock>.36)warning='ENEMY LOCK';
+    else if(!m.sight)warning=lost?'SEARCHING':'LAST KNOWN POSITION';
+    else if(z<0&&dist<235&&e.forward.dot(delta)<-.68*dist)warning='ON YOUR SIX';
+    put(this.warning,warning);
     put(this.call,d.phase==='ready'?String(Math.ceil(d.timer)):m.time<.74?'FIGHT':'');
     const rocket=p.missileCd>0?p.missileCd.toFixed(1)+' s':p.lock>=1?'LOCKED':p.lock>0?Math.floor(p.lock*100)+'%':'READY';
     const bomb=m.rounds.some(b=>b.live&&b.owner===p&&b.kind==='bomb')?'DETONATE':p.bomb;
