@@ -62,7 +62,7 @@ function forecast(paths,color){
   g.setIndex(faces);
   const material=new T.ShaderMaterial({
     transparent:true,depthWrite:false,side:T.DoubleSide,forceSinglePass:true,
-    uniforms:{clock:{value:0},phase:{value:0},tint:{value:new T.Color(color)}},
+    uniforms:{clock:{value:0},phase:{value:0},charge:{value:0},tint:{value:new T.Color(color)}},
     vertexShader:`
       attribute vec3 route;
       varying vec3 ribbon;
@@ -73,15 +73,18 @@ function forecast(paths,color){
     fragmentShader:`
       varying vec3 ribbon;
       uniform vec3 tint;
-      uniform float clock,phase;
+      uniform float clock,phase,charge;
       void main(){
         float edge=abs(ribbon.y);
         float unit=fract(.132*ribbon.x-1.23*clock+.18*edge);
         float dash=smoothstep(.35,.48,unit);
         float crest=exp(-abs(ribbon.z-phase)*39.);
-        float alpha=(.054+.45*dash+.29*crest)*(1.-edge*edge);
+        // The warning runs back to the first contact point, then burns
+        // away behind the shot. Keep the far end visible against bloom.
+        float countdown=exp(-abs(ribbon.z+charge-1.)*26.)*step(phase,0.);
+        float alpha=(.054+.45*dash+.29*crest+.4*countdown)*(1.-edge*edge);
         alpha*=phase>0. ? (.45+.37*step(phase,ribbon.z)) : 1.;
-        gl_FragColor=vec4(tint*1.38+vec3(.57*crest),alpha);
+        gl_FragColor=vec4(tint*1.38+vec3(.57*crest+countdown),alpha);
       }`
   });
   const mesh=new T.Mesh(g,material);
@@ -114,7 +117,9 @@ function contact(path,lo,hi,u0,dt,span,lock,game,radius){
 export class Sweep {
   constructor(id){
     this.spec={...sweeps[id]};
-    this.rig=new LanceRig(this.spec.color,this.spec.paths.length,15);
+    const guns=this.spec.paths.length;
+    const twist=(this.spec.axis==='y'?1:-1)*(.67+.35*guns);
+    this.rig=new LanceRig(this.spec.color,guns,15,twist);
     this.guide=forecast(this.spec.paths,this.spec.color);
     this.rig.root.add(this.guide);
     this.target=new T.Vector3();
@@ -143,8 +148,8 @@ export class Sweep {
     const charge=T.MathUtils.clamp(1+elapsed/warm,0,1);
     this.progress=live?1-t:charge;
     const u=this.guide.material.uniforms;
-    u.clock.value=clock;u.phase.value=t;
-    this.rig.begin(clock,charge,live);
+    u.clock.value=clock;u.phase.value=t;u.charge.value=charge;
+    this.rig.begin(clock,charge,live,t);
     if(fire)audio.lance(duration,radius);
     const hi=t*samples,lo=Math.max(0,(elapsed-dt)*samples/duration);
     const i=Math.min(samples-1,Math.floor(hi));

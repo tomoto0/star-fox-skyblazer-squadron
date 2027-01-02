@@ -119,12 +119,14 @@ function control([ax,ay,mask],before){
 }
 
 function stats(){
-  return {laser:0,lance:0,lanceHit:0,lanceRoll:0,rocket:0,bomb:0,mine:0,roll:0,reflections:0,boost:0,brake:0};
+  return {flyover:0,shower:0,contacts:0,laser:0,lance:0,lanceHit:0,lanceRoll:0,rocket:0,bomb:0,mine:0,roll:0,reflections:0,boost:0,brake:0};
 }
 function run(map,level,seed,ship){
   const input=pilot(seed),moves=[],player=stats(),rival=stats(),modes={};
   const match=new DuelMatch(map,ship,level,(kind,s,b)=>{
     const team=s===match.pilot?player:rival;
+    if(kind==='flyover'||kind==='shower')team[kind]++;
+    if(kind==='contact')team.contacts++;
     if(kind==='fire')team[b.kind]++;
     if(kind==='discharge')team.lance++;
     if(kind==='strike'&&b.kind==='lance')rival.lanceHit++;

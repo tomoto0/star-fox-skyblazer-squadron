@@ -1,7 +1,7 @@
 import * as T from 'three';
 
-// All guns share three draws: articulated pole pieces, a converging corona,
-// and a tapered plasma column. No per-shot meshes or light sources.
+// All guns share the jaws, corona and column. Campaign batteries add
+// one batch for the induction stream and travelling pressure fronts.
 const axis=new T.Vector3(0,0,1);
 const tau=2*Math.PI;
 function batch(root,name,geometry,material,count){
@@ -110,8 +110,71 @@ function plasma(u,corona){
   });
 }
 
+// Three broken annular fronts and 36 streaks share a single indexed
+// surface. While charging, particles spiral *into* the emitter. On ignition
+// they peel off downrange at different speeds, leaving the aiming line clear.
+function wake(u){
+  const pos=[],ix=[];
+  for(let k=0;k<39;k++){
+    const steps=k<3?80:6;
+    for(let i=0;i<=steps;i++){
+      const n=pos.length/3;
+      pos.push(i/steps,-1,k,i/steps,1,k);
+      if(i)ix.push(n-2,n-1,n,n-1,n+1,n);
+    }
+  }
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+  g.setIndex(ix);
+  const material=new T.ShaderMaterial({
+    transparent:true,blending:T.AdditiveBlending,depthWrite:false,
+    side:T.DoubleSide,forceSinglePass:true,uniforms:u,
+    vertexShader:`
+      uniform float clock,live,power,travel,twist;
+      varying vec3 flux;
+      void main(){
+        float t=position.x,w=position.y,k=position.z;
+        float seed=fract(k*.618034),spin=clock*twist;
+        float span=length(instanceMatrix[2].xyz);
+        float unit=length(instanceMatrix[0].xyz);
+        float r,a,z,light;
+        if(k<3.){
+          float phase=fract((live>.5?travel*1.82:clock*.68)+k/3.);
+          a=t*6.283185+spin+k*1.7;
+          float bend=sin(5.*a+spin)+.44*cos(11.*a-2.*spin);
+          float front=1.16+phase*1.18;
+          r=mix(1.3+(1.-phase)*4.8,front,live)+.068*bend+w*.102;
+          z=mix(unit*(1.35+phase*2.)/span,.022+.857*phase,live)+
+            (.31*bend-.25*w)*unit/span;
+          light=sin(phase*3.14159)*smoothstep(-.57,.4,sin(3.*a+spin)+.37*bend);
+          light*=mix(.39*power,.67*smoothstep(.0,.055,travel),live);
+        }else{
+          float rate=.62+.85*seed;
+          float phase=fract((live>.5?travel*1.54:clock)*rate+k*.371);
+          float f=clamp(phase-.116*(1.-t),0.,1.);
+          a=k*2.4+twist*f*2.77+sin(k)*.25+spin*.31;
+          r=mix(1.1+(1.-f)*(4.3+4.1*seed),1.02+seed*.91+f*.42,live)+.037*w;
+          z=mix((.4+4.3*(1.-f))*unit/span,f*.92,live);
+          light=t*sin(phase*3.14159)*mix(.47+.52*power,.8,live);
+        }
+        flux=vec3(w,light,seed);
+        vec3 p=vec3(r*cos(a),r*sin(a),clamp(z,0.,.985));
+        gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(p,1.);
+      }`,
+    fragmentShader:`
+      uniform vec3 tint;
+      varying vec3 flux;
+      void main(){
+        float thin=1.-abs(flux.x);
+        vec3 hot=mix(tint*1.95,vec3(1.3,1.42,1.5),.36*flux.z*thin);
+        gl_FragColor=vec4(hot,flux.y*thin);
+      }`
+  });
+  return {geometry:g,material};
+}
+
 export class LanceRig {
-  constructor(color,count=1,overrun=0){
+  constructor(color,count=1,overrun=0,twist=0){
     this.root=new T.Group();
     this.u={overrun:{value:overrun},clock:{value:0},power:{value:0},live:{value:0},tint:{value:new T.Color(color)}};
     this.collar=batch(this.root,'Induction jaws',collimator(),new T.ShaderMaterial({
@@ -140,15 +203,22 @@ export class LanceRig {
     }),count);
     this.halo=batch(this.root,'Pinch discharge',new T.PlaneGeometry(1,1,88,12),plasma(this.u,true),count);
     this.beam=batch(this.root,'Ion lance',new T.PlaneGeometry(1,1,16,48),plasma(this.u,false),count);
+    if(twist){
+      this.u.twist={value:twist};this.u.travel={value:0};
+      const w=wake(this.u);
+      this.wake=batch(this.root,'Induction stream',w.geometry,w.material,count);
+      this.wake.renderOrder=5;
+    }
     this.beam.renderOrder=4;this.halo.renderOrder=5;
     this.pose=new T.Object3D();
     this.dir=new T.Vector3();
     this.root.visible=false;
   }
-  begin(clock,power,live){
+  begin(clock,power,live,travel=0){
     this.root.visible=true;
     this.u.clock.value=clock;this.u.power.value=power;this.u.live.value=live?1:0;
     this.collar.count=this.halo.count=this.beam.count=0;
+    if(this.wake){this.wake.count=0;this.u.travel.value=travel;}
   }
   ray(from,to,radius,aperture){
     const pose=this.pose,v=this.dir.subVectors(to,from);
@@ -159,6 +229,7 @@ export class LanceRig {
     pose.scale.set(radius,radius,span);
     pose.updateMatrix();
     this.beam.setMatrixAt(this.beam.count++,pose.matrix);
+    if(this.wake)this.wake.setMatrixAt(this.wake.count++,pose.matrix);
     pose.scale.setScalar(aperture);
     pose.rotateZ(this.u.clock.value*(.56+this.u.power.value*.9));
     pose.updateMatrix();

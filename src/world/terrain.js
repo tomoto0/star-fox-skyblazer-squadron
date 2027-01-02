@@ -891,8 +891,8 @@ function vertexColoredRock(radius, height, baseColor, topColor, sides = 7, plate
   // tower would project a flat blade metres beyond the adjoining strata.
   const reliefScale = plateau ? clamp(height*1.28/radius, .14, 1) : 1;
   const tall=height>51 && !plateau;
-  const radial=minor?9:clamp(sides+(tall?23:7),12,34);
-  const vertical=minor?4:clamp(Math.round(height/(tall?4:5)),6,32);
+  const radial=minor?9:clamp(sides+(tall?27:7),12,36);
+  const vertical=minor?4:clamp(Math.round(height/(tall?3.4:5)),6,34);
   const geo = new THREE.CylinderGeometry(radius * rand(0.46, 0.72), radius, height, radial, vertical, false);
   const pos = geo.attributes.position;
   _tc1.set(baseColor); _tc2.set(topColor);
@@ -921,21 +921,30 @@ function vertexColoredRock(radius, height, baseColor, topColor, sides = 7, plate
     const flake=tall?.037*Math.sin(8*angle+strataWave)*Math.sin(yn*27+phase):0;
     const erosion=1+reliefScale*(fluting+broad+chip+strataWave*.045+shelf+.62*reliefCut+
       flake-fracture*(.063+.049*yn));
-    pos.setX(i, x0 * erosion);
-    pos.setZ(i, z0 * erosion * (0.90 + noise(Math.sin(theta) * .8 + phase, yn) * 0.08));
+    // A dipping joint cuts into the ridge from above. Its two sides end
+    // at different elevations, leaving a horn and a weathered shoulder.
+    // Do not cut platforms, low reefs or the base of an obstacle.
+    const crown=tall?clamp((yn-.59)*2.44,0,1):0;
+    const fault=(x0*Math.cos(phase)+z0*Math.sin(phase))/radius+.14*(yn-.83);
+    const cleft=crown*Math.exp(-fault*fault*48);
+    const heel=crown*Math.max(0,-fault);
+    const edge=erosion*(1-.19*cleft-.17*heel);
+    pos.setX(i, x0 * edge);
+    pos.setZ(i, z0 * edge * (0.90 + noise(Math.sin(theta) * .8 + phase, yn) * 0.08));
     // A chipped, sloping crest replaces the flat cylinder cap. All cap and
     // side vertices use the same field so the rim stays watertight.
     const ridge=(.68*Math.sin(theta*2+phase)+.32*Math.sin(theta*5-phase))*Math.hypot(x0,z0);
     const spur=tall?.033*height*(Math.sin(angle*3.0)+.6*Math.cos(angle*5.0+yn))*Math.hypot(x0,z0)/radius:0;
     const relief=clamp(ridge*.13+spur,-height*.12,height*.12)*yn**3;
-    pos.setY(i, y+relief+noise2(Math.cos(theta)*1.2+phase,yn*4.6)*height*.045);
+    const nick=(.086*cleft+.103*heel)*Math.min(height,1.72*radius);
+    pos.setY(i, y+relief+noise2(Math.cos(theta)*1.2+phase,yn*4.6)*height*.045-nick);
     const strata = 0.5 + 0.5 * Math.sin(yn * Math.PI * bedding + noise(Math.sin(theta) + phase, yn * 2) * 2.8);
     // Geological multi-band vertex shading: wet/grounded base AO, recessed rock crevices,
     // alternating sedimentary strata contrast, overhang shelf highlights & sunlit summit crown!
     const baseAO = yn < 0.18 ? (0.66 + (yn / 0.18) * 0.34) : 1.0;
     const creviceAO = clamp(0.92 + (fluting + broad + chip) * 0.63, 0.68, 1.16);
     const crownLift = yn > 0.76 ? ((yn - 0.76) / 0.24) * 0.18 : 0;
-    const weather = (0.81 + strata * 0.24 + shelf * 0.44 + .51*reliefCut) * baseAO * creviceAO + crownLift;
+    const weather = (0.81 + strata * 0.24 + shelf * 0.44 + .51*reliefCut) * baseAO * creviceAO * (1-.32*cleft) + crownLift;
     _tcOut.copy(_tc1).lerp(_tc2, Math.pow(yn, 1.45)).multiplyScalar(weather);
     colors[i * 3] = clamp(_tcOut.r, 0, 1); colors[i * 3 + 1] = clamp(_tcOut.g, 0, 1); colors[i * 3 + 2] = clamp(_tcOut.b, 0, 1);
   }
@@ -1144,9 +1153,39 @@ function seaStack(radius, height, base, top) {
 }
 
 function mossCap(radius, color) {
-  const geo = new THREE.IcosahedronGeometry(radius, 1);
-  geo.scale(1, 0.32, 1);
-  return new THREE.Mesh(geo, toonMat(color, { emissive: color, emissiveIntensity: 0.045, flat: true }));
+  // Broken clumps with sunlit tips, small folded fronds and dark roots.
+  // A deterministic seed keeps rock generation and flight lanes unchanged.
+  const geo=new THREE.IcosahedronGeometry(1,3);
+  const pos=geo.attributes.position,xyz=[],tint=[],green=new THREE.Color(color);
+  const seed=radius*2.74;
+  const vertex=(x,y,z,light)=>{
+    xyz.push(radius*x,radius*y,radius*z);
+    tint.push(green.r*light,green.g*light,green.b*light);
+  };
+  for(let i=0;i<pos.count;i++){
+    const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i);
+    const tuft=Math.sin(7*x+seed)*Math.cos(z*9-y*4)+.43*Math.sin(17*x+11*z);
+    const r=.91+.066*tuft+.073*Math.sin(z*3+seed);
+    vertex(x*r,y*(.255+.04*tuft),z*r,.73+.42*y+.16*tuft);
+  }
+  geo.dispose();
+  for(let i=0;i<42;i++){
+    const a=i*2.4+seed,r=.29+.56*((i*17)%41)/41,x=r*Math.cos(a),z=r*Math.sin(a);
+    const y=.17*Math.sqrt(1-r*r),h=.12+.061*Math.sin(4.31*i+seed);
+    const c=Math.cos(a+.38*i),s=Math.sin(a+.38*i);
+    for(const side of [-1,1]){
+      vertex(x,y,z,.57);
+      vertex(x+.069*c-side*.046*s,y+.65*h,z+.069*s+side*.046*c,1.02);
+      vertex(x+.141*c,y+h,z+.141*s,1.45);
+    }
+  }
+  const cushion=new THREE.BufferGeometry();
+  cushion.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3));
+  cushion.setAttribute('color',new THREE.Float32BufferAttribute(tint,3));
+  cushion.computeVertexNormals();
+  const mat=toonMat(0xffffff,{emissive:color,emissiveIntensity:.045,flat:true});
+  mat.vertexColors=true;mat.side=THREE.DoubleSide;
+  return new THREE.Mesh(cushion,mat);
 }
 
 /** Broken moss shelves add life to wet cliffs without forming a uniform green crown. */

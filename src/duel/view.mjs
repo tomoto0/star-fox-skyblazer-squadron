@@ -1,3 +1,4 @@
+import {CrossingView} from './crossings.mjs';
 import { LanceRig } from '../refit/lance.mjs';
 import * as T from 'three';
 import { ArenaWorld } from './landscape.mjs';
@@ -85,6 +86,12 @@ export class DuelView {
     try{
       this.lance=new LanceRig(0xff2457);
       this.scene.add(this.lance.root);
+      this.crossings=new CrossingView(this.scene,match.encounters);
+      const skin=this.crossings.animal.material;
+      if(match.map.id==='drift'){
+        skin.emissive.setHex(0x452080);skin.color.setHex(0x96caff);
+        skin.metalness=.46;
+      }else if(match.map.id==='cascade')skin.color.setHex(0xffca8a);
       this.world=new ArenaWorld(game,this.scene,match.map);
       this.models=[model(this.scene,match.pilot,game.career.data.extras),model(this.scene,match.ace,[])];
     }catch(error){this.dispose();throw error;}
@@ -102,6 +109,19 @@ export class DuelView {
     const p=b?.pos||s.pos,{x,y,z}=p;
     const hero=s.side===1,fx=this.fx;
     switch(kind){
+      case 'flyover':case 'shower':{
+        const p=this.match.pilot;
+        if(b.pos.distanceToSquared(p.pos)<420**2){
+          const pan=T.MathUtils.clamp(v.subVectors(b.pos,p.pos).dot(p.right)/175,-1,1);
+          const call=this.match.map.base==='space'?'drift':'dive';
+          audio.hazard(kind==='shower'?'meteor':call,true,pan);
+        }
+        break;
+      }
+      case 'airburst':
+        fx.missileImpact(p,18,0xff8f28);
+        if(p.distanceToSquared(this.match.pilot.pos)<210**2)audio.impact('heavy');
+        break;
       case 'windup':audio.induction(b.spec.warm,b.radius);break;
       case 'discharge':
         audio.lance(b.duration,b.radius);
@@ -196,6 +216,7 @@ export class DuelView {
     }
     for(const {list,used} of this.shots.values())for(let i=used;i<list.length;i++)list[i].visible=false;
     this.kick=Math.max(0,this.kick-dt);
+    this.crossings.update(this.match);
     this.frameCamera();
     this.world.update(dt,this.camera,this.game._qualityIndex);
     this.fx.update(dt,0);

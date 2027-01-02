@@ -1,3 +1,4 @@
+import {lightVeil} from './lightVeil.mjs';
 import { Currents } from './currents.js';
 import * as THREE from 'three';
 import { rand, TAU, clamp } from '../core/util.js';
@@ -25,6 +26,8 @@ export class Atmosphere {
   constructor(scene) {
     this.scene = scene;
     this.currents = new Currents(scene);
+    this.veil=lightVeil();
+    scene.add(this.veil.mesh);
     this.group = new THREE.Group();
     this.group.position.z = -70;
     scene.add(this.group);
@@ -120,6 +123,7 @@ export class Atmosphere {
     this.zone = zone ?? this.zone;
     this.currents.reset(this.zone.id, wave);
     const p = PROFILES[this.zone.id] ?? PROFILES.dune;
+    this.veil.reset(wave,this.zone.id,p);
     const hazeColor = new THREE.Color(p.haze);
     const moteColor = new THREE.Color(p.mote);
     const stage = (wave - 1) % 3;
@@ -183,12 +187,14 @@ export class Atmosphere {
     this._hazeLimit = clamp(hazeCount | 0, 0, this.haze.length);
     this._motesEnabled = !!motesEnabled;
     this.currents.detail(this._motesEnabled);
+    this.veil.mesh.visible=this._hazeLimit>=16;
     for (let i = 0; i < this.haze.length; i++) this.haze[i].visible = i < this._hazeLimit;
     if (this.motes) this.motes.visible = this._motesEnabled;
   }
 
   update(dt, scroll, player = null) {
     this.time += dt;
+    this.veil.update(dt,scroll);
     // Full-rate slipstream speed lines amplify velocity & boost feel!
     if (this.speedLines) {
       const arr = this.speedGeo.attributes.position.array;

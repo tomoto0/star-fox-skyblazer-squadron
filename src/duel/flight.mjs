@@ -16,7 +16,7 @@ export function aircraft(id,side,map) {
   const build=computeBuildStats({},0,id), pos=new Vector3(-side*31,map.altitude+(side<0?18:0),side*325);
   if(id==='titan')build.steering=TITAN_TURN;
   const ship={id,side,build,pos,prev:pos.clone(),q:new Quaternion().setFromAxisAngle(vertical,side>0?0:Math.PI),
-    forward:vec(),right:vec(),up:vec(),vel:vec(),bank:0,turn:0,lift:0,roll:0,queuedRoll:0,rollTime:0,rollCd:0,
+    oldSpan:vec(),span:vec(),forward:vec(),right:vec(),up:vec(),vel:vec(),bank:0,turn:0,lift:0,roll:0,queuedRoll:0,rollTime:0,rollCd:0,
     meter:100,hp:build.maxHp,fireCd:0,missileCd:0,bomb:1,lock:0,damageCd:0,flash:0,
     hits:0,shots:0,tail:0,warning:false,crashes:0};
   resetDrive(ship);
@@ -66,7 +66,7 @@ export function trace(map,from,to,pad=0,hit=null){
 }
 
 const contact={normal:vec(),point:vec()};
-const front=vec(),end=vec(),shift=vec(),previous=vec(),bounce=vec();
+const front=vec(),end=vec(),bounce=vec();
 export function bankAngle(s){
   return s.bank-(s.rollTime?s.roll*(1-s.rollTime/ROLL_TIME)*Math.PI*2:0);
 }
@@ -77,7 +77,7 @@ function span(s,target){
 export function fly(s,command,dt,game) {
   const {map}=game;
   s.prev.copy(s.pos);
-  span(s,previous);
+  span(s,s.oldSpan);
   for(const key of ['fireCd','missileCd','rollCd','rollTime','damageCd','flash'])s[key]=Math.max(0,s[key]-dt);
   const pilot=s.side>0;
   advanceDrive(s,command,dt,s.build.boostRegenMul,pilot?DUEL_BOOST:undefined);
@@ -123,12 +123,12 @@ export function fly(s,command,dt,game) {
   p.addScaledVector(s.vel,dt);
   // Sweep the old and new wing positions through a roll. Both tips and
   // the fuselage compete for the earliest contact, regardless of side.
-  span(s,shift);
+  span(s,s.span);
   let first=Infinity;
   for(let wing=-1;wing<=1;wing++){
     const pad=wing?1.15:3.2;
-    front.copy(s.prev).addScaledVector(previous,wing);
-    end.copy(p).addScaledVector(shift,wing);
+    front.copy(s.prev).addScaledVector(s.oldSpan,wing);
+    end.copy(p).addScaledVector(s.span,wing);
     const t=trace(map,front,end,pad,contact);
     if(t<first){first=t;bounce.copy(contact.normal);}
   }
@@ -140,6 +140,7 @@ export function fly(s,command,dt,game) {
       b.copy(s.forward).addScaledVector(bounce,.36-1.52*into).normalize();
       s.q.premultiply(rot.setFromUnitVectors(s.forward,b));
       basis(s);
+      span(s,s.span);
       s.vel.copy(s.forward).multiplyScalar(CRUISE*s.speedFactor);
     }
     if(!s.damageCd){

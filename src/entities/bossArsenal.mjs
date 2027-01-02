@@ -63,8 +63,9 @@ function guides(color) {
 
 function shock(color) {
   // A rippled ion front expands from the physical barrel on discharge.
-  const mesh=new THREE.Mesh(new THREE.RingGeometry(.18,1,96,8),new THREE.ShaderMaterial({
+  const mesh=new THREE.Mesh(new THREE.RingGeometry(.18,1,128,12),new THREE.ShaderMaterial({
     transparent:true,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,depthWrite:false,
+    forceSinglePass:true,
     uniforms:{tint:{value:new THREE.Color(color)},power:{value:0},time:{value:0}},
     vertexShader:`
       varying vec2 p;
@@ -73,7 +74,10 @@ function shock(color) {
         p=position.xy;
         vec3 q=position;
         float a=atan(p.y,p.x);
-        q.z=.10*sin(7.*a+time)*length(p)+.32*(1.-length(p));
+        float r=length(p);
+        float fold=sin(7.*a+time+3.*r)+.37*cos(15.*a-time*.83);
+        q.z=.069*fold*r+.52*(1.-r*r)+.043*sin(28.*r-time);
+        q.xy*=1.+.026*fold;
         gl_Position=projectionMatrix*modelViewMatrix*vec4(q,1.);
       }`,
     fragmentShader:`
@@ -85,7 +89,15 @@ function shock(color) {
         float r=length(p)+.024*sin(6.*a+time)+.01*cos(11.*a-time);
         float crest=exp(-abs(r-.88)*72.)+.47*exp(-abs(r-.69)*54.);
         float rays=pow(.5+.5*sin(17.*a+time),8.)*smoothstep(.23,.86,r)*(1.-smoothstep(.85,1.,r));
-        gl_FragColor=vec4(tint*(1.4+crest)+vec3(.25*crest),power*(crest+.46*rays));
+        // Pale blue afterglow behind a hot annulus. Tangential
+        // streamers accelerate into the rim as the reactor opens.
+        float arc=4.*a+time*.83+sin(7.*a-time*.51)+r*5.;
+        float fil=pow(max(0.,cos(arc*3.+sin(arc)*2.)),11.);
+        float foam=pow(.5+.5*cos(arc-32.*r+time*2.3),4.);
+        float shell=exp(-abs(r-.77)*7.)*(.09+.29*fil+.18*foam);
+        float rim=1.-smoothstep(.91,1.,length(p));
+        vec3 glow=mix(tint*1.51,vec3(1.68,1.77,2.),.51*crest+.22*fil);
+        gl_FragColor=vec4(glow,power*(crest+.51*rays+shell)*rim);
       }`,
   }));
   mesh.renderOrder=4;

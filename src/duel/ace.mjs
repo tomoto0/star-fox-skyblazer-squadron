@@ -4,6 +4,7 @@ import {pointAt,terrainAhead,trace} from './flight.mjs';
 const delta=new Vector3(),test=new Vector3();
 const routes=[[0,1],[1,.4],[-1,.4],[1,-.5],[-1,-.5],[0,-1]];
 const delays=[.44,.26,.19];
+const reversals=new Set(['scissors','zoom','dive']);
 // Cadet pauses to line up each volley. Veterans brake into a crossing
 // and conserve fuel for a second turn instead of chasing a tail forever.
 const tactics=[
@@ -25,6 +26,8 @@ export class Ace {
     this.velocity=new Vector3();this.aim=this.last.clone();this.escape=new Vector3();
     this.order={x:0,y:0};
     this.pressure=0;this.pass=0;this.flyBy='';this.resetUntil=0;this.nextPass=0;this.closingUntil=0;
+    this.jink=new Vector3();this.reversal=new Vector3();
+    this.reverseAt=0;this.nextFeint=6;this.pursued=0;this.feints=0;this.dodgeUntil=0;
     this.mode='merge';this.chase=0;this.evadeUntil=0;this.nextBreak=0;this.lastExchange=0;
   }
   // Commit to an exit in world space. A moving target here would keep
@@ -55,6 +58,55 @@ export class Ace {
     this.chase=this.pressure=this.cutUntil=this.fuse=this.dropAt=this.burstEnd=0;
     this.rearm=Math.max(this.rearm,this.resetUntil);
   }
+  // Two committed legs. If a tail is closing, force an overshoot with
+  // opposite banks. At range trade altitude for separation, then curl
+  // back across the pursuer's flight line. Neither leg homes on the pilot.
+  feint(s,t,closing){
+    const map=this.map,space=map.base==='space';
+    const scissors=closing>9 || (this.feints%2===0 && s.meter>26);
+    const sign=this.velocity.dot(s.right)>0?-1:1;
+    const dive=(space||s.pos.y>150)&&this.last.y<s.pos.y+36;
+    const vertical=dive?-1:1;
+    for(const bank of [sign,-sign]){
+      const first=this.escape.copy(s.pos).addScaledVector(s.forward,scissors?55:66)
+        .addScaledVector(s.right,bank*(scissors?103:52));
+      first.y+=vertical*(scissors?16:116);
+      const second=this.reversal.copy(s.pos).addScaledVector(s.forward,scissors?84:-22)
+        .addScaledVector(s.right,bank*(scissors?-87:136));
+      second.y+=vertical*(scissors?36:50);
+      if(!space&&(Math.min(first.y,second.y)<34||Math.max(first.y,second.y)>map.height-62))continue;
+      if(trace(map,s.pos,first,14)<=1||trace(map,s.pos,second,14)<=1||
+         trace(map,first,second,14)<=1)continue;
+      this.feints++;
+      this.flyBy=scissors?'scissors':dive?'dive':'zoom';
+      this.reverseAt=t+(scissors?.94:1.24);
+      this.disengage=this.reverseAt+(scissors?1.16:1.49)-[0,.11,.32][this.level];
+      this.resetUntil=this.disengage+[.23,.19,.12][this.level];
+      this.nextFeint=this.resetUntil+6+this.level*1.45;
+      this.nextPass=this.resetUntil+3;
+      this.chase=this.pursued=this.burstEnd=this.fuse=this.cutUntil=0;
+      this.rearm=this.resetUntil;
+      return;
+    }
+  }
+
+  dodge(s,t,o,beast){
+    // Break perpendicular to the crossing, away from its current path.
+    // A vertical break clears wings; a lateral bank clears falling rocks.
+    const bank=o.vel.dot(s.right)>0?-1:1;
+    const lift=o.vel.dot(s.up)>0?-1:1;
+    for(let i=0;i<4;i++){
+      const vertical=beast===(i<2),sign=i%2?-1:1;
+      test.copy(s.pos).addScaledVector(s.forward,55)
+        .addScaledVector(vertical?s.up:s.right,sign*(vertical?lift:bank)*92);
+      if(trace(this.map,s.pos,test,12)>1){
+        this.jink.copy(test);this.dodgeUntil=t+.81;
+        this.resetUntil=Math.max(this.resetUntil,this.dodgeUntil+.16);
+        return;
+      }
+    }
+  }
+
   // Weapons and strategic choices see a delayed observation, never the
   // other pilot's controls. Near-field collision avoidance runs separately.
   command(game,s,enemy){
@@ -111,6 +163,14 @@ export class Ace {
           s.meter>14 && t>this.disengage){
         this.cutUntil=t+tactic.cut;
         this.nextCut=t+3.3;
+      }
+      const tail=visible&&d<210&&facing<-.42&&this.velocity.dot(delta)<-19;
+      this.pursued=tail?this.pursued+delay:0;
+      const danger=game.encounters?.incoming(s,map,[.82,1.14,1.36][this.level]);
+      if(danger&&t>=this.dodgeUntil)this.dodge(s,t,danger,game.encounters.beast);
+      if(this.pursued>=.49&&t>this.nextFeint&&t>this.disengage&&t>this.resetUntil&&
+        !game.lance?.active&&!this.dropAt&&!s.warning){
+        this.feint(s,t,this.velocity.dot(s.forward)-s.vel.length());
       }
       const cutting=t<this.cutUntil;
       // Follow a missed pass with a short escape, choosing the side
@@ -182,7 +242,9 @@ export class Ace {
           this.aim.x+=Math.sin(t)*72;
         }
       }else if(t<this.disengage){
-        this.aim.copy(this.escape);this.mode=this.flyBy;
+        const twoLegs=reversals.has(this.flyBy);
+        this.aim.copy(twoLegs&&t>=this.reverseAt?this.reversal:this.escape);
+        this.mode=this.flyBy;
       }else if(cutting && facing<.84){
         this.mode='cut';
       }else if(d>304){
@@ -194,6 +256,10 @@ export class Ace {
       out.boosting=(t<this.disengage&&d>68&&s.meter>42)||(d>512&&facing>.65&&s.meter>44);
       out.braking=!out.boosting&&s.meter>5&&
         (this.mode==='cut'||(t>=this.disengage&&d<117&&visible&&facing>.72&&this.velocity.dot(s.forward)>20&&s.meter>29));
+      if(this.mode==='scissors'){
+        out.braking=t<this.reverseAt&&s.meter>8;
+        out.boosting=t>=this.reverseAt&&s.meter>32;
+      }
       // A burst starts on contact, never on a global timer. A short
       // window around the nose allows fire during a crossing pass.
       const firingArc=d<148?.64:tactic.arc;
@@ -252,6 +318,10 @@ export class Ace {
         if(grade>best){best=grade;out.x=x;out.y=y;}
       }
       out.boosting=false;out.braking=s.meter>2;out.shoot=false;out.roll=0;out.mine=false;out.bomb=false;
+    }else if(t<this.dodgeUntil){
+      this.mode='sidestep';
+      pointAt(s,this.jink,out);
+      out.boosting=false;out.braking=s.meter>12;out.roll=0;
     }else if(t<this.evadeUntil&&this.mode!=='cut'){
       out.x=Math.cos(t*3);out.y=.86;out.boosting=s.meter>55;out.braking=false;
     }else pointAt(s,this.aim,out);

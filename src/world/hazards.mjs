@@ -95,7 +95,7 @@ function spray(uniforms) {
 
 // Animate heat underneath an iron crust in object coordinates so each vein
 // tumbles with the meteor. Ordinary rockfall shares the same stone geometry.
-function mineral(uniforms) {
+export function mineral(uniforms) {
   return new T.ShaderMaterial({
     uniforms,vertexColors:true,
     vertexShader:`varying vec3 p,n,tint;
@@ -142,7 +142,7 @@ function lip() {
   return rim;
 }
 
-function shard() {
+export function shard() {
   const g=new T.IcosahedronGeometry(1,6), p=g.attributes.position;
   const palette=new T.Color(), colors=[];
   for(let k=0;k<p.count;k++){

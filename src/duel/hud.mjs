@@ -58,7 +58,7 @@ export function overlay(d){
     <dt>Q / E · ROLL</dt><dd>Reflect lasers or break missile guidance. You can also double-tap ← / → or A / D.</dd>
     <dt>⌘ · BOOST</dt><dd>Hold Command for up to ${DUEL_BOOST.toFixed(2)}× speed.</dd>
     <dt>⌥ · BRAKE</dt><dd>Hold Option for ${BRAKE.toFixed(2)}× speed and a tighter turn. Release both to recharge.</dd>
-    <dt>Radar</dt><dd>Up is forward. + / − shows height relative to your wings.</dd>
+    <dt>Radar</dt><dd>Up is forward. + / − shows relative height. An amber diamond marks a creature or meteor. Change speed or break away.</dd>
     </dl>`,button('dismiss','Got it','ad-go'));
   const m=d.match,p=m.pilot;
   const win=m.result==='VICTORY',best=record(d,win?m.time:0);
@@ -80,7 +80,7 @@ export class DuelHUD {
         <div class="ad-bars red"><div><b>THORNE</b><span data-ui="his"></span></div><div class="ad-track"><i data-ui="enemy"></i></div><small data-ui="range"></small></div>
       </div>
       <div class="ad-tools">${button('auto','Auto')}${button('mute','Sound')}<button data-op="pause" aria-label="Pause">Ⅱ</button>${button('quit','Exit')}</div>
-      <div class="ad-radar"><span></span><i data-ui="blip"></i><b data-ui="alt"></b></div>
+      <div class="ad-radar"><span></span><i data-ui="blip"></i><em data-ui="hazard" hidden></em><b data-ui="alt"></b><small data-ui="traffic"></small></div>
       <div class="ad-aim" data-ui="aim"><i></i></div>
       <div class="ad-contact" data-ui="contact"></div><div class="ad-arrow" data-ui="arrow"></div><div class="ad-lock" data-ui="lock"></div>
       <div class="ad-alert" data-ui="warning"></div><div class="ad-call" data-ui="call"></div>
@@ -132,6 +132,16 @@ export class DuelHUD {
     const missile=m.rounds.find(b=>b.live&&b.owner===e&&b.kind==='rocket');
     const mine=m.rounds.find(b=>b.live&&b.kind==='mine');
     const payload=m.rounds.find(b=>b.live&&b.kind==='bomb'&&b.owner===e);
+    const incoming=m.encounters.incoming(p,m.map,2.65);
+    this.hazard.hidden=!incoming;
+    put(this.traffic,incoming?(m.encounters.beast?'FLYBY':'METEORS'):'');
+    if(incoming){
+      aim.subVectors(incoming.pos,p.pos);
+      const hx=aim.dot(p.right),hz=aim.dot(p.forward);
+      const k=42/Math.max(256,Math.hypot(hx,hz));
+      this.hazard.style.left=(50+hx*k)+'%';
+      this.hazard.style.top=(50-hz*k)+'%';
+    }
     let warning='';
     if(p.warning)warning='RETURN TO AIRSPACE';
     else if(terrainAhead(p,m.map,.95,5.5)<=1)warning=m.map.base==='space'?'OBSTACLE AHEAD':'TERRAIN AHEAD';
@@ -140,6 +150,7 @@ export class DuelHUD {
     else if(missile&&!missile.jammed)warning=missile.pos.distanceToSquared(p.pos)<196**2&&!p.rollCd?'MISSILE  /  ROLL':'MISSILE INBOUND';
     else if(mine&&mine.pos.distanceToSquared(p.pos)<155**2&&trace(m.map,p.pos,mine.pos)>1)warning='MINE  /  BREAK AWAY';
     else if(payload&&payload.pos.distanceToSquared(p.pos)<175**2&&trace(m.map,p.pos,payload.pos)>1)warning='BOMB INBOUND';
+    else if(incoming)warning=m.encounters.beast?m.encounters.route.name+'  /  BREAK':'METEORS  /  EVADE';
     else if(m.sight&&m.ai.dropAt)warning='MINE DEPLOYING';
     else if(m.sight&&m.ai.fuse)warning='BOMB ARMED';
     else if(e.lock>.36)warning='ENEMY LOCK';

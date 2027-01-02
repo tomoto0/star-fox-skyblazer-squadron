@@ -89,8 +89,19 @@ function cutaway(mat,clock,rock=false) {
           diffuseColor.rgb*=.71+.38*streak+.18*oxide.b;
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.19,.086,.042),worn*.26);
           diffuseColor.rgb+=vec3(.14,.18,.2)*pow(grooves.b,5.);
+          // Recessed access plates. Filter the bevel and fasteners by
+          // their screen footprint so distant door frames do not shimmer.
+          vec2 cell=panelUV*vec2(6.,11.);
+          vec2 edge=.5-abs(fract(cell)-.5);
+          float gap=min(edge.x,edge.y);
+          float detail=1.-smoothstep(.061,.23,length(fwidth(cell)));
+          float seam=1.-smoothstep(.014,.038,gap);
+          float bevel=smoothstep(.021,.046,gap)*(1.-smoothstep(.046,.061,gap));
+          float rivet=1.-smoothstep(.018,.036,length(edge-vec2(.098,.117)));
+          diffuseColor.rgb*=1.+detail*(.54*bevel-.48*seam-.33*rivet);
+          diffuseColor.rgb+=vec3(.084,.103,.12)*rivet*detail;
         `).replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
-          roughnessFactor=clamp(roughnessFactor+.28*worn-.19*streak,.22,.87);
+          roughnessFactor=clamp(roughnessFactor+.28*worn-.19*streak+.16*detail*(seam-bevel),.22,.87);
         `);
     }
     if (clock) {
@@ -147,6 +158,25 @@ function conduit(p,solid,lights) {
         const next=contour(f,depth,z*dz);
         band(color===ice ? lights : solid,prev,next,color,1);
         prev=next;
+      }
+      // Stepped heat sinks follow both exterior shoulders. Bevelled
+      // blocks sit clear of the aperture and share the portal batches.
+      const rim=contour(f,f.edge+.15,z*.42);
+      const mount=contour(f,f.edge+1.7,z*.42);
+      const fin=contour(f,f.edge+1.32,z*1.23);
+      const lip=contour(f,f.edge+.27,z*1.23);
+      for(const j of [0,2,4,6]){
+        const k=(j+1)%8;
+        for(let q=0;q<12;q++){
+          const a=.05+q*.075,b=a+.051;
+          const l=point(rim[j],rim[k],a),r=point(rim[j],rim[k],b);
+          const h=point(mount[j],mount[k],a),i=point(mount[j],mount[k],b);
+          const u=point(lip[j],lip[k],a+.006),v=point(lip[j],lip[k],b-.006);
+          const m=point(fin[j],fin[k],a+.006),n=point(fin[j],fin[k],b-.006);
+          solid.quad(l,r,v,u,dark);solid.quad(u,v,n,m,q%4?steel:brass,.78);
+          solid.quad(l,u,m,h,panel);solid.quad(v,r,i,n,panel,.7);
+          solid.quad(m,n,i,h,dark);
+        }
       }
       // Four banks of slanted hazard stripes around the entrance.
       const m=contour(f,2.35,z*1.4), n=contour(f,5.5,z*1.6);

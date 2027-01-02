@@ -28,7 +28,8 @@ export class ThorneLance {
   tick(m){
     const {ace:e,pilot:p,map,time:t}=m;
     const {warm,commit,rest,damage,lead}=this.spec;
-    if(!this.active&&(t<this.next||t<m.ai.resetUntil))return;
+    if(!this.active&&(t<this.next||t<m.ai.resetUntil||
+      m.encounters?.incoming(p,map,2.6)))return;
     const bank=bankAngle(e);
     this.from.copy(e.pos).addScaledVector(e.up,1.62*Math.cos(bank)).addScaledVector(e.right,-1.62*Math.sin(bank));
     if(!this.active){

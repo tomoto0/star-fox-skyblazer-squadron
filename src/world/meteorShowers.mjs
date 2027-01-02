@@ -31,7 +31,7 @@ export function showerPlan(wave, n, boss, portal, traps) {
 
 // The three stones share geometry, material and one clock. Only their solid
 // cores collide. The plasma and the amber descent cues are light effects.
-function plasma(clock) {
+export function plasma(clock) {
   return new T.ShaderMaterial({
     uniforms:{clock}, transparent:true, depthWrite:false, blending:T.AdditiveBlending,
     vertexShader:`

@@ -148,16 +148,27 @@ function skin(kind) {
   return mat;
 }
 
-function body(kind){
+export function animalMesh(kind){
   const mesh=new T.Mesh(animalGeometry(kind),skin(kind));
   mesh.name=kind;
   mesh.rotation.order='YXZ';
   mesh.frustumCulled=false;
-  const samples=probes(kind).map(([x,y,z,r])=>({
+  return mesh;
+}
+
+export function animalProbes(kind){
+  return probes(kind).map(([x,y,z,r])=>({
     p:new T.Vector3(x,y,z),r,old:new T.Vector3(),now:new T.Vector3(),
     a:mode(kind,x,y,z,0,new T.Vector3()),b:mode(kind,x,y,z,1,new T.Vector3())
   }));
-  return {mesh,samples};
+}
+
+export function poseProbes(samples,matrix,s,c,fresh){
+  for(const v of samples){
+    v.old.copy(v.now);
+    v.now.copy(v.p).addScaledVector(v.a,s).addScaledVector(v.b,c).applyMatrix4(matrix);
+    if(fresh)v.old.copy(v.now);
+  }
 }
 
 // Only one crossing occurs in a section. Each warning slot caches its
@@ -175,7 +186,7 @@ export class Visitor {
   }
   show(a){
     this.hide();
-    if(!this.cache.has(a.kind))this.cache.set(a.kind,body(a.kind));
+    if(!this.cache.has(a.kind))this.cache.set(a.kind,{mesh:animalMesh(a.kind),samples:animalProbes(a.kind)});
     this.active=this.cache.get(a.kind);
     this.parent.add(this.active.mesh);
     this.scale=span*a.scale;
@@ -192,11 +203,7 @@ export class Visitor {
     mesh.rotation.set(p.pitch,p.yaw,p.bank,'YXZ');
     this.offset.set(p.x,p.y,p.z);
     this.local.compose(this.offset,mesh.quaternion,mesh.scale);
-    for(const v of samples){
-      v.old.copy(v.now);
-      v.now.copy(v.p).addScaledVector(v.a,s).addScaledVector(v.b,c).applyMatrix4(this.local);
-      if(this.fresh)v.old.copy(v.now);
-    }
+    poseProbes(samples,this.local,s,c,this.fresh);
     this.fresh=false;
   }
   contact(x0,y0,z0,x1,y1,z1,pad=2.3){

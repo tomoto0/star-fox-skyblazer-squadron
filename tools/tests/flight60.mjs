@@ -47,7 +47,14 @@ test('Each boss and both campaign rivals telegraph a distinct sweep with one hit
           p[axis]=lock[axis]-side*Math.min(30,(tick*dt-.32)*46);
         done=shot.update(dt,g,anchor,elapsed,tick*dt,4);
         if(elapsed<0)assert.equal(g.damage.length,0);
-        if(!done)assert.equal(shot.rig.beam.count,paths.length);
+        if(!done){
+          const {beam,wake,u}=shot.rig;
+          assert.equal(beam.count,paths.length);
+          assert.equal(wake.count,paths.length);
+          assert.ok(u.travel.value>=0&&u.travel.value<=1);
+          assert.equal(u.live.value,elapsed>=0?1:0);
+          for(let j=0;j<paths.length*16;j++)assert.equal(beam.instanceMatrix.array[j],wake.instanceMatrix.array[j]);
+        }
       }
       assert(done&&!shot.rig.root.visible&&duration>.8&&warm>1.2);
       assert(shot.lock.equals(lock));
@@ -95,7 +102,7 @@ test('All batteries rotate volley, sweep and pressure front twice, vent after ea
     let released=0;
     gun.sweep.rig.root.traverse(o=>o.geometry?.addEventListener('dispose',()=>released++));
     gun.destroy();
-    assert.equal(released,4);assert(!gun.fx.parent);
+    assert.equal(released,5);assert(!gun.fx.parent);
   }
 });
 test('Diving mid-volley preserves the next sweep. Breaking its lock restarts the full warning',()=>{

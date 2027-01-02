@@ -2,6 +2,7 @@ import {ThorneLance} from './lance.mjs';
 import {Vector3} from 'three';
 import {aircraft,cross,fly,trace} from './flight.mjs';
 import {CRUISE} from '../game/drive.mjs';
+import {Encounters} from './encounters.mjs';
 import {Ace} from './ace.mjs';
 
 const target=new Vector3(),delta=new Vector3(),rel=new Vector3(),aim=new Vector3();
@@ -18,6 +19,7 @@ export class DuelMatch {
     this.pilot=aircraft(ship,1,map);
     this.ace=aircraft('skyblazer',-1,map);
     this.ai=new Ace(map,level);
+    this.encounters=new Encounters(map);
     this.lance=new ThorneLance(level);
     this.rounds=Array.from({length:56},round);
     this.time=0;this.left=180;this.extra=false;this.result=null;
@@ -171,6 +173,7 @@ export class DuelMatch {
     if(this.sight&&p.pos.distanceToSquared(e.pos)<8**2){
       for(const s of [p,e])if(!s.damageCd){s.damageCd=.85;this.hurt(s,10,'impact');}
     }
+    this.encounters.tick(this);
     this.weapons(p,e,input,dt);
     this.lance.tick(this);
     if(this.lance.active||this.time<this.ai.resetUntil){

@@ -19,7 +19,7 @@ iPhone では Safari で開き、共有メニューから「ホーム画面に�
 
 ### ボスの必殺技
 
-ボスは一斉射撃に続いて固有のビームを放ち、放熱後にプラズマ波を使います。点線はビームの通り道です。狙いが固定されたら、画面上部の **CLIMB / DIVE / BANK LEFT / BANK RIGHT** に従って移動するか、交差する瞬間にバレルロールで回避できます。複数の光線に触れても、1回の技で被弾するのは1度までです。放熱中は光っている弱点を狙えます。
+ボスは一斉射撃に続いて固有のビームを放ち、放熱後にプラズマ波を使います。砲口に光が集まる間は、点線がビームの通り道を示します。点線に沿って戻る光が始点に届くと、ビームと衝撃波が放たれます。狙いが固定されたら、画面上部の **CLIMB / DIVE / BANK LEFT / BANK RIGHT** に従って移動するか、交差する瞬間にバレルロールで回避できます。複数の光線に触れても、1回の技で被弾するのは1度までです。放熱中は光っている弱点を狙えます。
 
 | Wave | Boss | 追加した技と軌道 |
 | --- | --- | --- |
@@ -55,6 +55,10 @@ Q / E、または ← / →（A / D）の同じ方向を 250 ms 以内に 2 回�
 Titan は Air Duel で最大 HP 135 とロール反射範囲 +20% を維持し、標準機より旋回速度が 6% 低くなります。キャンペーンの操作性は従来どおりです。
 
 THORNE は短い連射と減速旋回を組み合わせます。追尾が続いたときや至近距離ですれ違ったときは、周囲の地形に応じて横切る、上昇する、側面へ回り込むといった行動に切り替えます。この間は攻撃が止まり、反撃のチャンスになります。Pilot と Ace では背後を取ると機雷を投下することがあります。ボムと機雷は合わせて 1 発です。**MINE DEPLOYING** が出たら進路をずらしてください。**MISSILE / ROLL** のタイミングでロールすると、接近したミサイルの誘導を切れます。ミサイルはそのまま直進します。
+
+背後から THORNE に迫ると、減速して左右に切り返すことがあります。追い越しそうになったら Brake で間合いを保ちましょう。高度差があるときは、急降下や急上昇から折り返してきます。機体を見失ったらレーダーの高度差にも注目してください。
+
+**飛来物**　4 戦場すべてに飛行生物と隕石群が現れます。レーダーの琥珀色のひし形が警告です。進路は出現時に固定されるため、Boost で先に通り抜けるか、Brake でやり過ごすか、進路を変えてください。生物との接触で 7 HP、隕石との接触で 9 HP を失います。1 回の飛来につき各機 1 回までで、THORNE も同じ条件です。飛来物は撃破できません。
 
 **CRIMSON LANCE** は THORNE の旋回砲です。**LANCE CHARGING** の間は進路を予測し、発射前に照準を固定します。**ROLL** が出たらバレルロール、**BREAK** が出たら急旋回で射線を外すのが有効です。岩山やドックの壁でも光線を遮れます。
 
@@ -170,7 +174,7 @@ The [store bundler](server/bundles.mjs) strips `serverOnly:` from both browser b
 | 目的 | 主なファイル |
 | --- | --- |
 | 起動、画面、セーブ | [映像](opening.js)・[起動](src/main.js)・[出撃メニュー](src/ui/sortie.js)・[保存形式](src/game/checkpoints.js) |
-| Air Duel | [操縦・衝突](src/duel/flight.mjs)・[対戦](src/duel/match.mjs)・[CPU](src/duel/ace.mjs)・[地形](src/duel/landscape.mjs)・[トンネルと衝突](src/duel/relief.mjs)・[海岸線](src/duel/shore.mjs)・[追加戦場](server/arenas.mjs)・[購入画面](src/ui/arenaShop.mjs) |
+| Air Duel | [操縦・衝突](src/duel/flight.mjs)・[対戦](src/duel/match.mjs)・[CPU](src/duel/ace.mjs)・[飛来物と判定](src/duel/encounters.mjs)・[地形](src/duel/landscape.mjs)・[トンネルと衝突](src/duel/relief.mjs)・[海岸線](src/duel/shore.mjs)・[追加戦場](server/arenas.mjs)・[購入画面](src/ui/arenaShop.mjs) |
 | Pilot HQ・ランキング | [報酬と性能](src/game/career.mjs)・[表示](src/ui/pilotDesk.js)・[同期](src/ui/career.js)・[機体](src/refit/advancedFleet.mjs)・[MySQL](server/career.mjs) |
 | 進行、敵、衝突 | [ゲーム本体](src/game/game.js)・[Wave 台本](src/game/waves.js)・[機体とボス](src/entities/)・[接触判定](src/game/contact.mjs) |
 | 僚機 | [行動と救援](src/entities/wingmates.js)・[照準と被弾](src/game/support.mjs)・[機体別の装備](src/refit/wingEquipment.mjs) |
@@ -198,7 +202,7 @@ The [store bundler](server/bundles.mjs) strips `serverOnly:` from both browser b
 npm test
 ```
 
-Air Duel の試走は 2 種類あります。反応遅延付きの試走では、`rival.lance` が必殺技の発射回数、`rival.lanceHit` が命中回数、`player.lanceRoll` がロールで防いだ回数です。
+Air Duel の試走は 2 種類あります。反応遅延付きの試走では、`rival.lance` が必殺技の発射回数、`rival.lanceHit` が命中回数、`player.lanceRoll` がロールで防いだ回数です。各機の `flyover` と `shower` はその機体の進路を基準に生成した生物と隕石群の数、`contacts` は飛来物でダメージを受けた回数です。
 
 - `node tools/duel-trials.mjs` は標準機で 4 戦場 × 3 難易度 × 4 通りの操作を試します。遮蔽時は最後に見た位置を使い、100〜167 ms ごとに照準や周囲の地形を判断して 200〜300 ms 後にスティックとボタンに反映します。スティックは 16 段階で、入力の揺れとデッドゾーンを含みます。結果は自動操縦による比較用の数値です。
 - `node tools/duel-trials.mjs --arena=cascade --ship=skyblazer --seeds=34,79 --json` で特定条件を再現できます。`--replay` では 30 Hz のフレーム番号、左右軸、上下軸、ボタンのビットマスクの順に入力変化を記録します。両軸は −16〜16 で、上方向が正です。
