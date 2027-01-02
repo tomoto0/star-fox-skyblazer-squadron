@@ -128,3 +128,17 @@
   .ad-alert{top:75px}
   .ad-radar{width:58px}
 }
+/* Keep the bottom ammo readout in the space between the two thumbs. */
+@media (orientation:landscape) and (max-height:500px) and (max-width:760px),
+       (min-width:661px) and (max-width:840px) {
+  .touch-device .ad-mag {
+    --left-edge:calc(var(--inset-l) + var(--stick) + 6px);
+    --right-edge:calc(100% - var(--inset-r) - var(--pad-w) - 6px);
+    left:calc((var(--left-edge) + var(--right-edge)) / 2);
+    width:max-content;max-width:calc(var(--right-edge) - var(--left-edge));
+    bottom:var(--inset-b);white-space:normal;text-wrap:balance;
+  }
+}
+@media (orientation:portrait) and (max-height:500px) {
+  .touch-device .ad-mag{top:185px;bottom:auto}
+}

@@ -773,8 +773,8 @@ body.touch-device .bc-key::after { content: 'TAP'; font-size: 12px; }
 .touch-stick-knob::after { top: 12px; bottom: 12px; left: 50%; width: 1px; }
 /* The pad shares its footprint with the radio layout, including on rotation. */
 body.touch-device {
-  --pad-w: clamp(208px, 24vw, 254px);
-  --pad-h: clamp(208px, 29vh, 244px);
+  --pad-w: clamp(224px, 26vw, 274px);
+  --pad-h: clamp(224px, 31.25vh, 264px);
   --stick: 148px;
   --inset-l: max(12px, env(safe-area-inset-left));
   --inset-r: max(12px, env(safe-area-inset-right));
@@ -801,12 +801,12 @@ body.touch-device {
   background: linear-gradient(165deg, color-mix(in srgb, var(--glow) 70%, transparent), #06132ce0 82%);
   border: 1.5px solid var(--ink); border-radius: 16px 6px;
   box-shadow: inset 0 1px 5px #c3efff36, 0 2px 7px #02071b77;
-  color: white; font: 900 clamp(11px, 1.25vw, 14px)/1 'Exo 2', sans-serif;
+  color: white; font: 900 clamp(12px, 1.35vw, 15px)/1 'Exo 2', sans-serif;
   letter-spacing: .065em; text-shadow: 0 1px 3px #030913;
   transition: background .07s, box-shadow .07s;
 }
 .touch-button svg {
-  width: clamp(22px, 3.1vmax, 30px); height: clamp(22px, 3.1vmax, 30px);
+  width: clamp(24px, 3.35vmax, 32px); height: clamp(24px, 3.35vmax, 32px);
   stroke: var(--ink); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round;
   fill: none; pointer-events: none; filter: drop-shadow(0 1px 2px #071331);
 }
@@ -815,9 +815,9 @@ body.touch-device {
 .touch-brake { --ink: #ffa6bc; --glow: #b03359; }
 .touch-roll {
   --ink: #dccaff; --glow: #6049bc;
-  border-radius: 12px; font-size: clamp(12px, 1.5vw, 16px);
+  border-radius: 12px; font-size: clamp(13px, 1.6vw, 17px);
 }
-.touch-roll svg { width: clamp(27px, 3.6vmax, 36px); height: clamp(27px, 3.6vmax, 36px); }
+.touch-roll svg { width: clamp(29px, 3.9vmax, 39px); height: clamp(29px, 3.9vmax, 39px); }
 .touch-button:focus-visible { outline: 2px solid white; outline-offset: 2px; }
 .touch-button:active, .touch-button.is-held {
   background: var(--glow); box-shadow: inset 0 0 0 2px white, inset 0 0 18px var(--ink);
@@ -836,8 +836,9 @@ body.touch-device {
 @media (orientation: portrait) and (max-width: 700px) {
   body.touch-device {
     --stick: clamp(110px, 32vw, 148px);
-    --pad-w: clamp(168px, 51vw, 231px);
-    --pad-h: clamp(160px, 22.5vh, 220px);
+    /* Leave a gap between the two thumb targets even at 320px. */
+    --pad-w: min(clamp(182px, 55vw, 250px), calc(100vw - var(--inset-l) - var(--inset-r) - var(--stick) - 8px));
+    --pad-h: clamp(173px, 24.3vh, 238px);
   }
   .touch-stick-knob { width: 50px; height: 50px; margin: -25px 0 0 -25px; }
   .touch-device #dialogue {
@@ -848,15 +849,15 @@ body.touch-device {
 @media (orientation: landscape) and (max-height: 540px) {
   body.touch-device {
     --stick: clamp(100px, 30vh, 134px);
-    --pad-w: clamp(169px, 24vw, 222px);
-    --pad-h: clamp(156px, 47vh, 211px);
+    --pad-w: clamp(183px, 26vw, 240px);
+    --pad-h: clamp(168px, 50.75vh, 228px);
     --inset-b: max(9px, env(safe-area-inset-bottom));
   }
 }
 @media (max-height: 365px), (max-width: 350px) {
   .touch-actions { gap: 5px; }
   .touch-button { gap: 2px; letter-spacing: .02em; }
-  .touch-button:not(.touch-roll) svg { width: 21px; height: 21px; }
+  .touch-button:not(.touch-roll) svg { width: 23px; height: 23px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .touch-button, .touch-stick-knob { transition-duration: 0s; }
