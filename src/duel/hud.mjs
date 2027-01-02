@@ -1,6 +1,7 @@
 import {Vector3} from 'three';
-import { terrainAhead,trace,TITAN_TURN } from './flight.mjs';
+import { terrainAhead,trace,TITAN_TURN,DUEL_BOOST } from './flight.mjs';
 import { arenas,levels,arenaById } from './arenas.mjs';
+import { BRAKE } from '../game/drive.mjs';
 import { SHIPS,shipById } from '../game/career.mjs';
 
 const delta=new Vector3(),aim=new Vector3();
@@ -54,9 +55,9 @@ export function overlay(d){
     <dt>${d.g.input.touch.capable?'Auto fire':'Space · Click · F'}</dt><dd>Magnetic lasers · Aim ahead of the target.</dd>
     <dt>C · LOCK</dt><dd>Hold until locked, release to fire. Rocks break lock.</dd>
     <dt>B · BOMB</dt><dd>One shot. Press again to detonate. Break away from amber mines.</dd>
-    <dt>Q / E · ROLL</dt><dd>Reflect lasers or shake a closing missile. Double-tap left or right.</dd>
-    <dt>⌘ · BOOST</dt><dd>Extend your lead or close the gap.</dd>
-    <dt>⌥ · BRAKE</dt><dd>Tighten a turn. Release both to recharge.</dd>
+    <dt>Q / E · ROLL</dt><dd>Reflect lasers or break missile guidance. You can also double-tap ← / → or A / D.</dd>
+    <dt>⌘ · BOOST</dt><dd>Hold Command for up to ${DUEL_BOOST.toFixed(2)}× speed.</dd>
+    <dt>⌥ · BRAKE</dt><dd>Hold Option for ${BRAKE.toFixed(2)}× speed and a tighter turn. Release both to recharge.</dd>
     <dt>Radar</dt><dd>Up is forward. + / − shows height relative to your wings.</dd>
     </dl>`,button('dismiss','Got it','ad-go'));
   const m=d.match,p=m.pilot;
@@ -95,7 +96,7 @@ export class DuelHUD {
     this.hp.style.transform='scaleX('+p.hp/p.build.maxHp+')';
     this.enemy.style.transform='scaleX('+e.hp/100+')';
     this.fuel.style.transform='scaleX('+p.meter/100+')';
-    put(this.drive,(p.releaseDrive?'RELEASE':p.drive<0?'BRAKE':'BOOST')+'  '+Math.round(p.meter)+' · '+p.speedFactor.toFixed(2)+'×');
+    put(this.drive,(p.releaseDrive?'RELEASE':p.drive<0?'BRAKE':p.drive>0?'BOOST':'CRUISE')+'  '+Math.round(p.meter)+' · '+p.speedFactor.toFixed(2)+'×');
     put(this.time,clock(Math.ceil(m.left)));
     put(this.round,m.extra?'OVERTIME':'AIR DUEL');
     if(m.sight){this.lastSeen.copy(e.pos);this.lastTime=m.time;}
@@ -134,6 +135,8 @@ export class DuelHUD {
     let warning='';
     if(p.warning)warning='RETURN TO AIRSPACE';
     else if(terrainAhead(p,m.map,.95,5.5)<=1)warning=m.map.base==='space'?'OBSTACLE AHEAD':'TERRAIN AHEAD';
+    else if(m.lance.active)warning=m.lance.committed?
+      (!p.rollCd?'CRIMSON LANCE  /  ROLL':'CRIMSON LANCE  /  BREAK'):'LANCE CHARGING';
     else if(missile&&!missile.jammed)warning=missile.pos.distanceToSquared(p.pos)<196**2&&!p.rollCd?'MISSILE  /  ROLL':'MISSILE INBOUND';
     else if(mine&&mine.pos.distanceToSquared(p.pos)<155**2&&trace(m.map,p.pos,mine.pos)>1)warning='MINE  /  BREAK AWAY';
     else if(payload&&payload.pos.distanceToSquared(p.pos)<175**2&&trace(m.map,p.pos,payload.pos)>1)warning='BOMB INBOUND';

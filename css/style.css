@@ -130,6 +130,15 @@ body { font-family: 'Nunito', 'Exo 2', sans-serif; user-select: none; -webkit-us
   background:rgba(7,16,34,.88); clip-path:polygon(0 0,100% 0,calc(100% - 9px) 100%,9px 100%);
   font:700 clamp(9px,1.15vw,13px)/1.25 'Exo 2',sans-serif; letter-spacing:.09em;
 }
+/* Preserve the attack name and escape cue even during a roll tutorial. */
+#boss-bar:has(#boss-volley:not(.hidden)) ~ #callout { margin-top: 24px; }
+#boss-bar:has(#boss-volley:not(.hidden)) ~ #alert-banner {
+  top: 67%; font-size:clamp(11px,1.45vw,19px); letter-spacing:.08em;
+  text-shadow:0 1px 4px #160b17,0 0 9px #350719;
+}
+@media (max-height:480px) {
+  #boss-bar:has(#boss-volley:not(.hidden)) ~ #callout { margin-top: 12px; }
+}
 #boss-volley.vent { --signal:#62ffdb; }
 #boss-volley b { color:var(--signal); }
 #boss-volley::after {

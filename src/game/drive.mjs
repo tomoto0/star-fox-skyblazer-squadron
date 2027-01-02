@@ -12,7 +12,7 @@ export function resetDrive(p) {
   p.zShift = 0;
 }
 
-export function advanceDrive(p, input, dt, regen = 1) {
+export function advanceDrive(p, input, dt, regen = 1, boost = BOOST) {
   const request = input.boosting ? 1 : input.braking ? -1 : 0;
   if (p.meter <= 0) {
     p.speedFactor = 1;
@@ -34,7 +34,7 @@ export function advanceDrive(p, input, dt, regen = 1) {
     p.meter += dt * DRIVE_RECOVERY * regen;
     if (p.meter >= 100 - 1e-8) p.meter = 100;
   }
-  const target = p.drive > 0 ? BOOST : p.drive < 0 ? BRAKE : 1;
+  const target = p.drive > 0 ? boost : p.drive < 0 ? BRAKE : 1;
   p.speedFactor += (target - p.speedFactor) * (1 - Math.exp(-7 * dt));
 }
 

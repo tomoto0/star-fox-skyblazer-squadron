@@ -196,6 +196,21 @@ vec3 bedColour(vec3 albedo,vec3 p,vec3 normal,float wet,float heat,float depth){
   float mica=smoothstep(.69,.89,grit.r+.15*erosion.b);
   col*=1.+face*(.21*edge*ledge-.17*fracture+.062*lamina);
   col+=face*vec3(.085,.073,.059)*mica*ledge*lip;
+  // Thrust faults slice through the original bedding. Use erosion and the
+  // local surface gradient already sampled above for the displaced lips.
+  float slant=dot(p,vec3(.082,.171,-.097))+.36*erosion.b+.22*grit.b;
+  float offset=abs(fract(slant)-.51);
+  float plane=1.-smoothstep(.012,.077+.049*crust.a,offset);
+  float bank=smoothstep(.36,.79,erosion.a+.21*crust.b)*scarp;
+  float fault=bank*gritDetail*plane;
+  float pockets=smoothstep(.67,.92,m.a+.21*erosion.a)*fracture;
+  col*=1.-.32*fault-.21*pockets*face;
+  col+=vec3(.109,.091,.079)*fault*(.23+lamina)*step(.51,fract(slant));
+  // Small pools caught in the rock and a cold, glancing reflection on
+  // rain-streaked walls. Keep dry scree and magma free of this sheen.
+  float streak=smoothstep(.43,.86,seep.b+.21*trickle)*drape;
+  float glaze=wet*gritDetail*(.58*streak+.37*shore)*max(0.,.44+relief);
+  col+=vec3(.08,.136,.17)*glaze*(1.-.69*moss);
   return mix(albedo,col,1.-smoothstep(180.,720.,depth));
 }`;
 

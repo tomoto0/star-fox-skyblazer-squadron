@@ -1450,6 +1450,7 @@ export class Game {
   _loseLife() {
     if (this.state !== 'playing') return;
     this.state = 'gameover';
+    if(this.boss?.arsenal)this.boss.arsenal.fx.visible=false;
     this.career?.report(this,false);
     this.hp = 0;
     this.lives = 0;

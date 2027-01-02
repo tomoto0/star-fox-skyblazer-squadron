@@ -1,3 +1,4 @@
+import { convoy } from './convoy.mjs';
 import { cumulus, gasGiant, skyNoise } from './skyMeshes.mjs';
 import * as THREE from 'three';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
@@ -244,8 +245,15 @@ export class Sky {
             float lace=cloudField(wind+vec2(w,w*.6)*2.45);
             float cover=smoothstep(.39,.76,.65*lace+.35*w);
             vec3 cirrus=mix(uMid*.41,uSunGlow*.77+vec3(.36),.42+.51*lace);
-            col=mix(col,cirrus,cover*(.6-.33*dark)*smoothstep(.015,.12,h));
-            col+=uSunGlow*exp(-d*5.4)*(.29+.5*cover);
+            // Sheared ice wisps and forward scattering at cloud edges.
+            float thread=noise2(wind*vec2(1.8,9.)+vec2(w,lace*5.));
+            float torn=smoothstep(.22,.71,thread*.45+lace*.55);
+            float fringe=cover*(1.-cover)*4.*torn;
+            float rays=noise2(normalize(dir.xz-uSunDir.xz+.0001)*12.+w*1.8);
+            float sunward=exp(-d*4.9);
+            cirrus+=vec3(.108,.115,.127)*(thread-.42)+uSunGlow*fringe*(.093+.4*sunward);
+            col=mix(col,cirrus,cover*(.57-.31*dark)*smoothstep(.015,.12,h)*(.74+.38*torn));
+            col+=uSunGlow*sunward*(.28+.5*cover+.41*rays*(1.-cover));
           }
           // Subtle painterly grain so smooth gradients never band
           col += (fract(sin(dot(dir.xy, vec2(12.9898,78.233))) * 43758.5453) - 0.5) * 0.009;
@@ -302,34 +310,14 @@ export class Sky {
     this.giant = gasGiant(this.uniforms);
     this.skyDecor.add(this.giant.root);
 
-    // Distant high-altitude starship armada convoy silhouetted across the far horizon sky!
-    this.fleetGroup = new THREE.Group();
-    const fleetHullMat = new THREE.MeshBasicMaterial({ color: 0x3b4968, transparent: true, opacity: 0.42, depthWrite: false, fog: false });
-    const fleetGlowMat = new THREE.MeshBasicMaterial({ color: 0x8ef2ff, transparent: true, opacity: 0.72, depthWrite: false, fog: false, blending: THREE.AdditiveBlending });
-    this.fleetMat = fleetHullMat;
-    const shipSpecs = [
-      { x: -340, y: 260, z: -1240, s: 1.0 },
-      { x: -430, y: 235, z: -1270, s: 0.65 },
-      { x: -270, y: 242, z: -1260, s: 0.58 },
-    ];
-    for (const sp of shipSpecs) {
-      const sh = new THREE.Group();
-      const body = new THREE.Mesh(new THREE.BoxGeometry(58 * sp.s, 9 * sp.s, 16 * sp.s), fleetHullMat);
-      const bridge = new THREE.Mesh(new THREE.BoxGeometry(14 * sp.s, 11 * sp.s, 10 * sp.s), fleetHullMat);
-      bridge.position.set(-10 * sp.s, 9 * sp.s, 0);
-      const prow = new THREE.Mesh(new THREE.ConeGeometry(8 * sp.s, 26 * sp.s, 4), fleetHullMat);
-      prow.rotation.z = -Math.PI / 2;
-      prow.position.set(40 * sp.s, 0, 0);
-      const eng = new THREE.Mesh(new THREE.SphereGeometry(5.5 * sp.s, 6, 5), fleetGlowMat);
-      eng.position.set(-32 * sp.s, 0, 0);
-      sh.add(body, bridge, prow, eng);
-      sh.position.set(sp.x, sp.y, sp.z);
-      this.fleetGroup.add(sh);
-    }
+    const fleet=convoy(this.uniforms.uDrift);
+    this.fleetGroup=fleet.root;
+    this.fleetMat=fleet.material;
     this.skyDecor.add(this.fleetGroup);
 
     // Distant sculpted 3-layer shaded panoramic mountain ranges (alpine snow peaks, coastal headlands, volcanic spires, desert mesas!)
     this.mountainUniforms = {
+      uClock:this.uniforms.uDrift,
       uBase: { value: new THREE.Color(0x524b6b) },
       uMid: { value: new THREE.Color(0x7e6d88) },
       uPeak: { value: new THREE.Color(0xf6c9a0) },
@@ -366,10 +354,14 @@ export class Sky {
         const gully=44*slope+1.2*Math.sin(8*a+seed)+.93*yn+yn*yn*Math.sin(13*a);
         const ribs=ridge(gully)+.45*ridge(gully*2+yn*2.4)+.19*ridge(gully*4-yn);
         const cleft=Math.pow(ridge(gully+yn*.68),4);
+        // Split the summit into neighbouring teeth. Continue the split
+        // downslope as a paired buttress and a recessed avalanche chute.
+        const tooth=ridge(29*slope+seed+ridgelet)-.48;
+        const chute=ridge(29*slope+seed-.57*yn+saddle)**3;
         const sculptedY=-h*.5+h*(yn*profile+.26*shelf*(ribs-.53)
-          +yn*yn*(.061*(ridgelet-.42)-.077*cleft));
+          +yn*yn*(.061*(ridgelet-.42)-.077*cleft+.082*tooth)-.11*shelf*chute);
         const spur=-(1-yn)*(62*talus+32*Math.sin(a*f2+yn*3.1))
-          -134*ribs*(shelf+.12)-22*yn*(ridgelet-cleft);
+          -134*ribs*(shelf+.12)-22*yn*(ridgelet-cleft)+67*chute*shelf;
         const lenXZ = Math.hypot(x, z) || 1;
         pos.setX(i, x + (x / lenXZ) * spur);
         pos.setZ(i, z + (z / lenXZ) * spur);
@@ -380,6 +372,7 @@ export class Sky {
       geo.computeVertexNormals();
       const mat = new THREE.ShaderMaterial({
         uniforms: {
+          uClock:this.mountainUniforms.uClock,
           uBase: this.mountainUniforms.uBase,
           uMid: this.mountainUniforms.uMid,
           uPeak: this.mountainUniforms.uPeak,
@@ -413,7 +406,7 @@ export class Sky {
           }`,
         fragmentShader: /* glsl */`
           uniform vec3 uBase, uMid, uPeak, uSunColor, uHorizon, uSunDir;
-          uniform float uSnowLine, uHaze, uOpacity;
+          uniform float uSnowLine, uHaze, uOpacity, uClock;
           ${skyNoise}
           varying float vElev;
           varying float vRelY;
@@ -462,7 +455,12 @@ export class Sky {
             rockCol=mix(rockCol,rockCol*vec3(.48,.62,.81)+.047*uHorizon,.76*notch);
             float grit=(1.-snowMask)*smoothstep(.32,.87,snowLine)*detail;
             rockCol+=ice*grit*.15*smoothstep(.44,.77,ravine)*spurLight;
-            float ribbon=exp(-.0034*pow(abs(vRelY-79.-38.*flutes),2.));
+            // Wind draws spindrift over a saddle at a different rate
+            // from the mist pooled at the foot of the mountain.
+            float curl=noise2(vDir.xz*17.4+vec2(uClock*.22,uClock*.06));
+            float ribbon=exp(-.0034*pow(abs(vRelY-79.-38.*flutes-25.*curl),2.));
+            float spindrift=exp(-.0013*pow(abs(vRelY-174.-69.*curl),2.));
+            rockCol=mix(rockCol,uHorizon,.17*spindrift*curl*(1.-snowMask));
             float pool=1.-smoothstep(36.,127.,vRelY+51.*(flutes-.59)+13.*erosion);
             float saddleMist=(1.-smoothstep(49.,150.,vRelY-28.*flutes))*(1.-sunStep);
             float haze=clamp(.23*ribbon*erosion+.29*pool*(1.-skylight)+.16*saddleMist,0.,.59);
@@ -683,6 +681,8 @@ export class Sky {
     this.giant.orbit.children[0].visible=Math.sin(this._moonAngle)>0 || Math.abs(Math.cos(this._moonAngle))>.42;
     this._moonAngle += dt * .013;
     if (this.fleetGroup) {
+      this.fleetGroup.position.y=9*Math.sin(this.uniforms.uDrift.value*.48);
+      this.fleetGroup.rotation.z=.023*Math.sin(this.uniforms.uDrift.value*.72);
       this.fleetGroup.position.x += dt * 3.8;
       if (this.fleetGroup.position.x > 1100) this.fleetGroup.position.x = -750;
     }

@@ -1,3 +1,5 @@
+import { Sweep } from './sweep.mjs';
+import { releaseTree } from '../core/release.mjs';
 import * as THREE from 'three';
 import { ArcField } from '../refit/arcField.mjs';
 import { PressureWave } from './pressureWave.mjs';
@@ -135,6 +137,10 @@ export class BossArsenal {
     this.fx=new THREE.Group();
     this.vents=ventMarkers(boss.weakpoints.length);
     this.pose=new THREE.Object3D();
+    this.sweep=new Sweep(wave);
+    this.sweepDue=false;
+    this.fx.add(this.sweep.rig.root);
+    this.outlet=port=>this.origin(port);
     this.front=new PressureWave(wave,this.spec.color);
     this.fx.add(this.arcs.mesh,this.paths.lines,this.pulse,this.vents,this.front.mesh,this.front.guide);
     this.fx.visible=false;
@@ -165,6 +171,7 @@ export class BossArsenal {
 
   update(dt,game,scroll) {
     const boss=this.boss, cfg=this.spec;
+    const warm=this.sweepDue?this.sweep.spec.warm:cfg.warm;
     const core=boss.headWeak ?? boss.core;
     core.worldPos(this.center);
     const visible=!boss.offscreen && this.center.z<-62 && this.center.y>=0 && this.center.y<139;
@@ -174,12 +181,20 @@ export class BossArsenal {
       // A lost line of sight cancels a shot. Never discharge the remains
       // of a burst at point-blank range after emerging from a dive.
       // An interrupted charge is retried with a fresh lock and warning.
+      // A diving ship can abandon its first broadside. Don't skip the
+      // following sweep for an entire cycle when that happens.
+      if(Array.isArray(this.plan))this.sweepDue=true;
       if (this.plan===this.front && !this.front.launched) this.index--;
+      if(this.plan===this.sweep && this.sweep.live){
+        this.sweepDue=false;
+        boss.specialCd=cfg.rest;
+      }
+      this.sweep.reset();
       this.plan=null;
       this.front.reset();
       this.arcs.reset();
       this.paths.flush(0,boss.time);
-      boss.specialCd=Math.max(boss.specialCd,cfg.warm+.38);
+      boss.specialCd=Math.max(boss.specialCd,(this.sweepDue?this.sweep.spec.warm:cfg.warm)+.38);
       this.fx.visible=false;
       this.opening=0;
       this.rig.animate(boss.time,0,this.recoil);
@@ -188,18 +203,26 @@ export class BossArsenal {
       return;
     }
     boss.specialCd-=dt;
-    if (!this.plan && boss.specialCd<=cfg.warm && boss._mv?.mode!=='offscreenExit') {
+    if (!this.plan && boss.specialCd<=warm && boss._mv?.mode!=='offscreenExit') {
       this.phase=boss.phase ?? game._bossPhaseNum;
-      // Alternate with the original battery. Its handedness and sequence
-      // must continue independently of the added plasma fronts.
-      this.plan=this.index%2 ? this.front : makeVolley(this.wave,this.phase,this.index/2);
-      this.index++;
+      // Insert one sweep after each completed battery volley. Keep the
+      // existing front/volley index independent, even after a dive.
+      if(this.sweepDue){
+        this.plan=this.sweep;
+        // Drop unlaunched railgun follow-ups while giving the pilot
+        // the entire sweep warning. Already airborne projectiles persist.
+        if(boss._bossShots)boss._bossShots.length=0;
+        this.sweep.start(game.player);
+      }else{
+        this.plan=this.index%2 ? this.front : makeVolley(this.wave,this.phase,this.index/2);
+        this.index++;
+      }
       this.lock.set(game.player.x,game.player.y,-20);
       this.next=0;
       this.vent=0;
-      game.particles.weaponTelegraph(this.center.x,this.center.y,this.center.z,cfg.color,1.45);
+      game.particles.weaponTelegraph(this.center.x,this.center.y,this.center.z,this.sweepDue?this.sweep.spec.color:cfg.color,1.45);
     }
-    const power=this.plan ? Math.min(1,1-Math.max(0,boss.specialCd)/cfg.warm) : 0;
+    const power=this.plan ? Math.min(1,1-Math.max(0,boss.specialCd)/warm) : 0;
     // Let the vanes recover after the last round. The next lock still
     // begins with the full warning interval and its authored trajectory.
     this.opening=this.plan ? power : Math.max(0,this.opening-2.45*dt);
@@ -216,8 +239,21 @@ export class BossArsenal {
       if (boss.ringCd!=null) boss.ringCd=Math.max(capital ? 1.72:.92,boss.ringCd);
       const elapsed=-boss.specialCd;
       const isFront=this.plan===this.front;
+      const isSweep=this.plan===this.sweep;
       let finished;
-      if (isFront) {
+      if(isSweep){
+        const move=this.sweep;
+        if(boss.droneCd!=null)boss.droneCd=Math.max(1.9,boss.droneCd);
+        if(!move.live){
+          this.arcs.arm(this.center,0,power,elapsed>=0);
+          if(elapsed>=0){
+            this.recoil=1;
+            this.pulse.position.copy(this.center);
+            boss._broadsideFx(game,this.center,move.spec.color,1.55);
+          }
+        }
+        finished=move.update(dt,game,this.outlet,elapsed,boss.time,Math.min(6.2,3.3+this.wave*.11));
+      }else if (isFront) {
         if (!this.front.launched) this.arcs.arm(this.center,0,power,elapsed>=0);
         if (boss.droneCd!=null) boss.droneCd=Math.max(1.9,boss.droneCd);
         if (elapsed>=0 && !this.front.launched) {
@@ -255,13 +291,15 @@ export class BossArsenal {
       if (finished) {
         this.plan=null;
         this.vent=this.ventDuration;
-        if (cfg.vent || isFront) {
+        this.sweepDue=!isFront&&!isSweep;
+        if (cfg.vent || isFront || isSweep) {
           // Keep the advertised counterattack window clear.
           boss.fireCd=Math.max(boss.fireCd,this.vent);
           boss.spawnCd=Math.max(boss.spawnCd,this.vent+.35);
           if (boss.ringCd!=null) boss.ringCd=Math.max(boss.ringCd,this.vent+.45);
         }
-        boss.specialCd=cfg.rest-.25*(game._bossPhaseNum-1);
+        boss.specialCd=this.sweepDue ? this.ventDuration+this.sweep.spec.warm+.36 :
+          cfg.rest-.25*(game._bossPhaseNum-1);
       }
     }
     this.arcs.flush(boss.time);
@@ -294,6 +332,7 @@ export class BossArsenal {
       markers.instanceMatrix.needsUpdate=true;
     }
     if (this.plan===this.front) game.hud.setVolley(this.front.spec,this.front.launched ? 1-this.front.travel : power);
+    else if(this.plan===this.sweep)game.hud.setVolley(this.sweep.spec,this.sweep.progress);
     else if (this.plan) game.hud.setVolley(cfg,power);
     else if(opening) game.hud.setVolley(cfg,this.vent/this.ventDuration,true);
     else game.hud.setVolley();
@@ -301,11 +340,7 @@ export class BossArsenal {
 
   destroy() {
     this.fx.removeFromParent();
-    for (const m of this.fx.children) {
-      if (m.isInstancedMesh) m.dispose();
-      if (m!==this.front.guide) m.geometry.dispose();
-      m.material.dispose();
-    }
+    releaseTree(this.fx);
     this.plan=null;
   }
 }

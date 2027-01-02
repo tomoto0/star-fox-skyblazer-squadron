@@ -76,7 +76,7 @@ function pilot(seed){
         }
         x=evade;y=climb;boost=false;brake=p.meter>6;
       }
-      const threat=m.rounds.some(b=>b.live&&b.owner!==p&&b.kind==='rocket');
+      const threat=m.lance.committed||m.rounds.some(b=>b.live&&b.owner!==p&&b.kind==='rocket');
       // An amber mine in the sight picture calls for a lateral break.
       const hazard=m.rounds.some(b=>b.live&&b.kind==='mine'&&
         v.subVectors(b.pos,p.pos).length()<150 && v.normalize().dot(p.forward)>.9 &&
@@ -119,13 +119,16 @@ function control([ax,ay,mask],before){
 }
 
 function stats(){
-  return {laser:0,rocket:0,bomb:0,mine:0,roll:0,reflections:0,boost:0,brake:0};
+  return {laser:0,lance:0,lanceHit:0,lanceRoll:0,rocket:0,bomb:0,mine:0,roll:0,reflections:0,boost:0,brake:0};
 }
 function run(map,level,seed,ship){
   const input=pilot(seed),moves=[],player=stats(),rival=stats(),modes={};
   const match=new DuelMatch(map,ship,level,(kind,s,b)=>{
     const team=s===match.pilot?player:rival;
     if(kind==='fire')team[b.kind]++;
+    if(kind==='discharge')team.lance++;
+    if(kind==='strike'&&b.kind==='lance')rival.lanceHit++;
+    if(kind==='reflect'&&b===match.lance)player.lanceRoll++;
     if(kind==='roll')team.roll++;
     if(kind==='reflect')team.reflections++;
   });
@@ -172,4 +175,4 @@ for(const a of arenas){
 if(process.argv.includes('--json')||process.argv.includes('--replay'))console.log(JSON.stringify(rows));
 else console.table(rows.map(({player:p,rival:r,result,seconds,arena,seed,level,quiet,lost})=>
   ({arena,level,seed,result,seconds,quiet,lost,hp:p.hp,vs:r.hp,crashes:p.crashes,rivalCrashes:r.crashes,
-    rockets:r.rocket,bombs:r.bomb,rolls:r.roll})));
+    rockets:r.rocket,bombs:r.bomb,rolls:r.roll,lances:r.lance,lanceHits:r.lanceHit})));

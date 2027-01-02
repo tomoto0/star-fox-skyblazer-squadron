@@ -83,7 +83,7 @@ window.flightOpening = new Promise(resolve => {
   }, options);
   document.addEventListener('visibilitychange', visibility, options);
   window.addEventListener('keydown', keys, { ...options, capture: true });
-  film.src = './assets/video/squadron-flight.mp4?v=flight-48';
+  film.src = './assets/video/squadron-flight.mp4?v=flight-61';
   label();
   watch();
   play();

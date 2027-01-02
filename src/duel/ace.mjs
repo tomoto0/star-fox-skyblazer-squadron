@@ -7,9 +7,9 @@ const delays=[.44,.26,.19];
 // Cadet pauses to line up each volley. Veterans brake into a crossing
 // and conserve fuel for a second turn instead of chasing a tail forever.
 const tactics=[
-  {arc:.924,burst:.59,pause:1.03,cut:.98,breakTime:8.1,lead:.72},
-  {arc:.91,burst:.92,pause:.64,cut:1.58,breakTime:6,lead:1},
-  {arc:.88,burst:1.25,pause:.38,cut:1.78,breakTime:5,lead:1.05}
+  {tail:1.45,rest:2.95,arc:.938,burst:.50,pause:1.23,cut:.98,breakTime:8.1,lead:.72},
+  {tail:1.95,rest:2.45,arc:.925,burst:.72,pause:.91,cut:1.58,breakTime:6,lead:1},
+  {tail:2.42,rest:2.1,arc:.90,burst:1.01,pause:.66,cut:1.78,breakTime:5,lead:1.05}
 ];
 export class Ace {
   constructor(map,level=1){
@@ -24,7 +24,36 @@ export class Ace {
     this.last=new Vector3(0,map.altitude,200);
     this.velocity=new Vector3();this.aim=this.last.clone();this.escape=new Vector3();
     this.order={x:0,y:0};
+    this.pressure=0;this.pass=0;this.flyBy='';this.resetUntil=0;this.nextPass=0;this.closingUntil=0;
     this.mode='merge';this.chase=0;this.evadeUntil=0;this.nextBreak=0;this.lastExchange=0;
+  }
+  // Commit to an exit in world space. A moving target here would keep
+  // bending the break back onto the player's six. Probe both banks and
+  // a climb, keeping the terrain pilot in charge of immediate avoidance.
+  breakAway(s,t){
+    const map=this.map,side=this.pass%2?1:-1;
+    const pattern=this.pass++%3;
+    let best=-Infinity;
+    for(let i=0;i<4;i++){
+      const bank=side*(i%2?-1:1),high=(pattern===1)!==(i>=2);
+      const distance=high?105:pattern===0?142:65;
+      test.copy(s.pos).addScaledVector(s.forward,distance)
+        .addScaledVector(s.right,bank*(high?58:pattern===0?180:201));
+      test.y+=high?185:pattern===0?30:-62;
+      if(map.base!=='space')test.y=Math.min(map.height-95,Math.max(test.y,70));
+      const radius=map.base==='space'?test.length():Math.hypot(test.x,test.z);
+      const score=Math.min(1,trace(map,s.pos,test,13))*500-Math.max(0,radius-map.radius+120)-i*9;
+      if(score>best){
+        best=score;
+        this.escape.copy(test);
+        this.flyBy=high?'climb':pattern===0?'cross':'flank';
+      }
+    }
+    this.disengage=t+this.tactic.rest;
+    this.resetUntil=this.disengage+.42;
+    this.nextPass=this.resetUntil+4+this.level*1.5;
+    this.chase=this.pressure=this.cutUntil=this.fuse=this.dropAt=this.burstEnd=0;
+    this.rearm=Math.max(this.rearm,this.resetUntil);
   }
   // Weapons and strategic choices see a delayed observation, never the
   // other pilot's controls. Near-field collision avoidance runs separately.
@@ -43,6 +72,18 @@ export class Ace {
       const d=delta.subVectors(this.last,s.pos).length();
       const facing=delta.normalize().dot(s.forward);
       this.chase=d<212 && facing<.7?this.chase+delay:0;
+      // Count sustained rear pressure even if a quick jink briefly breaks
+      // the firing arc. Also alternate close merges and climbing fly-bys.
+      const pursuing=visible&&d<322&&facing>.64&&this.velocity.dot(delta)>12;
+      this.pressure=t<this.resetUntil?0:pursuing?this.pressure+delay:Math.max(0,this.pressure-delay*1.35);
+      if(visible&&d<204&&facing>.72&&this.velocity.dot(delta)<0)this.closingUntil=t+1.3;
+      const merge=t<this.closingUntil&&d<122;
+      const stalemate=this.pass>0&&t>this.nextPass+2.6&&d<226;
+      const pass=visible&&facing<.41&&t>this.nextPass&&!this.dropAt&&(merge||stalemate);
+      if(t>=this.disengage&&!game.lance?.active&&
+          (this.pressure>=tactic.tail||pass)){
+        this.breakAway(s,t);
+      }
       // Only break for ordnance on an approach, in unobstructed air.
       const threat=game.rounds.find(b=>{
         if(!b.live||b.owner===s||b.jammed||b.kind==='laser')return false;
@@ -75,8 +116,9 @@ export class Ace {
       // Follow a missed pass with a short escape, choosing the side
       // with more runway. Do not extend out of a firing opportunity.
       const circling=t-this.lastExchange>tactic.breakTime && d<308;
-      if(visible&&!cutting&&facing<.53&&t>this.nextBreak&&
+      if(visible&&!cutting&&facing<.53&&t>this.nextBreak&&t>this.disengage&&
           (circling||this.chase>3.9)){
+        this.flyBy='extend';
         this.disengage=t+[2.5,1.4,1.1][this.level];
         this.nextBreak=t+7;this.chase=0;
         if(circling)this.lastExchange=t;
@@ -140,7 +182,7 @@ export class Ace {
           this.aim.x+=Math.sin(t)*72;
         }
       }else if(t<this.disengage){
-        this.aim.copy(this.escape);this.mode='extend';
+        this.aim.copy(this.escape);this.mode=this.flyBy;
       }else if(cutting && facing<.84){
         this.mode='cut';
       }else if(d>304){
@@ -149,9 +191,9 @@ export class Ace {
         if(map.id==='drift')this.aim.y+=95*Math.sin(t*.65);
         if(map.id==='cascade')this.aim.x+=70*Math.cos(t*.62);
       }
-      out.boosting=(this.mode==='extend'&&d>68&&s.meter>42)||(d>512&&facing>.65&&s.meter>44);
+      out.boosting=(t<this.disengage&&d>68&&s.meter>42)||(d>512&&facing>.65&&s.meter>44);
       out.braking=!out.boosting&&s.meter>5&&
-        (this.mode==='cut'||(d<117&&visible&&facing>.72&&this.velocity.dot(s.forward)>20&&s.meter>29));
+        (this.mode==='cut'||(t>=this.disengage&&d<117&&visible&&facing>.72&&this.velocity.dot(s.forward)>20&&s.meter>29));
       // A burst starts on contact, never on a global timer. A short
       // window around the nose allows fire during a crossing pass.
       const firingArc=d<148?.64:tactic.arc;
@@ -174,6 +216,10 @@ export class Ace {
       if(this.fuse&&t>=this.fuse&&d<127&&facing>.86){
         out.bomb=true;this.fuse=0;
       }
+    }
+    if(t<this.resetUntil){
+      out.shoot=out.lock=out.mine=out.bomb=false;
+      this.fuse=this.dropAt=0;
     }
     if(t>=this.burstEnd||!game.sight)out.shoot=false;
     // A pursuer cannot turn a full circle inside the bore. Keep flying

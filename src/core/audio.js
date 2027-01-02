@@ -570,6 +570,29 @@ export class AudioEngine {
   }
 
   /* ---------------- game SFX ---------------- */
+  // A charging winch and ceramic latch precede the actual discharge.
+  // Never schedule the firing sound here: cover or a kill can cancel it.
+  induction(warm,size) {
+    if (!this.ctx || !this.enabled) return;
+    const t=this.ctx.currentTime, pitch=3/size;
+    this._noise(t,.12,.12,'bandpass',1570,1.6,{freqEnd:540});
+    this._osc('triangle',108*pitch,t,warm*.89,.081,{slideTo:930*pitch,a:warm*.54,lp:1470});
+    this._osc('sine',71*pitch,t,warm*.85,.088,{slideTo:298*pitch,a:warm*.59});
+    this._noise(t,warm*.87,.075,'bandpass',420,2.2,{freqEnd:3710,a:warm*.46});
+  }
+
+  lance(length,size) {
+    if (!this.ctx || !this.enabled) return;
+    const t=this.ctx.currentTime, pitch=3/size;
+    this._noise(t,.13,.18,'highpass',3200);
+    this._osc('sine',179,t,.44,.23,{slideTo:42});
+    this._osc('sawtooth',553*pitch,t,length+.18,.074,{slideTo:89*pitch,lp:1200,delaySend:.09});
+    for(const side of [-1,1]){
+      this._noise(t+.019*(side+1),length+.22,.106,'bandpass',2080+side*313,1.35,
+        {freqEnd:420,pan:side*.52});
+    }
+  }
+
   laser(level = 1) {
     if (!this.ctx || !this.enabled) return;
     const t = this.ctx.currentTime;

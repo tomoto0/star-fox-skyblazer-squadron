@@ -8,7 +8,7 @@ Three.js で動く 3D シューティング。キャンペーンと、自由飛�
 
 [ChatGPT Sites でプレイ](https://skyblazer-squadron.tomoto-7691.chatgpt.site/) · [オープニング映像](assets/video/squadron-flight.mp4) · [PV 用画像と Google Flow 素材](assets/promo/)
 
-ゲームを開くと全 26 Wave を収録した 80 秒のプレイ映像が始まります。音声が制限された場合は **Turn Sound On**、すぐに遊ぶ場合は映像下の **Skip** を選びます。再生終了後は **Select Sortie** から出撃できます。
+ゲームを開くと、全 26 Wave と Air Duel の 4 戦場を収録した 2 分間の PV **Homeward Flight** が始まります。音声が制限された場合は **Turn Sound On**、すぐに遊ぶ場合は映像下の **Skip** を選びます。再生終了後は **Select Sortie** から出撃できます。
 
 | 配信先 | プレイ範囲 | 中断データ |
 | --- | --- | --- |
@@ -16,6 +16,24 @@ Three.js で動く 3D シューティング。キャンペーンと、自由飛�
 | Node.js / Manus | Waves 1–12 are free. A one-time purchase unlocks Waves 13–26. | ゲストはブラウザ内。サインイン時はアカウントに保存 |
 
 iPhone では Safari で開き、共有メニューから「ホーム画面に追加」を選びます。[Apple の操作案内](https://support.apple.com/guide/iphone/open-as-web-app-iphea86e5236/ios) も参照できます。
+
+### ボスの必殺技
+
+ボスは一斉射撃に続いて固有のビームを放ち、放熱後にプラズマ波を使います。点線はビームの通り道です。狙いが固定されたら、画面上部の **CLIMB / DIVE / BANK LEFT / BANK RIGHT** に従って移動するか、交差する瞬間にバレルロールで回避できます。複数の光線に触れても、1回の技で被弾するのは1度までです。放熱中は光っている弱点を狙えます。
+
+| Wave | Boss | 追加した技と軌道 |
+| --- | --- | --- |
+| 3 | Tempest Ray | Storm Skimmer　水平方向に弧を描く |
+| 6 | Cascade Warden | Twin Cascades　2本の光線が上から収束する |
+| 9 | Ember Serpent | Cinder Whip　炎が上下にうねりながら横切る |
+| 12 | Dread Sovereign | Siege Pincer　左右の砲から斜めに交差する |
+| 14 | Obsidian Matriarch | Orchid Sting　花弁状に開いて中央へ戻る |
+| 16 | Rift Harbinger | Gravity Well　螺旋を描いて中心を通過する |
+| 18 | Sable / Nightjar | Night Stitch　左右に振れながら上下からすれ違う |
+| 21 | Corona Engine | Helios Rise　両側から弧を描きながら上昇する |
+| 26 | Zenith Ark | Totality　3本が別々の曲線を描いて交差する |
+
+キャンペーン中の THORNE は斜めに薙ぎ払う **REDLINE**、MK-II は両側から挟み込む **GHOST TALONS** を使います。
 
 ### Air Duel
 
@@ -28,11 +46,17 @@ iPhone では Safari で開き、共有メニューから「ホーム画面に�
 | Ember Crown | Follow the amber lights through the lava tube, then climb over the crater rim. | Single arena |
 | Periapsis Drift | Lose a pursuer inside the crystal asteroid or turn through the orbital dock. | Single arena |
 
+**Air Duel の操縦**　⌘ Command を長押しすると全 6 機種で最大 3.50 倍まで加速します。⌥ Option を長押しすると 0.42 倍まで減速し、旋回半径が小さくなります。ゲージが空になったら両方のキーを離して再充電します。B で放つボムは加速中も発射方向に自機より速く進み、もう一度 B を押すと起爆します。THORNE とキャンペーンの加速上限は 2.20 倍です。
+
+Q / E、または ← / →（A / D）の同じ方向を 250 ms 以内に 2 回押すとバレルロールします。回転中に受けたレーザーは相手に向かって一度だけ反射します。回転が終わる直前の 75 ms は次のロールを先行入力できます。
+
 4 戦場のトンネルはどちらの入口からでも通り抜けられます。岩山とトンネルの描画、機体と弾の衝突判定、CPU の視界には同じ三角形メッシュを使っています。壁際の誘導灯に沿って飛び、出口を抜けてから旋回すると安全です。岩柱、隕石、宇宙ドックにも描画と共通の形状を使います。
 
 Titan は Air Duel で最大 HP 135 とロール反射範囲 +20% を維持し、標準機より旋回速度が 6% 低くなります。キャンペーンの操作性は従来どおりです。
 
-THORNE はすれ違いざまに連射し、ブレーキを使って旋回の内側に入ります。Pilot と Ace では背後を取ると機雷を投下することがあります。ボムと機雷は合わせて 1 発です。**MINE DEPLOYING** が出たら進路をずらしてください。**MISSILE / ROLL** のタイミングでロールすると、接近したミサイルの誘導を切れます。ミサイルはそのまま直進します。
+THORNE は短い連射と減速旋回を組み合わせます。追尾が続いたときや至近距離ですれ違ったときは、周囲の地形に応じて横切る、上昇する、側面へ回り込むといった行動に切り替えます。この間は攻撃が止まり、反撃のチャンスになります。Pilot と Ace では背後を取ると機雷を投下することがあります。ボムと機雷は合わせて 1 発です。**MINE DEPLOYING** が出たら進路をずらしてください。**MISSILE / ROLL** のタイミングでロールすると、接近したミサイルの誘導を切れます。ミサイルはそのまま直進します。
+
+**CRIMSON LANCE** は THORNE の旋回砲です。**LANCE CHARGING** の間は進路を予測し、発射前に照準を固定します。**ROLL** が出たらバレルロール、**BREAK** が出たら急旋回で射線を外すのが有効です。岩山やドックの壁でも光線を遮れます。
 
 **Node.js / Manus** · The arena selector and hangar show US dollars. Choose USD, JPY, EUR or GBP at checkout. Each additional battlefield costs US$1.49, ¥150, €1.19 or £1.19 once. Sign in with the same pilot account to restore your purchases. The campaign and fighters are separate. See [Payments](PAYMENTS.md).
 
@@ -131,7 +155,7 @@ npm start
 npm run build:sites
 ```
 
-FFmpeg が必要です。空の `dist/` に静的サイト一式を出力します。別の空ディレクトリは `npm run build:sites -- ./dist-next` のように指定できます。配信元のルートに `index.html` と `play.js` が来るように配置します。ゲーム中の BGM は AAC 64 kbps に変換し、機体テクスチャを軽量化します。オープニングとエンディングの MP4 はそのままコピーします。オープニングだけで約 83 MB あるので、公開時には配信先の転送上限を確認してください。
+FFmpeg が必要です。空の `dist/` に静的サイト一式を出力します。別の空ディレクトリは `npm run build:sites -- ./dist-next` のように指定できます。配信元のルートに `index.html` と `play.js` が来るように配置します。ゲーム中の BGM は AAC 64 kbps に変換し、機体テクスチャを軽量化します。オープニングとエンディングの MP4 はそのままコピーします。公開時には配信先の転送上限を確認してください。
 
 [ビルドスクリプト](tools/build-sites.mjs) は後半の Wave スクリプトを含め、アカウント画面や決済 API を除外します。**この出力は全コース公開用です。通常版の公開ディレクトリとは分離してください。** Sites の登録情報は静的サイト側の `.openai/hosting.json` で管理します。
 
@@ -160,7 +184,7 @@ The [store bundler](server/bundles.mjs) strips `serverOnly:` from both browser b
 - Pilot HQ の新型 5 機は [vector_fleet.blend](tools/vector_fleet.blend) の機種別コレクションで確認できます。[生成スクリプト](tools/vector_fleet.py) を編集し、`blender -b --factory-startup --python-exit-code 1 -P tools/vector_fleet.py` を実行すると、原型と `src/refit/vectorFleetData.mjs` を上書きします。[ゲーム側](src/refit/vectorFleet.mjs) は選択した機体を展開し、左右でメッシュを共有します。`node --test tools/tests/flight51.mjs tools/tests/flight52.mjs tools/tests/flight53.mjs` で面の向き、翼端、塗装、格納庫での回転表示、噴射口、発射位置、連射速度、接触判定、性能表示とボスのリアクターを検査できます。格納庫の小型画像は [assets/ui/fleet](assets/ui/fleet) にある各機体の 288 × 168 px の透過 PNG です。
 - 敵機の可動板は [spoilers.blend](tools/spoilers.blend) の 3 種類を共有します。[生成スクリプト](tools/spoilers.py) の変更後は `blender -b -t 2 --python-exit-code 1 -P tools/spoilers.py` を実行します。ヒンジの位置と開閉量は [squadron.mjs](src/refit/squadron.mjs)、飛行雲は [自機・僚機](src/refit/flightWake.mjs) と [敵機](src/refit/wingVapour.mjs) に分かれています。
 - 僚機音声を差し替えたら `python3 tools/voice_levels.py` で音量データを再生成します。撃墜時には 3 人から 1 人を選び、その人の 3 種類の叫びから直前と異なる 1 本を流します。音声は OpenAI Sound で制作しました。
-- オープニングは全 26 Wave の戦闘、9 つのボス戦、僚機の英語通信をオリジナル曲に合わせて編集した PV です。1080p、30 fps、H.264 / AAC、約 83 MB。先頭から順に再生でき、スキップ時は動画の読み込みを打ち切ります。
+- オープニングには **Homeward Flight** の軽量版（720p、60 fps、H.264 / AAC、約 77 MB）を使用しています。9 つのボス戦、僚機の英語通信、Air Duel、パイロット 4 人のアニメーションをオリジナル管弦楽曲に合わせて編集しました。動画の先頭に再生情報を配置し、スキップ時は読み込みを打ち切ります。
 
 ### 連続プレイ時のメモリ管理
 
@@ -174,7 +198,7 @@ The [store bundler](server/bundles.mjs) strips `serverOnly:` from both browser b
 npm test
 ```
 
-Air Duel の試走は 2 種類あります。
+Air Duel の試走は 2 種類あります。反応遅延付きの試走では、`rival.lance` が必殺技の発射回数、`rival.lanceHit` が命中回数、`player.lanceRoll` がロールで防いだ回数です。
 
 - `node tools/duel-trials.mjs` は標準機で 4 戦場 × 3 難易度 × 4 通りの操作を試します。遮蔽時は最後に見た位置を使い、100〜167 ms ごとに照準や周囲の地形を判断して 200〜300 ms 後にスティックとボタンに反映します。スティックは 16 段階で、入力の揺れとデッドゾーンを含みます。結果は自動操縦による比較用の数値です。
 - `node tools/duel-trials.mjs --arena=cascade --ship=skyblazer --seeds=34,79 --json` で特定条件を再現できます。`--replay` では 30 Hz のフレーム番号、左右軸、上下軸、ボタンのビットマスクの順に入力変化を記録します。両軸は −16〜16 で、上方向が正です。

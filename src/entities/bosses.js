@@ -945,7 +945,7 @@ class BossBase {
     if (braced && mv.cycles>=2 && this.arsenal) {
       const battery=this.arsenal;
       const reactor=battery.spec.vent && (battery.plan || battery.vent>0);
-      if (reactor || battery.plan===battery.front) mv.t=Math.max(mv.t,.05);
+      if (reactor || battery.plan===battery.front || battery.plan===battery.sweep) mv.t=Math.max(mv.t,.05);
     }
 
     if (mv.t <= 0) {

@@ -139,19 +139,44 @@ function dock(scene,material){
   g.finish(root,material);
   scene.add(root);
 }
-function starfield(scene) {
-  const rand=scatter(2309),data=[],colors=[];
-  for(let i=0;i<3600;i++){
-    const a=rand()*tau,y=2*rand()-1,r=Math.sqrt(1-y*y);
+function starfield(scene,clock) {
+  const rand=scatter(2309),data=[],colors=[],flux=[];
+  for(let i=0;i<4900;i++){
+    const a=rand()*tau;
+    const y=i<3350?2*rand()-1:.26*Math.sin(a+.42)+(rand()+rand()-1)*.25;
+    const r=Math.sqrt(1-y*y);
     data.push(2400*r*Math.cos(a),2400*y,2400*r*Math.sin(a));
-    const f=rand()**3;
-    colors.push(.25+f*.71,.33+f*.54,.55+f*.45);
+    const f=rand()**5,warm=rand()>.77;
+    colors.push(warm?.95:.48+f*.28,.57+f*.24,warm?.42:.96);
+    flux.push(f*(i<3350?1:.55),a*5.44+i*.12);
   }
   const geo=new T.BufferGeometry();
   geo.setAttribute('position',new T.Float32BufferAttribute(data,3));
   geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
-  const stars=new T.Points(geo,new T.PointsMaterial({size:1.45,sizeAttenuation:false,
-    vertexColors:true,fog:false,transparent:true,opacity:.82,depthWrite:false}));
+  geo.setAttribute('flux',new T.Float32BufferAttribute(flux,2));
+  const stars=new T.Points(geo,new T.ShaderMaterial({
+    vertexColors:true,transparent:true,depthWrite:false,blending:T.AdditiveBlending,uniforms:{clock},
+    vertexShader:`
+      attribute vec2 flux;
+      varying vec3 tint;
+      varying float power;
+      uniform float clock;
+      void main(){
+        tint=color;power=flux.x;
+        gl_PointSize=1.42+6.7*flux.x*flux.x+.24*sin(clock*.82+flux.y);
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }`,
+    fragmentShader:`
+      varying vec3 tint;
+      varying float power;
+      void main(){
+        vec2 p=abs(gl_PointCoord-.5);
+        float r=length(p);
+        float spike=exp(-min(p.x,p.y)*41.)*max(0.,1.-r*2.)*power;
+        float disc=exp(-r*r*(13.+73.*power));
+        gl_FragColor=vec4(tint,(.49+.61*power)*disc+spike*.28);
+      }`
+  }));
   scene.add(stars);
   return stars;
 }
@@ -227,17 +252,34 @@ function embers(scene,clock,map){
 function debrisBelt(scene){
   const rng=scatter(6037);
   const material=new T.MeshStandardMaterial({color:0x8b8a9d,flatShading:true,roughness:.9});
-  const belt=new T.InstancedMesh(new T.IcosahedronGeometry(1,0),material,862);
+  // Reserve a denser, chipped silhouette for the large fragments. Tiny
+  // grit still shares a single low-detail mesh at this viewing distance.
+  const small=new T.InstancedMesh(new T.IcosahedronGeometry(1,0),material,862);
+  const stone=new T.IcosahedronGeometry(1,2);
+  const pos=stone.attributes.position;
+  for(let i=0;i<pos.count;i++){
+    const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i);
+    const worn=.9+.13*Math.sin(4*x-2*y)+.12*Math.cos(6*z+x)+.088*Math.sin(x*9-y*5+2*z);
+    pos.setXYZ(i,worn*x,Math.min(.62,worn*y),worn*z);
+  }
+  stone.computeVertexNormals();
+  const large=new T.InstancedMesh(stone,material,862);
+  const belt=new T.Group();
+  belt.add(small,large);
+  small.count=large.count=0;
   const pose=new T.Object3D();
-  for(let i=0;i<belt.count;i++){
+  for(let i=0;i<862;i++){
     const a=tau*rng(),r=1440+520*rng(),w=1.6+19*rng()**4;
     pose.position.set(r*Math.cos(a),(rng()-.5)*169+34*Math.sin(3*a),r*Math.sin(a));
     pose.rotation.set(rng()*tau,a,rng()*tau);
     pose.scale.set(w*(.8+.5*rng()),w*.6,w*1.42);
-    pose.updateMatrix();belt.setMatrixAt(i,pose.matrix);
+    pose.updateMatrix();
+    const batch=w>9?large:small;
+    batch.setMatrixAt(batch.count++,pose.matrix);
   }
   belt.rotation.set(.4,0,-.37);
   scene.add(belt);
+  return belt;
 }
 
 export class ArenaWorld{
@@ -278,8 +320,8 @@ export class ArenaWorld{
     this.vista.uniforms.leafSun=this.sky.uniforms.uSunDir;
     if(orbit){
       dock(scene,this.vista);
-      this.stars=starfield(scene);
-      debrisBelt(scene);
+      this.stars=starfield(scene,this.clock);
+      this.belt=debrisBelt(scene);
       this.sky.skyDecor.visible=true;
       this.decor=this.sky.skyDecor.children.filter(o=>o!==this.sky.giant.root && o.visible);
       for(const o of this.decor)o.visible=false;
@@ -364,6 +406,7 @@ export class ArenaWorld{
     this.clouds?.update(this.emitters,quality,camera.matrixWorldInverse);
     if(this.water)this.water.value=this.clock.value;
     if(this.stars){
+      this.belt.rotation.y+=dt*.0022;
       this.stars.position.copy(camera.position);
       this.sky.skyDecor.position.copy(camera.position);
     }

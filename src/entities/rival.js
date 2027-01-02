@@ -1,3 +1,4 @@
+import { Sweep } from './sweep.mjs';
 import { deflector } from '../refit/flightkit.mjs';
 import { pursuitDepth } from '../game/drive.mjs';
 import { sweptContact } from '../core/util.js';
@@ -18,6 +19,11 @@ import { PLAYER_Z } from './player.js';
 export class RivalDuel {
   constructor(scene, game) {
     this.scene = scene;
+    // One reusable weapon per variant. The scene outlives individual fights.
+    this.sweeps=[new Sweep('thorne'),new Sweep('phantom')];
+    for(const weapon of this.sweeps)scene.add(weapon.rig.root);
+    this.emitter=new THREE.Vector3();
+    this.outlet=port=>this.emitter.set(port*2.16,.68,-1.8).applyMatrix4(this.mesh.matrixWorld);
     this.game = game;
     this.mesh = buildArwing({ wing: 0xdc2848, darkWing: 0x161224, engine: 0xff3b52, variant: 'rival' });
     this.mesh.scale.setScalar(1.36);
@@ -84,6 +90,11 @@ export class RivalDuel {
 
   start(tier = 1) {
     this.tier = tier >= 2 ? 2 : 1;
+    this.sweep=this.sweeps[this.tier-1];
+    for(const weapon of this.sweeps)weapon.reset();
+    this.nextSweep=this.tier===2?3.6:4.2;
+    this.time=0;
+    this.sweeping=false;
     this.airframe={mesh:this.mesh,radius:5.8,tier:'heavy',hull:rivalHulls[this.tier-1],phase:0};
     this.active = true;
     this._done = false;
@@ -121,6 +132,8 @@ export class RivalDuel {
   }
 
   end() {
+    this.sweep?.reset();
+    this.sweeping=false;
     this.active = false;
     this.mesh.visible = false;
     this.overdriveRing.visible = false;
@@ -244,6 +257,36 @@ export class RivalDuel {
     }
   }
 
+  _signature(dt,game){
+    this.time+=dt;
+    const s=this.sweep;
+    if(!this.sweeping){
+      if(this.time<this.nextSweep||this.rolling||this.railWindup>0||this.hp<=0)return;
+      // Regain separation instead of starting a sweep from behind the camera.
+      if(this.pos.z>-79){
+        this._tailing=false;
+        this.wp.set(this.pos.x*.6,55,-131);
+        this.wpT=.75;
+        return;
+      }
+      this.sweeping=true;
+      this.ignite=this.time+s.spec.warm;
+      s.start(game.player);
+      this.wp.set(clamp(game.player.x*.62,-126,126),clamp(game.player.y+17,26,77),-114);
+      this.wpT=s.spec.warm+s.spec.duration+.2;
+      this._tailing=false;
+    }
+    this.fireCd=Math.max(this.fireCd,.86);
+    this.mesh.updateMatrixWorld();
+    const stopped=this.pos.z>-53||this.hp<=0;
+    if(stopped||s.update(dt,game,this.outlet,this.time-this.ignite,this.time,1.65)){
+      s.reset();
+      this.sweeping=false;
+      this.nextSweep=this.time+(stopped?1.3:this.tier===2?7:8.5);
+      game.hud.setVolley();
+    }else game.hud.setVolley(s.spec,s.progress);
+  }
+
   update(dt, player, proj, game) {
     const P = player;
     this.wpT -= dt;
@@ -324,7 +367,7 @@ export class RivalDuel {
     rig.flapR.rotation.x = damp(rig.flapR.rotation.x, -pitch + turn, 13, dt);
     rig.turbineRing.rotation.z += dt * (6 + 6 * Math.abs(roll) + this.phase * 2);
     for (const brake of rig.airBrakes) {
-      brake.rotation.x = damp(brake.rotation.x, this.railWindup > 0 ? -.71 : 0, 14, dt);
+      brake.rotation.x = damp(brake.rotation.x, this.railWindup > 0 || this.sweeping ? -.71 : 0, 14, dt);
       brake.userData.glowMat.emissiveIntensity = .12 - 3 * brake.rotation.x;
     }
 
@@ -361,6 +404,7 @@ export class RivalDuel {
       }
     }
 
+    this._signature(dt,game);
     // Fire weapons at the player
     this.fireCd -= dt;
     if (this.fireCd <= 0 && this.hp > 0 && !this.rolling) {

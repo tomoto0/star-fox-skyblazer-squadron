@@ -135,12 +135,17 @@ test('Guest distribution excludes all paid scripts, landmarks, bosses, movie and
   assert.match(html,/id="btn-hud-exit"/);
   const opening=await (await fetch(origin+'/opening.js')).text();
   assert.match(opening,/squadron-flight[.]mp4/);
-  const teaser=await fetch(origin+'/assets/video/squadron-flight.mp4',{headers:{Range:'bytes=0-65535'}});
+  // A 60 fps track has a larger sample table. Check both codecs in the
+  // front-loaded metadata, before the first media payload.
+  const teaser=await fetch(origin+'/assets/video/squadron-flight.mp4',{headers:{Range:'bytes=0-262143'}});
   assert.equal(teaser.status,206);
   assert.equal(teaser.headers.get('content-type'),'video/mp4');
   const mp4=Buffer.from(await teaser.arrayBuffer());
-  assert.equal(mp4.length,65536);
-  assert(mp4.includes('moov') && mp4.includes('avc1') && mp4.includes('mp4a'));
+  assert.equal(mp4.length,262144);
+  const moov=mp4.indexOf('moov'),mdat=mp4.indexOf('mdat');
+  assert(moov>0 && mdat>moov);
+  const metadata=mp4.subarray(moov,mdat);
+  assert(metadata.includes('avc1') && metadata.includes('mp4a'));
   assert.equal((await fetch(origin+'/assets/video/squadron-flight.jpg',{method:'HEAD'})).status,200);
   assert.equal((await fetch(origin+'/dist/play.js')).status,404);
   for (const secret of ['ZENITH ARK DOWN','RIFT SIGNATURE COLLAPSED','skyblazer_ending_movie.mp4','ending_majestic.mp3']) {

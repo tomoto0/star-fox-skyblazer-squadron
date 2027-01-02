@@ -1,5 +1,7 @@
+import {ThorneLance} from './lance.mjs';
 import {Vector3} from 'three';
 import {aircraft,cross,fly,trace} from './flight.mjs';
+import {CRUISE} from '../game/drive.mjs';
 import {Ace} from './ace.mjs';
 
 const target=new Vector3(),delta=new Vector3(),rel=new Vector3(),aim=new Vector3();
@@ -16,6 +18,7 @@ export class DuelMatch {
     this.pilot=aircraft(ship,1,map);
     this.ace=aircraft('skyblazer',-1,map);
     this.ai=new Ace(map,level);
+    this.lance=new ThorneLance(level);
     this.rounds=Array.from({length:56},round);
     this.time=0;this.left=180;this.extra=false;this.result=null;
     this.sight=true;
@@ -106,6 +109,12 @@ export class DuelMatch {
         if(rel.lengthSq()>.0000001)b.vel.applyAxisAngle(rel.normalize(),dt*2.65);
       }else b.vel.copy(target).multiplyScalar(284);
     }
+    // The pilot can reach 161 m/s even after launching a 145 m/s bomb.
+    // Increase thrust along its original bearing, never home or pull it back.
+    if(b.kind==='bomb' && b.owner===this.pilot){
+      const minimum=CRUISE*(b.owner.speedFactor+.6);
+      if(b.vel.lengthSq()<minimum*minimum)b.vel.setLength(minimum);
+    }
     b.prev.copy(b.pos);b.pos.addScaledVector(b.vel,dt);b.life-=dt;
     const wall=trace(this.map,b.prev,b.pos,laser?.12:.45);
     // A dropped charge coasts forward. No contact damage during its
@@ -162,7 +171,12 @@ export class DuelMatch {
     if(this.sight&&p.pos.distanceToSquared(e.pos)<8**2){
       for(const s of [p,e])if(!s.damageCd){s.damageCd=.85;this.hurt(s,10,'impact');}
     }
-    this.weapons(p,e,input,dt);this.weapons(e,p,cmd,dt);
+    this.weapons(p,e,input,dt);
+    this.lance.tick(this);
+    if(this.lance.active||this.time<this.ai.resetUntil){
+      e.lock=0;
+      this.ai.dropAt=this.ai.fuse=this.ai.burstEnd=0;
+    }else this.weapons(e,p,cmd,dt);
     for(const b of this.rounds)if(b.live)this.moveRound(b,dt);
     if(p.hp<=0||e.hp<=0)this.result=p.hp===e.hp?'DRAW':p.hp<=0?'DEFEAT':'VICTORY';
     else if(this.extra && (p.hp<hp||e.hp<enemyHp))this.result=p.hp<hp&&e.hp<enemyHp?'DRAW':p.hp<hp?'DEFEAT':'VICTORY';
@@ -172,7 +186,10 @@ export class DuelMatch {
       else if(this.extra)this.result='DRAW';
       else {this.extra=true;this.left=30;this.fx('extra',p);}
     }
-    if(this.result)this.fx('end',this.result==='VICTORY'?e:p);
+    if(this.result){
+      this.lance.stop(this.time,0);
+      this.fx('end',this.result==='VICTORY'?e:p);
+    }
   }
   advance(dt,input){
     // Button edges apply once per display frame even when substepping.

@@ -1,6 +1,7 @@
+import { LanceRig } from '../refit/lance.mjs';
 import * as T from 'three';
 import { ArenaWorld } from './landscape.mjs';
-import { trace } from './flight.mjs';
+import { bankAngle, trace } from './flight.mjs';
 import { buildFighter } from '../refit/advancedFleet.mjs';
 import { buildArwing } from '../entities/shipFactory.js';
 import { animateAirframe } from '../refit/vectorFleet.mjs';
@@ -82,6 +83,8 @@ export class DuelView {
     this.fx.clear();
     this.scene.add(game.sceneryPool);
     try{
+      this.lance=new LanceRig(0xff2457);
+      this.scene.add(this.lance.root);
       this.world=new ArenaWorld(game,this.scene,match.map);
       this.models=[model(this.scene,match.pilot,game.career.data.extras),model(this.scene,match.ace,[])];
     }catch(error){this.dispose();throw error;}
@@ -99,6 +102,13 @@ export class DuelView {
     const p=b?.pos||s.pos,{x,y,z}=p;
     const hero=s.side===1,fx=this.fx;
     switch(kind){
+      case 'windup':audio.induction(b.spec.warm,b.radius);break;
+      case 'discharge':
+        audio.lance(b.duration,b.radius);
+        fx.muzzle(b.from.x,b.from.y,b.from.z,1.48,0xff2457);
+        fx.ring(b.from.x,b.from.y,b.from.z,{color:0xff7e9b,radius:9,dur:.3});
+        break;
+      case 'scorch':fx.sparks(b.end.x,b.end.y,b.end.z,1.55);break;
       case 'fire':
         if(b.kind==='rocket')audio.missileLaunch();
         else if(b.kind==='bomb'||b.kind==='mine')audio.bomb(hero);
@@ -128,13 +138,17 @@ export class DuelView {
     const {m,trails,arcs}=rig;
     m.visible=s.hp>0;
     m.position.copy(s.pos);
-    const spin=s.rollTime?s.roll*(1-s.rollTime/.62)*Math.PI*2:0;
-    m.quaternion.copy(s.q);m.rotateZ(s.bank-spin);
+    m.quaternion.copy(s.q);m.rotateZ(bankAngle(s));
     arcs.visible=s.rollTime>0;
     if(arcs.visible)arcs.children[0].material.opacity=.14+.36*Math.sin(s.rollTime*Math.PI/.62);
-    const boost=Math.max(0,s.speedFactor-1),brake=Math.max(0,1-s.speedFactor);
+    const boost=Math.min(1.36,Math.max(0,s.speedFactor-1)),brake=Math.max(0,1-s.speedFactor);
     const d=m.userData;
-    animateAirframe(d,this.match.time*6,s.lock,boost,brake);
+    const charge=s.side<0&&this.match.lance.active?this.match.lance.power:s.lock;
+    animateAirframe(d,this.match.time*6,charge,boost,brake);
+    if(s.side<0)for(const panel of d.airBrakes??[]){
+      panel.rotation.x=-.69*charge;
+      panel.userData.glowMat.emissiveIntensity=.12+2.16*charge;
+    }
     if(d.turbineRing)d.turbineRing.rotation.z+=dt*(5+boost*11);
     for(const glow of d.engineGlows||[])glow.scale.setScalar(glow.userData.glowSize*(.92+.47*boost-.44*brake+.05*Math.cos(this.match.time*39)));
     if(d.flapL)d.flapL.rotation.x=-.48*s.lift-.52*s.turn;
@@ -144,12 +158,19 @@ export class DuelView {
       t.mesh.visible=m.visible;
       // World motion already advances the wake. Do not add the rail wind.
       if(dt>0)t.update(dt,0,Math.max(boost,Math.abs(s.turn)));
-      t.uniforms.uOpacity.value=.42+.26*boost+(spin?.3:0);
+      t.uniforms.uOpacity.value=Math.min(1,.42+.26*boost+(s.rollTime?.3:0));
     }
   }
   update(dt){
-    const {pilot:p,ace:e,map,rounds}=this.match;
+    const {pilot:p,ace:e,rounds}=this.match;
     this.pose(p,this.models[0],dt);this.pose(e,this.models[1],dt);
+    const lance=this.match.lance;
+    this.lance.root.visible=lance.active;
+    if(lance.active){
+      this.lance.begin(this.match.time,lance.power,lance.firing);
+      this.lance.ray(lance.from,lance.end,lance.radius,1.82);
+      this.lance.flush();
+    }
     for(const group of this.shots.values())group.used=0;
     for(const b of rounds){
       if(!b.live)continue;
@@ -174,27 +195,31 @@ export class DuelView {
       if(b.kind==='rocket')this.fx.missileTrail(b.pos.x,b.pos.y,b.pos.z,0xffab43,true);
     }
     for(const {list,used} of this.shots.values())for(let i=used;i<list.length;i++)list[i].visible=false;
-    const cam=this.camera;
+    this.kick=Math.max(0,this.kick-dt);
+    this.frameCamera();
+    this.world.update(dt,this.camera,this.game._qualityIndex);
+    this.fx.update(dt,0);
+  }
+  frameCamera(){
+    const {pilot:p,map}=this.match,cam=this.camera;
     cam.aspect=innerWidth/innerHeight;
     const back=(31-2.9*(p.speedFactor-1))*Math.max(1,.65/cam.aspect);
     v.copy(p.pos).addScaledVector(p.forward,-back).addScaledVector(p.up,6.4);
     const wall=trace(map,p.pos,v,1.2);
     cam.position.lerpVectors(p.pos,v,Math.max(.06,Math.min(1,wall-.035)));
     // Between cliff faces, move through the hull into a clear nose view.
-    if(cam.position.distanceToSquared(p.pos)<12*12){
-      this.models[0].m.visible=false;
-      for(const trail of this.models[0].trails)trail.mesh.visible=false;
-    }
-    this.kick=Math.max(0,this.kick-dt);
+    const shown=p.hp>0&&cam.position.distanceToSquared(p.pos)>=12*12;
+    this.models[0].m.visible=shown;
+    for(const trail of this.models[0].trails)trail.mesh.visible=shown;
     cam.position.addScaledVector(p.right,this.kick*Math.sin(87*this.match.time)*3);
     cam.quaternion.copy(p.q);
     cam.rotateX(-.055);
     cam.rotateZ(p.bank*.11);
     cam.fov=65+8*(p.speedFactor-1);cam.updateProjectionMatrix();cam.updateMatrixWorld();
-    this.world.update(dt,cam,this.game._qualityIndex);
-    this.fx.update(dt,0);
   }
   draw(){
+    // A paused duel still redraws after rotation, with no physics tick.
+    if(this.camera.aspect!==innerWidth/innerHeight)this.frameCamera();
     this.game.renderer.render(this.scene,this.camera);
   }
   dispose(){
