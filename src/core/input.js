@@ -68,7 +68,7 @@ export class Input {
         const now = performance.now();
         if (this._lastTap.dir === dir && (now - this._lastTap.t) <= 250) {
           this.pressedThisFrame.add(dir < 0 ? 'RollLeft' : 'RollRight');
-          this._lastTap.t = 0;
+          this.resetRollTap();
         } else {
           this._lastTap.dir = dir;
           this._lastTap.t = now;
@@ -88,14 +88,14 @@ export class Input {
       // after the last Command key lifts so they cannot stick.
       if ((e.code === 'MetaLeft' || e.code === 'MetaRight') && !this.down('MetaLeft','MetaRight')) {
         for (const c of FLIGHT_KEYS) this.keys.delete(c);
-        this._lastTap.dir = 0;
+        this.resetRollTap();
       }
     });
 
     window.addEventListener('blur', () => {
       this.keys.clear();
       this.pressedThisFrame.clear();
-      this._lastTap.dir = 0;
+      this.resetRollTap();
       this.mouse.down = false;
       this.mouse.rightDown = false;
       this._clearTouchState();
@@ -104,7 +104,7 @@ export class Input {
       if (document.hidden) {
         this.keys.clear();
         this.pressedThisFrame.clear();
-        this._lastTap.dir = 0;
+        this.resetRollTap();
         this.mouse.down = false;
         this.mouse.rightDown = false;
         this._clearTouchState();
@@ -148,6 +148,10 @@ export class Input {
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
     this._bindTouchControls();
+  }
+
+  resetRollTap() {
+    this._lastTap.dir = 0;
   }
 
   /** Relinquish mouse steering (e.g. when keyboard/gamepad steers) and reset wake deadzone. */

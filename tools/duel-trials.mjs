@@ -126,7 +126,8 @@ function run(map,level,seed,ship){
   const match=new DuelMatch(map,ship,level,(kind,s,b)=>{
     const team=s===match.pilot?player:rival;
     if(kind==='flyover'||kind==='shower')team[kind]++;
-    if(kind==='contact')team.contacts++;
+    if(kind==='contact'||kind==='monster'||kind==='meteor')team.contacts++;
+    if(kind==='lane')team[b.meteor?'shower':'flyover']++;
     if(kind==='fire')team[b.kind]++;
     if(kind==='discharge')team.lance++;
     if(kind==='strike'&&b.kind==='lance')rival.lanceHit++;

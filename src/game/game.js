@@ -3,6 +3,7 @@ import { CRUISE as BASE_SCROLL, advanceDrive, resetDrive } from './drive.mjs';
 import { ramDistance, resolveObstacle, WingSweep } from './contact.mjs';
 import { supportDamage } from './support.mjs';
 import { incomingShot, closestSquared, intercepts, clipWorldShot, detonateCharge } from './ordnance.mjs';
+import { DEFLECTION } from './deflection.mjs';
 import { briefings, radio, lossCall, lessons, lessonHint, lessonCue } from '../core/radio.mjs';
 import { FlightRadio } from '../core/flightRadio.mjs';
 import { DamageEffects } from '../refit/damageEffects.mjs';
@@ -1937,7 +1938,7 @@ export class Game {
           if (intercepts(b.previous,bp,e.previous,e.mesh.position,e.radius+3.4,b.until)) {
             this.damageFX.strike(e,bp,b.previous,3,true);
             this.hud.hitConfirm(true);
-            if (this.enemies.hit(e, 5.5 * refMul)) {
+            if (this.enemies.hit(e, DEFLECTION.damage * refMul)) {
               this._handleEnemyKill(e, true, false, { scoreMul: 2.0, tag: 'COUNTER KILL!', style: 'counter-kill' });
               this._flashLight(e.mesh.position, 0x72fff0, 82, 220, 9);
             }
@@ -1946,7 +1947,7 @@ export class Game {
           }
         }
         if (!hitCounter && b.outpost?.alive) {
-          this.outposts.hit(this,b.outpost,5.5*refMul,bp);
+          this.outposts.hit(this,b.outpost,DEFLECTION.damage*refMul,bp);
           hitCounter = true;
         }
         if (!hitCounter && this.boss?.alive) {
@@ -1972,14 +1973,14 @@ export class Game {
       }
 
       const d = Math.sqrt(closestSquared(b.previous,b.mesh.position,start,playerPos,b.until));
-      if (P.rolling && d < 9.5 * (this.build?.reflectRadMul ?? 1)) {
+      if (P.rolling && d < DEFLECTION.radius * (this.build?.reflectRadMul ?? 1)) {
         b.deflected = true; b.wall=0;
         if (this.mission) this.mission.deflect++;
         this.flightRadio.signal('reflect');
         b.targetWingmate = null;
         // Aim reflected shot back toward the nearest enemy ahead for true Star Fox counters!
         const bp = b.mesh.position;
-        const spd = Math.max(195, b.vel.length() * 2.05);
+        const spd = Math.max(DEFLECTION.minSpeed, b.vel.length() * DEFLECTION.speedMul);
         let counterTarget = null, bestD = 260;
         for (const c of this._lockCandidates()) {
           const cp = c.pos();
@@ -1998,7 +1999,7 @@ export class Game {
         b.core.material.color.setHex(0xeaffff);
         if (b.ring) { b.ring.visible = true; b.ring.material.color.setHex(0x66fff0); b.ring.scale.setScalar(1.38); }
         b.mesh.lookAt(_v1.copy(bp).add(b.vel));
-        b.life = 2.2;
+        b.life = DEFLECTION.life;
         this.addScore(5);
         P.triggerDeflect();
         audio.deflect();

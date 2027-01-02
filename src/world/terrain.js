@@ -14,6 +14,7 @@ import { makeCourse, sectionType, courseContact, advanceCourse, animateCourse, m
 import { skyNoise } from './skyMeshes.mjs';
 import { meadow, cataract, skerries } from './ecology.mjs';
 import { Vapour } from './vapour.mjs';
+import { RailScenery } from './railScenery.mjs';
 import { waterBindings, mirrorGLSL } from './waterMirror.mjs';
 import { drift } from './geology.mjs';
 import { Landscape, buildFrontier, frontierFloor, vistaMaterial, distantLandmarks } from './frontier.mjs';
@@ -1371,7 +1372,9 @@ function meteorImpactSite(radius, base, top, accent, material = cliffMat) {
 export class Terrain {
   constructor(scene) {
     this.scene = scene;
-    this.group = new THREE.Group();
+    this.underlayMat = new THREE.MeshToonMaterial({ color: 0x35284a, gradientMap: toonGradient() });
+    this.scenery = new RailScenery(this.underlayMat);
+    this.group = this.scenery.mesh;
     scene.add(this.group);
     this.zone = null;
     this.vistaClock={value:0};
@@ -1397,7 +1400,6 @@ export class Terrain {
     this._nextVirtual = 0;
 
     this._buildWater();
-    this._buildUnderlay();
     this._buildImpactMarks();
 
     for (let i = 0; i < NUM_CHUNKS; i++) {
@@ -1432,23 +1434,13 @@ export class Terrain {
   }
 
   reflectSky(sky) {
+    this.scenery.reflectSky(sky);
     this.vistaMat.uniforms.leafSun=sky.uSunDir;
     for (const mat of FLUID_MATS) {
       mat.uniforms.uSky=sky.uMid;
       mat.uniforms.uHorizon=sky.uHorizon;
       mat.uniforms.uSunDir=sky.uSunDir;
     }
-  }
-
-  _buildUnderlay() {
-    const geo = new THREE.PlaneGeometry(4400, 3000);
-    geo.rotateX(-Math.PI / 2);
-    this.underlayMat = new THREE.MeshToonMaterial({ color: 0x35284a, gradientMap: toonGradient() });
-    this.underlay = new THREE.Mesh(geo, this.underlayMat);
-    this.underlay.position.set(0, -6.2, -1000);
-    this.underlay.userData.noCollide = true;
-    this.underlay.visible = false;
-    this.scene.add(this.underlay);
   }
 
   /** Grounded heavy impacts leave a short-lived, pooled material response. */
@@ -1525,7 +1517,6 @@ export class Terrain {
       if (zone.water.glint) this.waterMat.uniforms.uSpecular.value.set(zone.water.glint);
     }
     this.floorMaterial = FLOOR_MATS[zone.id] ?? null;
-    this.underlay.visible = !zone.water && !zone.frontier;
     this.vistaMat.uniforms.fogTint.value.setHex(zone.fog.color);
     this.vistaMat.uniforms.fogEnd.value=zone.fog.far;
     fullGame: if(zone.frontier && !this.frontierTiles.has(zone.id) && (zone.id!=='belt' && zone.id!=='syzygy'))
@@ -1563,6 +1554,7 @@ export class Terrain {
     this.approach = !!spec?.boss;
     this._nextVirtual = -NUM_CHUNKS * CHUNK_LEN;
     if (zone) this.zone = zone;
+    this.scenery.setStage(wave,this.zone);
     // Keep time spent in menus and retries from advancing the approach.
     this.chunks.forEach((chunk,i) => {
       chunk.userData.virtualZ = -i*CHUNK_LEN;
@@ -1573,6 +1565,7 @@ export class Terrain {
 
   releaseStage() {
     this.campaign = false;
+    this.scenery.releaseStage();
     for (const chunk of this.chunks) this._clear(chunk);
     this.zone = null;
     for (const mark of this.impactMarks) mark.visible = false;
@@ -1880,6 +1873,7 @@ export class Terrain {
   /** Hide far terrain past fog-relevant range while retaining full-rate chunk recycling. */
   setDrawDistance(distance = 1500) {
     this._drawDistance = clamp(distance, 780, 1800);
+    this.scenery.setDrawDistance(this._drawDistance);
   }
 
   /* ---------- collidable obstacle registry ----------
@@ -3573,6 +3567,7 @@ export class Terrain {
     this.time += dt;
     plantClock.value=this.vistaClock.value=this.time;
     this._scrollStep = scrollSpeed*dt;
+    this.scenery.update(dt,this._scrollStep);
     this._courseTime += dt;
     this._ambientAccumulator += dt;
     const animateAmbient = this._ambientAccumulator >= this._ambientInterval;

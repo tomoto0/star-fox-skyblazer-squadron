@@ -1,5 +1,5 @@
 import {Vector3,MathUtils} from 'three';
-import {bankAngle,trace} from './flight.mjs';
+import {rollAngle,trace} from './flight.mjs';
 
 // A gimballed dorsal mount. Only the charging stage can acquire a contact.
 // Once committed, the gun follows a fixed line across the predicted pass.
@@ -22,18 +22,28 @@ export class ThorneLance {
     this.radius=2.65;this.duration=.54;
   }
   stop(t,delay){
-    this.next=t+delay;
+    // Cutting a sweep short is not a cancelled wind-up. Once discharged,
+    // even the last frame of an interrupted sweep owes the normal cooldown.
+    this.next=t+(this.firing?Math.max(delay,this.spec.rest):delay);
     this.active=this.firing=this.committed=false;
   }
   tick(m){
     const {ace:e,pilot:p,map,time:t}=m;
     const {warm,commit,rest,damage,lead}=this.spec;
-    if(!this.active&&(t<this.next||t<m.ai.resetUntil||
-      m.encounters?.incoming(p,map,2.6)))return;
-    const bank=bankAngle(e);
+    if(t<m.ai.resetUntil||m.ai.order.holdFire){
+      if(this.active)this.stop(t,3);
+      return;
+    }
+    // Never start a second urgent warning on top of a collision course.
+    if(!this.active&&(t<this.next||m.encounters?.incoming(p,map,2.6)||
+      m.hazards?.threat?.(p)||m.hazards?.next-t<warm+this.duration&&m.hazards?.next>=t))return;
+    const bank=e.bank+rollAngle(e);
     this.from.copy(e.pos).addScaledVector(e.up,1.62*Math.cos(bank)).addScaledVector(e.right,-1.62*Math.sin(bank));
     if(!this.active){
       const d=this.ray.subVectors(p.pos,e.pos).length();
+      // A tail run has a hard time budget. Save the telegraph for an
+      // approach that can finish rather than extending pursuit to fire.
+      if(t+warm>m.ai.runUntil)return;
       // Never compete with a pending conventional attack or start behind cover.
       // At first wait for a clean pass. In long turning fights slew the
       // gimbal across the flank instead of waiting for a head-on merge.

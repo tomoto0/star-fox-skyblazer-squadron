@@ -37,6 +37,10 @@ canvas.addEventListener('webglcontextrestored', () => {
   game.onContextRestored?.();
 }, false);
 
+// A side-by-side window can take keyboard focus without hiding this tab.
+// Both events can fire; onTabHidden only pauses active flights and never resumes them.
+window.addEventListener('blur', () => game.onTabHidden?.());
+
 // Suspend GPU work while tab is hidden and auto-pause active gameplay so players never die off-tab
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {

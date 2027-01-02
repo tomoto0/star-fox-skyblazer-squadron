@@ -3,6 +3,7 @@ import { releaseTree } from '../core/release.mjs';
 import * as THREE from 'three';
 import { ArcField } from '../refit/arcField.mjs';
 import { PressureWave } from './pressureWave.mjs';
+import { BossSignature } from './bossSignature.mjs';
 import { fitMechanisms } from '../refit/bossWorks.mjs';
 import { buildBattery } from '../refit/bossBattery.mjs';
 import { specials, makeVolley, firingVector } from './volley.mjs';
@@ -61,49 +62,6 @@ function guides(color) {
   return {lines,trace,flush};
 }
 
-function shock(color) {
-  // A rippled ion front expands from the physical barrel on discharge.
-  const mesh=new THREE.Mesh(new THREE.RingGeometry(.18,1,128,12),new THREE.ShaderMaterial({
-    transparent:true,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,depthWrite:false,
-    forceSinglePass:true,
-    uniforms:{tint:{value:new THREE.Color(color)},power:{value:0},time:{value:0}},
-    vertexShader:`
-      varying vec2 p;
-      uniform float time;
-      void main(){
-        p=position.xy;
-        vec3 q=position;
-        float a=atan(p.y,p.x);
-        float r=length(p);
-        float fold=sin(7.*a+time+3.*r)+.37*cos(15.*a-time*.83);
-        q.z=.069*fold*r+.52*(1.-r*r)+.043*sin(28.*r-time);
-        q.xy*=1.+.026*fold;
-        gl_Position=projectionMatrix*modelViewMatrix*vec4(q,1.);
-      }`,
-    fragmentShader:`
-      varying vec2 p;
-      uniform vec3 tint;
-      uniform float power,time;
-      void main(){
-        float a=atan(p.y,p.x);
-        float r=length(p)+.024*sin(6.*a+time)+.01*cos(11.*a-time);
-        float crest=exp(-abs(r-.88)*72.)+.47*exp(-abs(r-.69)*54.);
-        float rays=pow(.5+.5*sin(17.*a+time),8.)*smoothstep(.23,.86,r)*(1.-smoothstep(.85,1.,r));
-        // Pale blue afterglow behind a hot annulus. Tangential
-        // streamers accelerate into the rim as the reactor opens.
-        float arc=4.*a+time*.83+sin(7.*a-time*.51)+r*5.;
-        float fil=pow(max(0.,cos(arc*3.+sin(arc)*2.)),11.);
-        float foam=pow(.5+.5*cos(arc-32.*r+time*2.3),4.);
-        float shell=exp(-abs(r-.77)*7.)*(.09+.29*fil+.18*foam);
-        float rim=1.-smoothstep(.91,1.,length(p));
-        vec3 glow=mix(tint*1.51,vec3(1.68,1.77,2.),.51*crest+.22*fil);
-        gl_FragColor=vec4(glow,power*(crest+.51*rays+shell)*rim);
-      }`,
-  }));
-  mesh.renderOrder=4;
-  return mesh;
-}
-
 // Three broken arcs rotate around each exposed reactor, leaving the
 // target itself clear. A second, inset edge recedes into the socket.
 function ventMarkers(capacity) {
@@ -145,7 +103,7 @@ export class BossArsenal {
     this.articulate=fitMechanisms(boss,this.rig,wave);
     this.arcs=new ArcField(this.spec.color);
     this.paths=guides(this.spec.color);
-    this.pulse=shock(this.spec.color);
+    this.pulse=new BossSignature(wave,this.spec.color,boss.weakpoints.length);
     this.fx=new THREE.Group();
     this.vents=ventMarkers(boss.weakpoints.length);
     this.pose=new THREE.Object3D();
@@ -167,6 +125,7 @@ export class BossArsenal {
     this.vent=0;
     this.recoil=0;
     this.opening=0;
+    this.retired=false;
   }
 
   // Attach the warning and the shot to the same joint, even when the
@@ -182,6 +141,7 @@ export class BossArsenal {
   }
 
   update(dt,game,scroll) {
+    if (this.retired) return;
     const boss=this.boss, cfg=this.spec;
     const warm=this.sweepDue?this.sweep.spec.warm:cfg.warm;
     const core=boss.headWeak ?? boss.core;
@@ -205,6 +165,7 @@ export class BossArsenal {
       this.plan=null;
       this.front.reset();
       this.arcs.reset();
+      this.pulse.reset();
       this.paths.flush(0,boss.time);
       boss.specialCd=Math.max(boss.specialCd,(this.sweepDue?this.sweep.spec.warm:cfg.warm)+.38);
       this.fx.visible=false;
@@ -242,6 +203,7 @@ export class BossArsenal {
     this.articulate(boss.time,this.opening,this.recoil);
     this.arcs.begin(dt);
     this.fx.visible=!!this.plan || this.recoil>0;
+    const attack=this.plan, elapsed=-boss.specialCd;
     if (this.plan) {
       // Keep a clear beat around a special. Normal weapons resume after
       // it, without banking up a second volley during the warning.
@@ -249,7 +211,6 @@ export class BossArsenal {
       boss.fireCd=Math.max(capital ? 1.32:.46,boss.fireCd);
       if (capital) boss.spawnCd=Math.max(1.9,boss.spawnCd);
       if (boss.ringCd!=null) boss.ringCd=Math.max(capital ? 1.72:.92,boss.ringCd);
-      const elapsed=-boss.specialCd;
       const isFront=this.plan===this.front;
       const isSweep=this.plan===this.sweep;
       let finished;
@@ -260,7 +221,6 @@ export class BossArsenal {
           this.arcs.arm(this.center,0,power,elapsed>=0);
           if(elapsed>=0){
             this.recoil=1;
-            this.pulse.position.copy(this.center);
             boss._broadsideFx(game,this.center,move.spec.color,1.55);
           }
         }
@@ -269,7 +229,7 @@ export class BossArsenal {
         if (!this.front.launched) this.arcs.arm(this.center,0,power,elapsed>=0);
         if (boss.droneCd!=null) boss.droneCd=Math.max(1.9,boss.droneCd);
         if (elapsed>=0 && !this.front.launched) {
-          this.pulse.position.copy(this.center);
+          this.pulse.ignite(this.center,this.lock);
           boss._broadsideFx(game,this.center,cfg.color,1.45);
           this.recoil=1;
         }
@@ -281,7 +241,8 @@ export class BossArsenal {
           const src=this.origin(s.port);
           // Use the same physical outlet as the actual shot. A submerged
           // turret or either of the axial weapons falls back to the core.
-          if(delay<cfg.warm) this.arcs.arm(src,src.equals(this.center)?0:s.port,
+          const port=src.equals(this.center)?0:s.port;
+          if(delay<cfg.warm) this.arcs.arm(src,port,
             1-Math.max(0,delay)/cfg.warm,delay<=0);
           const dst=this.to.set(this.lock.x+s.x,this.lock.y+s.y,this.lock.z);
           if (delay>0) {
@@ -291,8 +252,8 @@ export class BossArsenal {
           }
           const dir=firingVector(this.vector,src,dst,s.speed,.35*scroll);
           game.proj.fireEnemy(src,dir,s.type,s.speed);
+          this.pulse.ignite(src,dst,port);
           if (previous===this.next) {
-            this.pulse.position.copy(src);
             boss._broadsideFx(game,src,cfg.color,1.18);
             this.recoil=1;
           }
@@ -316,14 +277,8 @@ export class BossArsenal {
     }
     this.arcs.flush(boss.time);
     this.paths.flush(.53+.47*power,boss.time);
-    this.pulse.visible=power>0 || this.recoil>0;
-    if (this.pulse.visible) {
-      const pulse=this.pulse;
-      if (this.recoil===0) pulse.position.copy(this.center);
-      pulse.scale.setScalar(this.recoil>0?9+27*(1-this.recoil):12+10*(1-power));
-      pulse.material.uniforms.power.value=this.recoil||power*.68;
-      pulse.material.uniforms.time.value=boss.time*7;
-    }
+    this.pulse.update(this,game,attack,elapsed,power);
+    if (this.pulse.visible) this.fx.visible=true;
     const markers=this.vents;
     markers.count=0;
     if (this.vent>0) {
@@ -343,6 +298,12 @@ export class BossArsenal {
       this.fx.visible=true;
       markers.instanceMatrix.needsUpdate=true;
     }
+    // Contact with a sweep/front can end the flight inside update(). Don't
+    // undo _loseLife's hide when opening the vents in the same frame.
+    if (game.state==='gameover') {
+      this.pulse.reset();
+      this.fx.visible=false;
+    }
     if (this.plan===this.front) game.hud.setVolley(this.front.spec,this.front.launched ? 1-this.front.travel : power);
     else if(this.plan===this.sweep)game.hud.setVolley(this.sweep.spec,this.sweep.progress);
     else if (this.plan) game.hud.setVolley(cfg,power);
@@ -351,6 +312,10 @@ export class BossArsenal {
   }
 
   destroy() {
+    if (this.retired) return;
+    this.retired=true;
+    this.pulse.reset();
+    this.fx.visible=false;
     this.fx.removeFromParent();
     releaseTree(this.fx);
     this.plan=null;

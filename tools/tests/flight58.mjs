@@ -75,8 +75,10 @@ for(const map of [atoll(),...['cascade','ember','drift'].map(paidArena)]){
       const end=center.clone().addScaledVector(dir,t.halfLength+80);
       assert.equal(trace(map,p.pos,end,20),Infinity);
       p.q.setFromUnitVectors(p.forward,dir);
-      for(let i=0;i<660;i++)fly(p,{boosting:i<290},1/90,m);
-      assert.ok((p.pos[t.axis]-t[t.axis])*sign>t.halfLength);
+      // Stop 80 units past the exit, before distant rocks or boundary assistance.
+      const clear=()=>(p.pos[t.axis]-end[t.axis])*sign>=0;
+      for(let i=0;i<290&&!clear();i++)fly(p,{boosting:true},1/90,m);
+      assert.ok(clear());
       assert.equal(p.crashes,0);
       const rival=m.ace;
       rival.pos.copy(center);

@@ -1,8 +1,11 @@
-import {CrossingView} from './crossings.mjs';
 import { LanceRig } from '../refit/lance.mjs';
 import * as T from 'three';
 import { ArenaWorld } from './landscape.mjs';
-import { bankAngle, trace } from './flight.mjs';
+import {CrossingView} from './crossings.mjs';
+import { EncounterRig } from './encounterRig.mjs';
+import { rollAngle,trace } from './flight.mjs';
+import { rollPhase } from '../game/barrelRoll.mjs';
+import { createRollArcs,createShieldFx,DEFLECT_FLASH,updateRollFx } from '../entities/rollFx.mjs';
 import { buildFighter } from '../refit/advancedFleet.mjs';
 import { buildArwing } from '../entities/shipFactory.js';
 import { animateAirframe } from '../refit/vectorFleet.mjs';
@@ -13,7 +16,10 @@ import { releaseTree } from '../core/release.mjs';
 import { audio } from '../core/audio.js';
 
 const v=new T.Vector3(),zAxis=new T.Vector3(0,0,1);
-const cyan=0x6ceeff,pink=0xff394f;
+const cyan=0x6ceeff,pink=0xff394f,counterTint=0x66fff0;
+const pilotCounter=b=>b.reflected&&b.owner.side===1;
+// The HUD lingers longer than the campaign's brief shield flare.
+const deflectAge=s=>.45-(s.deflectTime||0);
 
 function model(scene,s,extras){
   const player=s.side===1;
@@ -22,9 +28,15 @@ function model(scene,s,extras){
   scene.add(m);
   const d=m.userData;
   const trails=[d.tipL,d.tipR].map((tip,i)=>new FlightWake(scene,tip,i?1:-1,player?cyan:0xff7047));
+  if(player){
+    // Inherit visibility and heading, but not the model's scale or spin.
+    const frame=new T.Group();
+    frame.scale.setScalar(1/m.scale.x);m.add(frame);
+    return {m,trails,frame,rollArcs:createRollArcs(frame),shieldFx:createShieldFx(frame)};
+  }
   const arcs=new T.Group();
   const hoop=new T.TorusGeometry(8.45,.095,6,36,Math.PI*.58);
-  const glow=new T.MeshBasicMaterial({color:player?cyan:pink,blending:T.AdditiveBlending,transparent:true,depthWrite:false});
+  const glow=new T.MeshBasicMaterial({color:pink,blending:T.AdditiveBlending,transparent:true,depthWrite:false});
   for(let i=0;i<3;i++){
     const arc=new T.Mesh(hoop,glow);
     arc.rotation.z=i*2.1;arc.position.z=i*1.83;
@@ -34,10 +46,10 @@ function model(scene,s,extras){
   return {m,arcs,trails};
 }
 
-function makeShot(kind,team,tint){
-  const group=new T.Group(),color=kind==='bomb'?0x8adfff:team===1?tint:pink;
+function makeShot(kind,team,tint,counter){
+  const group=new T.Group(),color=counter?counterTint:kind==='bomb'?0x8adfff:team===1?tint:pink;
   const outer=new T.MeshBasicMaterial({color,transparent:true,blending:T.AdditiveBlending,depthWrite:false,opacity:.56});
-  const core=new T.MeshBasicMaterial({color:0xfff8de});
+  const core=new T.MeshBasicMaterial({color:counter?0xeaffff:0xfff8de});
   if(kind==='laser'){
     const beam=new T.SphereGeometry(1,8,8);
     const spark=new T.Mesh(beam,core),halo=new T.Mesh(beam,outer);
@@ -64,7 +76,7 @@ function makeShot(kind,team,tint){
     material.userData.shared=true;
     const jet=new T.Mesh(new T.SphereGeometry(.39,8,6),core);
     jet.scale.z=6;jet.position.z=-3;
-    outer.color.setHex(0xff8020);
+    if(!counter)outer.color.setHex(0xff8020);
     const tail=new T.Mesh(jet.geometry,outer);
     tail.scale.set(2.4,2.4,12);tail.position.z=-5;
     group.add(rocket,jet,tail);
@@ -82,26 +94,33 @@ export class DuelView {
     this.shots=new Map();this.kick=0;
     this.tint=laserTint(match.pilot.id,1);
     this.fx.clear();
-    this.scene.add(game.sceneryPool);
+    this.reflectLight=new T.PointLight(0x76fff0,0,110,1.35);
+    this.scene.add(game.sceneryPool,this.reflectLight);
     try{
       this.lance=new LanceRig(0xff2457);
       this.scene.add(this.lance.root);
-      this.crossings=new CrossingView(this.scene,match.encounters);
-      const skin=this.crossings.animal.material;
-      if(match.map.id==='drift'){
-        skin.emissive.setHex(0x452080);skin.color.setHex(0x96caff);
-        skin.metalness=.46;
-      }else if(match.map.id==='cascade')skin.color.setHex(0xffca8a);
       this.world=new ArenaWorld(game,this.scene,match.map);
+      if(match.hazards.sky){
+        this.encounters=new EncounterRig(this.scene);
+        this.crossings=new CrossingView(this.scene,match.encounters);
+        const skin=this.crossings.animal.material;
+        if(match.map.id==='drift'){
+          skin.emissive.setHex(0x452080);skin.color.setHex(0x96caff);
+          skin.metalness=.46;
+        }else if(match.map.id==='cascade')skin.color.setHex(0xffca8a);
+      }
       this.models=[model(this.scene,match.pilot,game.career.data.extras),model(this.scene,match.ace,[])];
     }catch(error){this.dispose();throw error;}
     this.reset(match);
   }
   reset(match){
+    if(this.match!==match)this.match?.hazards.stop();
     this.match=match;
     this.fx.clear();
     this.kick=0;
+    this.encounters?.reset(match.hazards);
     for(const {trails} of this.models)for(const t of trails)t.reset();
+    for(const arc of this.models[0].rollArcs)arc.material.opacity=0;
     match.fx=(...args)=>this.event(...args);
     this.update(0);
   }
@@ -122,6 +141,23 @@ export class DuelView {
         fx.missileImpact(p,18,0xff8f28);
         if(p.distanceToSquared(this.match.pilot.pos)<210**2)audio.impact('heavy');
         break;
+      case 'hazardWarn':case 'hazardPass':
+        audio.hazard(b.meteor?'meteor':b.motion,kind==='hazardPass',v.subVectors(p,s.pos).dot(s.right)/93);
+        break;
+      case 'hazardLand':{
+        const water=y<8.1&&['sea','gorge'].includes(this.match.map.base);
+        const color=water?0x8feaff:0xff912e;
+        fx.ring(x,y,z,{color,radius:19,dur:.44,horizontal:water});
+        fx.sparks(x,y,z,1.6,color);
+        break;
+      }
+      case 'monster':case 'meteor':{
+        const color=kind==='meteor'?0xff912e:0x52ffdc;
+        if(hero){this.kick=.18;audio.playerHit();}else audio.hitTick();
+        fx.ring(x,y,z,{color,radius:13,dur:.28,shell:true});
+        fx.sparks(x,y,z,1.4,color);
+        break;
+      }
       case 'windup':audio.induction(b.spec.warm,b.radius);break;
       case 'discharge':
         audio.lance(b.duration,b.radius);
@@ -139,13 +175,17 @@ export class DuelView {
         if(kind==='impact')fx.sparks(x,y,z,1.6);
         break;
       case 'strike':case 'rock':
-        if(b.kind==='rocket'){fx.missileImpact(b.pos,14,0xff8127);audio.explosion();}
+        if(b.kind==='rocket'){fx.missileImpact(b.pos,14,pilotCounter(b)?counterTint:0xff8127);audio.explosion();}
         else fx.laserImpact(x,y,z,1,false);
         break;
       case 'roll':audio.roll();break;
       case 'lock':audio.lockBeep(hero?1:2);break;
       case 'extra':audio.ui();break;
-      case 'reflect':fx.deflectBurst(x,y,z);audio.impact('bolt');break;
+      case 'reflect':
+        fx.deflectBurst(x,y,z);
+        if(hero){audio.deflect();this.reflectLight.position.copy(s.pos);}
+        else audio.impact('bolt');
+        break;
       case 'blast':fx.bombBlast(x,y,z,1,hero);audio.explosion(true);break;
       case 'end':
         audio.updateEngine(1,0,false,false);
@@ -158,16 +198,23 @@ export class DuelView {
     const {m,trails,arcs}=rig;
     m.visible=s.hp>0;
     m.position.copy(s.pos);
-    m.quaternion.copy(s.q);m.rotateZ(bankAngle(s));
-    arcs.visible=s.rollTime>0;
-    if(arcs.visible)arcs.children[0].material.opacity=.14+.36*Math.sin(s.rollTime*Math.PI/.62);
-    const boost=Math.min(1.36,Math.max(0,s.speedFactor-1)),brake=Math.max(0,1-s.speedFactor);
+    const spin=rollAngle(s),bank=s.bank+spin;
+    m.quaternion.copy(s.q);m.rotateZ(bank);
+    if(rig.frame){
+      rig.frame.rotation.z=-bank;
+      updateRollFx(rig,dt,{time:this.match.time,remaining:s.rollTime,angle:spin,guard:s.id==='titan',
+        deflect:Math.max(0,DEFLECT_FLASH-deflectAge(s))});
+    }else{
+      arcs.visible=s.rollTime>0;
+      if(arcs.visible)arcs.children[0].material.opacity=.14+.36*Math.sin(rollPhase(s.rollTime)*Math.PI);
+    }
+    const boost=Math.max(0,s.speedFactor-1),brake=Math.max(0,1-s.speedFactor);
     const d=m.userData;
     const charge=s.side<0&&this.match.lance.active?this.match.lance.power:s.lock;
     animateAirframe(d,this.match.time*6,charge,boost,brake);
     if(s.side<0)for(const panel of d.airBrakes??[]){
       panel.rotation.x=-.69*charge;
-      panel.userData.glowMat.emissiveIntensity=.12+2.16*charge;
+      if(panel.userData.glowMat)panel.userData.glowMat.emissiveIntensity=.12+2.16*charge;
     }
     if(d.turbineRing)d.turbineRing.rotation.z+=dt*(5+boost*11);
     for(const glow of d.engineGlows||[])glow.scale.setScalar(glow.userData.glowSize*(.92+.47*boost-.44*brake+.05*Math.cos(this.match.time*39)));
@@ -184,22 +231,26 @@ export class DuelView {
   update(dt){
     const {pilot:p,ace:e,rounds}=this.match;
     this.pose(p,this.models[0],dt);this.pose(e,this.models[1],dt);
+    this.reflectLight.visible=this.game._dynamicLightEnabled;
+    this.reflectLight.intensity=p.deflectTime>0?44*Math.exp(-14*deflectAge(p)):0;
     const lance=this.match.lance;
     this.lance.root.visible=lance.active;
     if(lance.active){
-      this.lance.begin(this.match.time,lance.power,lance.firing);
+      this.lance.begin(this.match.time,lance.power,lance.firing,
+        T.MathUtils.clamp((this.match.time-lance.ignition)/lance.duration,0,1));
       this.lance.ray(lance.from,lance.end,lance.radius,1.82);
       this.lance.flush();
     }
     for(const group of this.shots.values())group.used=0;
     for(const b of rounds){
       if(!b.live)continue;
-      const key=b.kind+b.owner.side;
+      const counter=pilotCounter(b);
+      const key=b.kind+b.owner.side+(counter?'counter':'');
       if(!this.shots.has(key))this.shots.set(key,{used:0,list:[]});
       const pool=this.shots.get(key);
       let mesh=pool.list[pool.used++];
       if(!mesh){
-        mesh=makeShot(b.kind,b.owner.side,this.tint);
+        mesh=makeShot(b.kind,b.owner.side,this.tint,counter);
         pool.list.push(mesh);this.scene.add(mesh);
       }
       mesh.visible=true;
@@ -212,12 +263,13 @@ export class DuelView {
         glow.scale.setScalar(1+.5*intensity);
         glow.material.opacity=.24+.47*intensity;
       }
-      if(b.kind==='rocket')this.fx.missileTrail(b.pos.x,b.pos.y,b.pos.z,0xffab43,true);
+      if(b.kind==='rocket')this.fx.missileTrail(b.pos.x,b.pos.y,b.pos.z,counter?counterTint:0xffab43,true);
     }
     for(const {list,used} of this.shots.values())for(let i=used;i<list.length;i++)list[i].visible=false;
     this.kick=Math.max(0,this.kick-dt);
-    this.crossings.update(this.match);
     this.frameCamera();
+    this.crossings?.update(this.match);
+    this.encounters?.update(this.match,this.camera,this.game._qualityIndex);
     this.world.update(dt,this.camera,this.game._qualityIndex);
     this.fx.update(dt,0);
   }
@@ -245,6 +297,7 @@ export class DuelView {
   }
   dispose(){
     const g=this.game;
+    this.match?.hazards.stop();
     g.scene.add(g.sceneryPool);
     this.fx.clear();this.world?.dispose();
     g._releaseEnvironment();

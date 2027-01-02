@@ -773,8 +773,8 @@ body.touch-device .bc-key::after { content: 'TAP'; font-size: 12px; }
 .touch-stick-knob::after { top: 12px; bottom: 12px; left: 50%; width: 1px; }
 /* The pad shares its footprint with the radio layout, including on rotation. */
 body.touch-device {
-  --pad-w: clamp(224px, 26vw, 274px);
-  --pad-h: clamp(224px, 31.25vh, 264px);
+  --pad-w: clamp(229px, 26.4vw, 279px);
+  --pad-h: clamp(229px, 32vh, 268px);
   --stick: 148px;
   --inset-l: max(12px, env(safe-area-inset-left));
   --inset-r: max(12px, env(safe-area-inset-right));
@@ -837,8 +837,8 @@ body.touch-device {
   body.touch-device {
     --stick: clamp(110px, 32vw, 148px);
     /* Leave a gap between the two thumb targets even at 320px. */
-    --pad-w: min(clamp(182px, 55vw, 250px), calc(100vw - var(--inset-l) - var(--inset-r) - var(--stick) - 8px));
-    --pad-h: clamp(173px, 24.3vh, 238px);
+    --pad-w: min(clamp(185px, 56vw, 254px), 100vw - var(--inset-l) - var(--inset-r) - var(--stick) - 8px);
+    --pad-h: clamp(176px, 24.75vh, 242px);
   }
   .touch-stick-knob { width: 50px; height: 50px; margin: -25px 0 0 -25px; }
   .touch-device #dialogue {
@@ -849,8 +849,9 @@ body.touch-device {
 @media (orientation: landscape) and (max-height: 540px) {
   body.touch-device {
     --stick: clamp(100px, 30vh, 134px);
-    --pad-w: clamp(183px, 26vw, 240px);
-    --pad-h: clamp(168px, 50.75vh, 228px);
+    --pad-top-limit: 118px;
+    --pad-w: clamp(186px, 26.4vw, 244px);
+    --pad-h: min(clamp(172px, 51.7vh, 232px), 100dvh - var(--inset-b) - var(--pad-top-limit));
     --inset-b: max(9px, env(safe-area-inset-bottom));
   }
 }
@@ -2015,3 +2016,23 @@ body.touch-device #btn-hud-exit { min-width: 56px; min-height: 36px; touch-actio
 #exit-flight [value="leave"] { color: #ffc6b8; border-color: #e78274; background: #471e30; }
 #exit-flight button:disabled { opacity: .55; }
 #exit-error { color: #ffcbbe; }
+
+@media (orientation: landscape) and (max-height: 300px) {
+  /* Keep Pause and Exit in the top row in both modes on very short screens. */
+  body.touch-device { --pad-top-limit: 68px; }
+  .touch-device #score-panel { display: flex; align-items: center; gap: 5px; }
+  .touch-device #score-strip { flex-direction: column; gap: 0; padding: 2px 5px; }
+  .touch-device #lives { border: 0; padding: 0; font-size: 12px; }
+  .touch-device #score { font-size: 16px; }
+}
+@media (orientation: landscape) and (max-height: 300px) and (max-width: 620px) {
+  /* The wave number must fit between the wing cards and the LOCK key. */
+  .touch-device #wave-banner {
+    left: calc(var(--inset-l) + var(--wing-w) + 4px);
+    right: calc(var(--inset-r) + var(--pad-w) + 4px);
+    top: 28%; container-type: inline-size;
+  }
+  .touch-device #wave-banner-top { font-size: clamp(17px, 20cqw, 30px); letter-spacing: .06em; }
+  .touch-device #wave-banner-sub { font-size: clamp(10px, 11cqw, 13px); letter-spacing: .08em; }
+  .touch-device #dlg-name::after { display: none; }
+}

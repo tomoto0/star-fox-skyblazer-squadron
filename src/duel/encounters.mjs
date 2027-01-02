@@ -1,196 +1,164 @@
-import {Euler,Matrix4,Quaternion,Vector3} from 'three';
-import {trace} from './flight.mjs';
-import {animalProbes,poseProbes} from '../world/wildlife.mjs';
-import {crossesSphere} from '../world/migration.mjs';
+import {Group,Vector3} from 'three';
+import {Visitor} from '../world/wildlife.mjs';
+import {cross,trace} from './flight.mjs';
 
-const routes={
-  atoll:{kind:'Crestwing',name:'CRESTWING',scale:12.5,speed:61,beat:3.8,climb:-6},
-  cascade:{kind:'Crestwing',name:'CRESTWING',scale:10,speed:76,beat:4.7,climb:-6},
-  ember:{kind:'Caldera',name:'LAVA WYRM',scale:17,speed:62,beat:5.4,climb:18},
-  drift:{kind:'Crestwing',name:'STARWING',scale:15,speed:69,beat:2.8,climb:21}
-};
-const up=new Vector3(0,1,0),right=new Vector3(),forward=new Vector3(),turn=new Vector3();
-const a=new Vector3(),b=new Vector3(),rel=new Vector3(),speed=new Vector3(),angles=new Euler();
-const lane=()=>({pos:new Vector3(),prev:new Vector3(),center:new Vector3(),
-  tangent:new Vector3(),vel:new Vector3(),live:false});
+// Components in m/s: across the flight lane, down, towards the merge.
+// Layouts stay on the existing access path. No encounters in test volumes.
+const skies=new Map([
+  ['atoll',   {beast:'Crestwing',motion:'glide',scale:1.20,tint:0xffdda4,flight:[30,12,56],fall:[21,54,66],first:2.35,gap:7.4}],
+  ['cascade', {beast:'Crestwing',motion:'dive', scale:1.04,tint:0x96faff,flight:[32,32,65],fall:[14,61,73],first:2.2,gap:6.9,left:true}],
+  ['ember',   {beast:'Caldera',  motion:'breach',scale:1.45,tint:0xff9a65,flight:[36,18,68],fall:[32,72,85],first:2.4,gap:6.6,fireFirst:true,left:true}],
+  ['drift',   {beast:'Crestwing',motion:'drift',scale:1.33,tint:0xd8affe,flight:[36,24,81],fall:[34,51,89],first:2.5,gap:7.7,fireFirst:true}],
+]);
+const a=new Vector3(),b=new Vector3(),hull=new Vector3(),part=new Vector3(),center=new Vector3();
+const shipRadius=s=>3.6*(s.build.shotRadiusMul||1);
 
-// Time is relative to the crossing. Commit the entire parabola on the
-// warning tick so that a turn, climb, boost or brake can beat it.
-function point(o,t,p){
-  p.copy(o.center).addScaledVector(o.tangent,t);
-  p.y+=o.bend*t*t;
-  return p;
-}
-function clear(map,o,pad){
-  point(o,-o.eta,a);
-  for(let i=1;i<=12;i++){
-    point(o,-o.eta+(o.eta+o.exit)*i/12,b);
-    if(trace(map,a,b,pad)<=1)return false;
-    a.copy(b);
+// Choose the corridor just once, at the sound cue. Never read the controls or
+// steer towards a fighter after the lane lights up. Try the opposite shoulder
+// and a narrower approach in canyons; don't materialise inside a ridge.
+function lane(map,ship,sky,meteor,side,lead){
+  const [across,down,inward]=meteor?sky.fall:sky.flight;
+  const heading=ship.forward.clone().setY(0);
+  if(heading.lengthSq()<.001)heading.copy(ship.up).setY(0);
+  heading.normalize();
+  const right=new Vector3(-heading.z,0,heading.x);
+  const mark=ship.pos.clone().addScaledVector(ship.forward,lead*Math.min(156,ship.vel.dot(ship.forward)));
+  if(map.base!=='space')mark.y=Math.max(14,mark.y);
+  if(trace(map,ship.pos,mark,4)<=1)return null;
+  const pad=meteor?8:6*sky.scale;
+  for(const bank of [side,-side,side*.43,-side*.43]){
+    const vel=heading.clone().multiplyScalar(-inward).addScaledVector(right,-across*bank).setY(-down);
+    const pass=mark.clone().addScaledVector(right,-4*bank);
+    const start=pass.clone().addScaledVector(vel,-lead);
+    if(trace(map,start,pass,pad)<=1||trace(map,ship.pos,start)<=1)continue;
+    const coast=meteor?2.3:1.85;
+    const wall=trace(map,pass,a.copy(pass).addScaledVector(vel,coast),pad);
+    return {start,vel,pass,side:Math.sign(bank),duration:lead+Math.min(wall,1)*coast,land:wall<=1};
   }
-  return true;
-}
-// Keep both aircraft clear of the entry path, including the one that
-// did not seed this pass. Do not drop a hazard on a pilot already there.
-function clearEntry(ship,o,r){
-  const p=ship.pos;
-  point(o,-o.eta,a);
-  point(o,.95-o.eta,b);
-  speed.copy(p).addScaledVector(ship.vel,.95);
-  return !crossesSphere(a,b,p.x,p.y,p.z,speed.x,speed.y,speed.z,r+11);
-}
-function contact(s,from,to,r){
-  for(let wing=-1;wing<=1;wing++){
-    a.copy(s.prev).addScaledVector(s.oldSpan,wing);
-    b.copy(s.pos).addScaledVector(s.span,wing);
-    if(crossesSphere(from,to,a.x,a.y,a.z,b.x,b.y,b.z,r+(wing?1.15:3.2)))return true;
-  }
-  return false;
+  return null;
 }
 
-export class Encounters {
+// Same sub-tick for the hull, articulated wing/tail probe, and cover rays.
+// Check the path back to the body too: a wing protruding through a narrow
+// ridge cannot hurt a fighter on its sheltered side.
+function contact(map,s,e,old,now,r,from,to,stop){
+  const radius=r+shipRadius(s);
+  a.subVectors(old,s.prev).divideScalar(radius);
+  b.subVectors(now,s.pos).divideScalar(radius).sub(a);
+  const u=cross(a.x,a.y,a.z,b.x,b.y,b.z);
+  if(u>1||u>=stop||from+u*(to-from)<(s.side===1?e.pilotArmed:e.armed))return false;
+  hull.lerpVectors(s.prev,s.pos,u);
+  part.lerpVectors(old,now,u);
+  if(trace(map,part,hull)<=1)return false;
+  if(e.meteor)return true;
+  center.lerpVectors(e.prev,e.pos,u);
+  return trace(map,center,part)>1&&trace(map,center,hull)>1;
+}
+
+export class DuelHazards {
   constructor(map){
-    this.route=routes[map.id];
-    this.next=this.route?3.65:Infinity;
-    this.serial=0;this.active=false;
-    this.beast=map.id!=='ember'&&map.id!=='drift';
-    this.lanes=[lane(),lane(),lane()];
-    this.rotation=new Quaternion();this.matrix=new Matrix4();
-    this.size=new Vector3().setScalar(this.route?.scale||1);
-    this.probes=this.route?animalProbes(this.route.kind):[];
+    this.map=map;this.sky=skies.get(map.id);
+    this.time=0;this.next=this.sky?.first;this.serial=0;this.active=null;
+    this.cooldown=new Map();
+    if(!this.sky)return;
+    // The campaign rig supplies BOTH morph targets and their moving hit probes.
+    // One rig per match, never one per pass; DuelView owns its scene lifetime.
+    this.posture={};
+    this.visitor=new Visitor(new Group());
+    this.visitor.show({kind:this.sky.beast,scale:this.sky.scale});
+    this.visitor.active.mesh.material.color.setHex(this.sky.tint);
   }
-
-  schedule(m){
-    const {map,time:t}=m;
-    const n=this.serial,beast=this.beast,side=(n%4<2?1:-1)*(map.id==='cascade'?-1:1);
-    const ship=n%4<2?m.pilot:m.ace;
-    this.next=t+.6;
-    if(ship.warning||m.lance.active||ship.damageCd>0)return;
-    const eta=beast?2.32:1.96;
-    // Integrate the observed bank once. Never read future inputs or
-    // reposition a crossing after it has appeared on either radar.
-    turn.copy(ship.right).multiplyScalar(ship.turn).addScaledVector(ship.up,ship.lift);
-    const angle=Math.min(1.9,turn.length()*eta);
-    const center=this.lanes[0].center.copy(ship.pos);
-    if(angle>.001){
-      const arc=ship.vel.length()*eta/angle;
-      center.addScaledVector(ship.forward,arc*Math.sin(angle))
-        .addScaledVector(turn.normalize(),arc*(1-Math.cos(angle)));
-    }else center.addScaledVector(ship.vel,eta);
-    right.crossVectors(ship.forward,up);
-    if(right.lengthSq()<.001)right.copy(ship.right);
-    right.normalize().multiplyScalar(side);
-    forward.copy(ship.forward).setY(0).normalize();
-    if((map.base!=='space'&&center.y<22)||trace(map,ship.pos,center,10)<=1)return;
-    // A tunnel roof is shelter even when the bore itself is clear.
-    for(const r of map.ridges){
-      if(!r.axis)continue;
-      const across=r.axis==='x'?'z':'x';
-      if(Math.abs(center[r.axis]-r[r.axis])<r.halfLength+25&&
-         Math.abs(center[across]-r[across])<r.shoulder&&center.y<r.height+22)return;
+  announce(m){
+    const i=this.serial,sky=this.sky;
+    const meteor=!!(i%2)!==!!sky.fireFirst,lead=meteor?2.4:2.55;
+    const side=(sky.left?-1:1)*(i%4<2?1:-1)*(meteor?-1:1);
+    // Teach both shapes in the opening merge. Over six passes each aircraft
+    // supplies three lanes, including both hazards. Cover can veto either one.
+    const rival=i%6===2||i%6>=4;
+    let focus=rival?m.ace:m.pilot;
+    let route=lane(m.map,focus,sky,meteor,side,lead);
+    if(!route){
+      focus=rival?m.pilot:m.ace;
+      route=lane(m.map,focus,sky,meteor,side,lead);
     }
-    for(let i=0;i<3;i++){
-      const o=this.lanes[i];
-      o.live=false;
-      if(beast&&i)continue;
-      const j=i===1?-1:i===2?1:0;
-      o.eta=eta+j*.27;
-      o.center.copy(center).addScaledVector(right,j*24).addScaledVector(forward,j*13);
-      o.tangent.copy(right).multiplyScalar(beast?this.route.speed:16+j*9)
-        .addScaledVector(forward,beast?-43:-78+j*8);
-      o.tangent.y=beast?this.route.climb:map.base==='space'?-65:-78;
-      o.bend=beast?14:map.base==='space'?0:-12;
-      o.radius=beast?this.size.x*.44:i?4.4:5.8;
-      o.exit=beast?2.25:0;
-      // Protect the entire beating wingspan or the length of the dragon.
-      // Fragments may strike the surface after the promised crossing.
-      const pad=beast?this.size.x*2.7:o.radius;
-      if(!clearEntry(m.pilot,o,pad)||!clearEntry(m.ace,o,pad)||!clear(map,o,pad)){
-        if(!i)return;
-        continue;
-      }
-      o.live=true;
-      point(o,-o.eta,o.pos);
-      o.vel.copy(o.tangent);o.vel.y-=2*o.bend*o.eta;
+    if(!route){this.next=m.time+.6;return;}
+    const e=this.active={...route,meteor,kind:meteor?'meteor':'monster',motion:sky.motion,
+      born:m.time,armed:m.time+1.15,passAt:m.time+lead,end:m.time+route.duration,
+      pos:route.start.clone(),prev:route.start.clone(),hit:new Set(),sounded:false,
+      radius:meteor?8:(sky.beast==='Caldera'?19:27)*sky.scale,pilotArmed:Infinity};
+    this.next=m.time+(i===0?4.8:sky.gap);this.serial++;
+    m.fx('lane',focus,e);
+    if(!meteor){
+      this.visitor.fresh=true;
+      this.pose(e,0);
     }
-    this.serial++;this.side=side;this.start=t;this.active=true;this.struck=0;
-    this.next=t+8.8+(n*7%5)*.74;
-    this.pose(0,true);
-    m.fx(beast?'flyover':'shower',ship,this.lanes[0]);
+    if(focus===m.pilot||route.pass.distanceToSquared(m.pilot.pos)<370**2||this.threat(m.pilot))this.warn(m,e);
   }
-
-  pose(age,fresh){
-    if(!this.beast)return;
-    const o=this.lanes[0],v=o.vel;
-    const pitch=-Math.atan2(v.y,Math.hypot(v.x,v.z));
-    const bank=.44*this.side*Math.sin(age*1.77+.5);
-    this.rotation.setFromEuler(angles.set(pitch,Math.atan2(v.x,v.z),bank,'YXZ'));
-    this.matrix.compose(o.pos,this.rotation,this.size);
-    const phase=age*this.route.beat+this.side;
-    this.sin=Math.sin(phase);this.cos=Math.cos(phase);
-    poseProbes(this.probes,this.matrix,this.sin,this.cos,fresh);
+  warn(m,e){
+    e.pilotArmed=m.time+1.15;
+    m.fx('hazardWarn',m.pilot,e);
   }
-
-  strike(m,s,o){
-    const bit=s.side>0?1:2;
-    if(s.damageCd||(this.struck&bit))return;
-    if(this.beast){
-      if(s.pos.distanceToSquared(o.pos)>60**2)return;
-      let hit=false;
-      for(const v of this.probes){
-        if(contact(s,v.old,v.now,v.r*this.size.x)){hit=true;break;}
-      }
-      if(!hit)return;
-    }else if(!contact(s,o.prev,o.pos,o.radius))return;
-    if(trace(m.map,s.pos,o.pos)<=1)return;
-    this.struck|=bit;s.damageCd=.85;
-    m.fx('contact',s,o);
-    m.hurt(s,this.beast?7:9,'impact');
+  pose(e,age){
+    const {pos,vel,side}=e,p=this.posture;
+    p.x=pos.x;p.y=pos.y;p.z=pos.z;
+    p.yaw=Math.atan2(vel.x,vel.z);
+    p.pitch=-Math.asin(vel.y/vel.length());
+    p.bank=side*(.22*Math.sin(age*2.2)+(e.motion==='drift'?.48:.09));
+    this.visitor.animate(e,p,age);
+    // Visitor normally leaves rail Z to its parent. Duel positions are absolute.
+    this.visitor.active.mesh.position.z=pos.z;
   }
-
+  // A conservative envelope for decision-making, not the damage volume. The
+  // offset and velocity are relative only for the forecast, never in the API.
+  threat(s){
+    const e=this.active;
+    if(!e||e.hit.has(s))return null;
+    const remaining=e.end-this.time,r=e.radius+shipRadius(s);
+    a.subVectors(e.pos,s.pos).divideScalar(r);
+    b.subVectors(e.vel,s.vel).multiplyScalar(remaining/r);
+    const t=cross(a.x,a.y,a.z,b.x,b.y,b.z)*remaining;
+    if(!Number.isFinite(t)||this.time+t<this.cooldown.get(s)||trace(this.map,s.pos,e.pos)<=1||
+        trace(this.map,s.pos,hull.copy(s.pos).addScaledVector(s.vel,t),3)<=1)return null;
+    return {pos:e.pos,vel:e.vel,radius:e.radius,eta:t};
+  }
+  sweep(m,s,e,from,to,stop){
+    if(e.hit.has(s)||from<this.cooldown.get(s)||s.damageCd>0||s.hp<=0)return;
+    if(e.meteor){
+      if(!contact(m.map,s,e,e.prev,e.pos,e.radius,from,to,stop))return;
+    }else{
+      const v=this.visitor;
+      if(!v.active.samples.some(p=>contact(m.map,s,e,p.old,p.now,p.r*v.scale,from,to,stop)))return;
+    }
+    e.hit.add(s);
+    this.cooldown.set(s,to+3);
+    m.hurt(s,e.meteor?8:9,e.kind);
+  }
   tick(m){
-    if(!this.active){
-      if(m.time>=this.next)this.schedule(m);
-      return;
+    if(!this.sky)return;
+    const from=this.time,to=this.time=m.time,e=this.active;
+    if(!e){if(to+1e-8>=this.next)this.announce(m);return;}
+    if(to<=from)return;
+    const age=to-e.born;
+    e.prev.copy(e.pos);
+    e.pos.copy(e.start).addScaledVector(e.vel,age);
+    if(!e.meteor)this.pose(e,age);
+    if(!Number.isFinite(e.pilotArmed)&&((to<e.passAt&&e.pos.distanceToSquared(m.pilot.pos)<300**2)||this.threat(m.pilot)))this.warn(m,e);
+    if(!e.sounded&&to>=e.passAt-.75&&to>=e.pilotArmed){
+      e.sounded=true;
+      m.fx('hazardPass',m.pilot,e);
     }
-    const age=m.time-this.start;
-    let live=false;
-    for(const o of this.lanes){
-      if(!o.live)continue;
-      const u=age-o.eta;
-      if(u>2.25){o.live=false;continue;}
-      o.prev.copy(o.pos);
-      point(o,u,o.pos);
-      o.vel.copy(o.tangent);o.vel.y+=2*o.bend*u;
-      if(!this.beast){
-        const hit=trace(m.map,o.prev,o.pos,o.radius);
-        if(hit<=1){
-          o.pos.lerpVectors(o.prev,o.pos,hit);
-          o.live=false;m.fx('airburst',m.pilot,o);
-        }
-      }else this.pose(age,false);
-      this.strike(m,m.pilot,o);this.strike(m,m.ace,o);
-      live||=o.live;
+    // Clip the LAST relative sweep, rather than despawning at the start of
+    // a long frame or moving the ship a full tick against a stopped object.
+    if(to>=e.armed){
+      const stop=(e.end-from)/(to-from);
+      this.sweep(m,m.pilot,e,from,to,stop);
+      this.sweep(m,m.ace,e,from,to,stop);
     }
-    if(!live){this.active=false;this.beast=!this.beast;}
+    if(to>=e.end){
+      e.pos.copy(e.start).addScaledVector(e.vel,e.duration);
+      if(e.land&&e.meteor)m.fx('hazardLand',m.pilot,e);
+      this.active=null;
+    }
   }
-
-  // A short extrapolation from visible movement, shared by the HUD and
-  // Thorne's delayed decision loop. Radar never exposes a hidden opponent.
-  incoming(s,map,horizon){
-    if(!this.active||(this.struck&(s.side>0?1:2)))return null;
-    let closest=null,best=horizon;
-    for(const o of this.lanes){
-      if(!o.live)continue;
-      rel.subVectors(o.pos,s.pos);
-      speed.subVectors(o.vel,s.vel);
-      const t=-rel.dot(speed)/(speed.lengthSq()||1);
-      if(t<0||t>best)continue;
-      rel.addScaledVector(speed,t);rel.y+=o.bend*t*t;
-      const margin=(this.beast?this.size.x*2.65:16)+t*t*24;
-      if(rel.lengthSq()>margin*margin||trace(map,s.pos,o.pos)<=1)continue;
-      best=t;closest=o;
-    }
-    return closest;
-  }
+  stop(){this.active=null;this.cooldown.clear();}
 }

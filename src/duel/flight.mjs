@@ -1,27 +1,32 @@
 import {traceRelief} from './relief.mjs';
 import {Vector3,Quaternion,MathUtils} from 'three';
-import {advanceDrive,BRAKE,CRUISE,resetDrive} from '../game/drive.mjs';
+import {advanceDrive,BOOST,BRAKE,CRUISE,resetDrive} from '../game/drive.mjs';
+import {bufferRoll,ROLL_DURATION,rollPhase} from '../game/barrelRoll.mjs';
 import {computeBuildStats} from '../game/upgrades.js';
 
 const vec=()=>new Vector3();
 const {clamp}=MathUtils;
 const a=vec(),b=vec(),c=vec(),axis=vec(),rot=new Quaternion();
 const vertical=vec().set(0,1,0);
+// Both aircraft share a cruise speed; only the pilot gets the higher boost.
+const DUEL_SPEED=1.35;
+const DUEL_CRUISE=CRUISE*DUEL_SPEED;
+const PILOT_BOOST=3.50;
+export const PILOT_MAX_SPEED=DUEL_CRUISE*PILOT_BOOST;
+const airspeed=s=>DUEL_CRUISE*s.speedFactor;
 // Heavy armour keeps its full HP and reflection bonus in a duel, but
 // trades some sustained turn rate for that protection. Rail handling is unchanged.
 export const TITAN_TURN=.94;
-export const DUEL_BOOST=3.50;
-const ROLL_TIME=.62;
 export function aircraft(id,side,map) {
   const build=computeBuildStats({},0,id), pos=new Vector3(-side*31,map.altitude+(side<0?18:0),side*325);
   if(id==='titan')build.steering=TITAN_TURN;
   const ship={id,side,build,pos,prev:pos.clone(),q:new Quaternion().setFromAxisAngle(vertical,side>0?0:Math.PI),
-    oldSpan:vec(),span:vec(),forward:vec(),right:vec(),up:vec(),vel:vec(),bank:0,turn:0,lift:0,roll:0,queuedRoll:0,rollTime:0,rollCd:0,
+    oldSpan:vec(),span:vec(),forward:vec(),right:vec(),up:vec(),vel:vec(),bank:0,turn:0,lift:0,roll:0,rollTime:0,rollCd:0,queuedRoll:0,
     meter:100,hp:build.maxHp,fireCd:0,missileCd:0,bomb:1,lock:0,damageCd:0,flash:0,
     hits:0,shots:0,tail:0,warning:false,crashes:0};
   resetDrive(ship);
   basis(ship);
-  ship.vel.copy(ship.forward).multiplyScalar(CRUISE);
+  ship.vel.copy(ship.forward).multiplyScalar(airspeed(ship));
   return ship;
 }
 function basis(s){
@@ -67,34 +72,35 @@ export function trace(map,from,to,pad=0,hit=null){
 
 const contact={normal:vec(),point:vec()};
 const front=vec(),end=vec(),bounce=vec();
-export function bankAngle(s){
-  return s.bank-(s.rollTime?s.roll*(1-s.rollTime/ROLL_TIME)*Math.PI*2:0);
+export function rollAngle(s){
+  return -s.roll*rollPhase(s.rollTime)*Math.PI*2;
 }
 function span(s,target){
-  const angle=bankAngle(s);
+  const angle=s.bank+rollAngle(s);
   return target.copy(s.right).multiplyScalar(Math.cos(angle)*7.4).addScaledVector(s.up,Math.sin(angle)*7.4);
 }
 export function fly(s,command,dt,game) {
-  const {map}=game;
+  const {map}=game,pilot=s===game.pilot;
   s.prev.copy(s.pos);
   span(s,s.oldSpan);
-  for(const key of ['fireCd','missileCd','rollCd','rollTime','damageCd','flash'])s[key]=Math.max(0,s[key]-dt);
-  const pilot=s.side>0;
-  advanceDrive(s,command,dt,s.build.boostRegenMul,pilot?DUEL_BOOST:undefined);
-  // Match the campaign's 75 ms input buffer. The CPU keeps its recovery.
-  if(command.roll && (!s.rollCd || (pilot && s.rollCd<=.075)))s.queuedRoll=command.roll;
-  if(s.queuedRoll && !s.rollCd){
-    s.roll=s.queuedRoll;
-    s.queuedRoll=0;
-    s.rollTime=ROLL_TIME;s.rollCd=pilot?ROLL_TIME:1.16;
+  if(pilot)bufferRoll(s,s.rollTime,command.roll);
+  for(const key of ['fireCd','missileCd','rollTime','damageCd','flash'])s[key]=Math.max(0,s[key]-dt);
+  advanceDrive(s,command,dt,s.build.boostRegenMul,pilot?PILOT_BOOST:BOOST);
+  // Only Thorne must wait beyond a full rotation. Player taps survive substeps.
+  s.rollCd=pilot?s.rollTime:Math.max(0,s.rollCd-dt);
+  const request=pilot?s.queuedRoll:command.roll;
+  if(request && !s.rollCd){
+    s.roll=request;s.queuedRoll=0;
+    s.rollTime=ROLL_DURATION;s.rollCd=pilot?ROLL_DURATION:1.16;
     game.fx('roll',s);
   }
   const response=1-Math.exp(-8.8*dt);
   s.turn+=(clamp(command.x||0,-1,1)-s.turn)*response;
   s.lift+=(clamp(command.y||0,-1,1)-s.lift)*response;
-  // Blend into a tighter radius as the engines actually slow down.
-  const brakeTurn=pilot?clamp((1-s.speedFactor)/(1-BRAKE),0,1):0;
-  const rate=1.1*(s.build.steering||1)*clamp(1.27-.27*s.speedFactor,.68,1.18)*(1+.36*brakeTurn);
+  // Scale turn rate with deceleration so full brake retains the old turn
+  // radius, without making aiming twitchier at cruise or during a boost.
+  const brakeTurn=1+(DUEL_SPEED-1)*Math.max(0,1-s.speedFactor)/(1-BRAKE);
+  const rate=brakeTurn*1.1*(s.build.steering||1)*clamp(1.27-.27*s.speedFactor,.68,1.18);
   axis.set(s.lift,-s.turn,0);
   const tilt=axis.length();
   if(tilt>.001)s.q.multiply(rot.setFromAxisAngle(axis.normalize(),Math.min(1,tilt)*dt*rate));
@@ -117,8 +123,8 @@ export function fly(s,command,dt,game) {
     s.q.premultiply(rot.setFromAxisAngle(axis.normalize(),angle));
     basis(s);
   }
-  s.vel.copy(s.forward).multiplyScalar(CRUISE*s.speedFactor);
-  const phase=s.rollTime?1-s.rollTime/ROLL_TIME:0;
+  s.vel.copy(s.forward).multiplyScalar(airspeed(s));
+  const phase=rollPhase(s.rollTime);
   if(phase)s.vel.addScaledVector(s.right,s.roll*45*Math.sin(phase*Math.PI));
   p.addScaledVector(s.vel,dt);
   // Sweep the old and new wing positions through a roll. Both tips and
@@ -141,7 +147,7 @@ export function fly(s,command,dt,game) {
       s.q.premultiply(rot.setFromUnitVectors(s.forward,b));
       basis(s);
       span(s,s.span);
-      s.vel.copy(s.forward).multiplyScalar(CRUISE*s.speedFactor);
+      s.vel.copy(s.forward).multiplyScalar(airspeed(s));
     }
     if(!s.damageCd){
       s.damageCd=.88;s.crashes++;
@@ -162,6 +168,6 @@ export function pointAt(s,point,out){
   return out;
 }
 export function terrainAhead(s,map,seconds,extra=7){
-  end.copy(s.pos).addScaledVector(s.forward,seconds*CRUISE*s.speedFactor);
+  end.copy(s.pos).addScaledVector(s.forward,seconds*airspeed(s));
   return trace(map,s.pos,end,extra);
 }

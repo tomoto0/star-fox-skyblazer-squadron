@@ -1,6 +1,8 @@
 import { FlightWake } from '../refit/flightWake.mjs';
 import { laserTint } from '../game/flightWeapons.mjs';
 import { PLAYER_Z, resetDrive } from '../game/drive.mjs';
+import { bufferRoll, ROLL_DURATION, rollDirection } from '../game/barrelRoll.mjs';
+import { createRollArcs, createShieldFx, DEFLECT_FLASH, updateRollFx } from './rollFx.mjs';
 import * as THREE from 'three';
 import { assembly } from '../refit/workshop.mjs';
 import { buildFighter } from '../refit/advancedFleet.mjs';
@@ -30,7 +32,7 @@ export class Player {
     this._buildShadow();
 
     // barrel roll
-    this.rollT = 0; this.queuedRoll = 0; this.rollDur = 0.62; this.rollDir = 0; this.rollAngle = 0;
+    this.rollT = 0; this.queuedRoll = 0; this.rollDur = ROLL_DURATION; this.rollDir = 0; this.rollAngle = 0;
 
     // boost & weapon feel
     this.meter = 100;
@@ -51,8 +53,8 @@ export class Player {
     this.alive = true;
 
     this._buildTrails();
-    this._buildRollFx();
-    this._buildShieldFx();
+    this.rollArcs = createRollArcs(scene);
+    this.shieldFx = createShieldFx(scene);
     this._buildChargeFx();
     this._buildBoostCone();
     this._buildWingpods();
@@ -69,86 +71,6 @@ export class Player {
 
   resetTrails(){
     for(const t of this.trails)t.reset();
-  }
-
-  _buildRollFx() {
-    // Bold Star Fox cel-shaded barrel-roll vortex arcs (STAR_FOX_2.jpeg)
-    this.rollArcs = [];
-    for (let i = 0; i < 4; i++) {
-      const geo = new THREE.TorusGeometry(6.0 + i * 1.25, 0.58 - i * 0.1, 6, 28, Math.PI * 1.28);
-      const mat = new THREE.MeshBasicMaterial({
-        color: i % 2 === 0 ? 0xffffff : 0x9ef0ff,
-        transparent: true, opacity: 0, depthWrite: false, fog: false,
-        blending: THREE.AdditiveBlending,
-      });
-      const m = new THREE.Mesh(geo, mat);
-      this.scene.add(m);
-      this.rollArcs.push(m);
-    }
-  }
-
-  _buildShieldFx() {
-    // Geodesic Fresnel deflector bubble around the Arwing:
-    // shimmers electric cyan during barrel-roll deflections & flares crimson on hull hits.
-    const group = new THREE.Group();
-    const shellGeo = new THREE.IcosahedronGeometry(4.65, 2);
-    const shellMat = new THREE.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      fog: false,
-      blending: THREE.AdditiveBlending,
-      uniforms: {
-        uColor: { value: new THREE.Color(0x66f0ff) },
-        uOpacity: { value: 0.0 },
-        uTime: { value: 0.0 },
-      },
-      vertexShader: /* glsl */`
-        varying vec3 vNormal;
-        varying vec3 vViewPos;
-        varying vec3 vLocalPos;
-        void main() {
-          vLocalPos = position;
-          vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-          vViewPos = -mvPos.xyz;
-          vNormal = normalize(normalMatrix * normal);
-          gl_Position = projectionMatrix * mvPos;
-        }
-      `,
-      fragmentShader: /* glsl */`
-        uniform vec3 uColor;
-        uniform float uOpacity;
-        uniform float uTime;
-        varying vec3 vNormal;
-        varying vec3 vViewPos;
-        varying vec3 vLocalPos;
-        void main() {
-          vec3 N = normalize(vNormal);
-          vec3 V = normalize(vViewPos);
-          float fresnel = pow(1.0 - abs(dot(N, V)), 2.2);
-          float scan = 0.72 + 0.28 * sin(vLocalPos.z * 3.8 - uTime * 14.0);
-          float alpha = clamp((fresnel * 0.92 + 0.12) * scan * uOpacity, 0.0, 1.0);
-          gl_FragColor = vec4(uColor * (1.05 + fresnel * 0.55), alpha);
-        }
-      `,
-    });
-    const shell = new THREE.Mesh(shellGeo, shellMat);
-    group.add(shell);
-
-    const cageGeo = new THREE.EdgesGeometry(new THREE.IcosahedronGeometry(4.72, 1));
-    const cageMat = new THREE.LineBasicMaterial({
-      color: 0xa6fbff,
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
-      fog: false,
-      blending: THREE.AdditiveBlending,
-    });
-    const cage = new THREE.LineSegments(cageGeo, cageMat);
-    group.add(cage);
-
-    group.visible = false;
-    this.scene.add(group);
-    this.shieldFx = { group, shell, shellMat, cage, cageMat };
   }
 
   _buildChargeFx() {
@@ -210,7 +132,7 @@ export class Player {
   }
 
   triggerDeflect() {
-    this._deflectFlashT = 0.28;
+    this._deflectFlashT = DEFLECT_FLASH;
   }
 
   triggerDamageShield() {
@@ -368,10 +290,7 @@ export class Player {
     if (this.y < B.yMin) { this.y = B.yMin; this.vy = Math.max(this.vy, 0); }
 
     /* ---- barrel roll ---- */
-    const roll=input.justPressed('RollLeft','KeyQ') ? -1 : input.justPressed('RollRight','KeyE') ? 1 : 0;
-    // Only buffer a fresh tap in the final 75 ms of the previous roll.
-    // A held key never chains rolls, and a second impulse must wait.
-    if (roll && this.rollT<=.075) this.queuedRoll=roll;
+    bufferRoll(this, this.rollT, rollDirection(input));
     if (this.rollT > 0) {
       this.rollT -= dt;
       const k = 1 - Math.max(this.rollT, 0) / this.rollDur;
@@ -575,51 +494,11 @@ export class Player {
       }
     }
 
-    /* ---- roll swirl fx ---- */
-    for (let i = 0; i < this.rollArcs.length; i++) {
-      const arc = this.rollArcs[i];
-      if (this.rolling) {
-        const k = 1 - this.rollT / this.rollDur;
-        arc.material.opacity = Math.sin(k * Math.PI) * (0.68 - i * 0.12);
-        arc.position.set(this.x, this.y, PLAYER_Z + this.zShift + 1);
-        arc.rotation.z = this.rollAngle * (1.35 + i * 0.35) + i * 1.7;
-        arc.scale.setScalar(0.62 + k * 0.96);
-      } else arc.material.opacity = Math.max(0, arc.material.opacity - dt * 4.5);
-    }
-
-    /* ---- 3D Fresnel energy shield dome ---- */
-    if (this.shieldFx) {
-      const { group, shellMat, cageMat } = this.shieldFx;
-      const rollK = this.rolling ? Math.sin((1 - this.rollT / this.rollDur) * Math.PI) : 0;
-      const defK = this._deflectFlashT / 0.28;
-      const dmgK = this._damageShieldT / 0.45;
-      const opacity = Math.max(rollK * 0.56, defK * 0.95, dmgK * 0.85);
-      if (opacity > 0.015) {
-        group.visible = true;
-        group.position.set(this.x, this.y, PLAYER_Z + this.zShift);
-        group.rotation.set(this.time * 0.9, this.time * 1.5, this.rollAngle * 0.5);
-        const sc = 1.0 + defK * 0.18 + dmgK * 0.10;
-        // Titan's extended deflector reaches beyond the plated engine pods.
-        const guard=m.userData.airframe==='titan';
-        const radius=sc*(guard?1+.4*Math.max(rollK,defK):1);
-        group.scale.set(radius * 1.28, radius * .82, radius * 1.48);
-        shellMat.uniforms.uTime.value = this.time;
-        shellMat.uniforms.uOpacity.value = opacity;
-        if (dmgK > defK && dmgK > rollK * 0.8) {
-          shellMat.uniforms.uColor.value.setHex(0xff526c);
-          cageMat.color.setHex(0xffa676);
-        } else if (defK > 0.05) {
-          shellMat.uniforms.uColor.value.setHex(guard?0xffd465:0xa8fff6);
-          cageMat.color.setHex(0xffffff);
-        } else {
-          shellMat.uniforms.uColor.value.setHex(guard?0xffae42:0x66e8ff);
-          cageMat.color.setHex(0xa8f5ff);
-        }
-        cageMat.opacity = clamp(opacity * (defK > 0.1 ? 0.85 : 0.42), 0, 0.85);
-      } else {
-        group.visible = false;
-      }
-    }
+    updateRollFx(this, dt, {
+      x: this.x, y: this.y, z: PLAYER_Z + this.zShift, time: this.time,
+      remaining: this.rollT, angle: this.rollAngle, guard: m.userData.airframe === 'titan',
+      deflect: this._deflectFlashT, damage: this._damageShieldT,
+    });
 
     /* ---- low-HP engine damage smoke & electrical sparks ---- */
     if (game?.state === 'playing' && game.hp < (game.maxHp ?? 100) * 0.30 && game.particles) {

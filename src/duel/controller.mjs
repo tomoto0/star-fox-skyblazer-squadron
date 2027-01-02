@@ -3,6 +3,7 @@ import { DuelMatch } from './match.mjs';
 import { DuelView } from './view.mjs';
 import { lobby,overlay,DuelHUD } from './hud.mjs';
 import { audio } from '../core/audio.js';
+import { rollDirection } from '../game/barrelRoll.mjs';
 
 const $=id=>document.getElementById(id);
 export class AirDuel {
@@ -11,7 +12,7 @@ export class AirDuel {
     this.arena='atoll';this.level=1;
     this.root.onclick=e=>{
       const button=e.target.closest('button');
-      if(!button||button.disabled||this.busy)return;
+      if(!button||button.disabled||button.dataset.throttle||this.busy)return;
       const restoreFocus=e.detail===0;
       button.blur();
       const {op,arena,ship,level}=button.dataset;
@@ -46,8 +47,37 @@ export class AirDuel {
     this.phase='lobby';this.root.innerHTML=lobby(this);
     if(message)$('ad-message').textContent=message;
   }
+  holdThrottle(e){
+    if(!this.live||this.busy||e.button!==0||this.heldThrottle)return;
+    e.preventDefault();
+    const {currentTarget:button,pointerId}=e;
+    const events=new AbortController();
+    const options={capture:true,signal:events.signal};
+    // The pointer left the canvas near a corner. Don't keep steering there.
+    this.g.input.deactivateMouse();
+    const release=event=>{
+      if(event&&event.pointerId!==pointerId)return;
+      events.abort();
+      if(button.hasPointerCapture?.(pointerId))button.releasePointerCapture(pointerId);
+      this.heldThrottle=null;
+      this.g.input.deactivateMouse();
+    };
+    this.heldThrottle={action:button.dataset.throttle,release};
+    window.addEventListener('pointerup',release,options);
+    window.addEventListener('pointercancel',release,options);
+    button.addEventListener('lostpointercapture',release,options);
+    try{button.setPointerCapture(pointerId);}catch{/* Window listeners cover missing capture. */}
+  }
   controls(enable){
     const i=this.g.input;
+    // Pause (including tab blur), resume, end of match and exit share this path.
+    this.heldThrottle?.release();
+    if(this.hud?.throttle){
+      this.hud.throttle.hidden=!enable;
+      this.hud.markThrottle('');
+    }
+    if(this.match)this.match.pilot.queuedRoll=0;
+    i.resetRollTap();
     i.keys.clear();i.endFrame();i.mouse.down=i.mouse.rightDown=false;
     i.deactivateMouse();i.setTouchEnabled(enable);
   }
@@ -81,7 +111,11 @@ export class AirDuel {
         this.view=new DuelView(g,this.match);
       }
       this.phase='ready';this.timer=3;
-      this.hud=new DuelHUD(this.root,this.match);
+      this.hud=new DuelHUD(this.root,this.match,g.input.touch.capable);
+      for(const button of this.hud.throttle?.children||[]){
+        button.addEventListener('pointerenter',()=>g.input.deactivateMouse());
+        button.addEventListener('pointerdown',e=>this.holdThrottle(e));
+      }
       this.controls(true);this.labels();
       this.hud.update(this);
       audio.playTrack(map.base==='space'?'boss':map.base);
@@ -181,20 +215,23 @@ export class AirDuel {
       return;
     }
     const m=this.match,p=m.pilot;
+    const held=this.heldThrottle?.action;
+    const boosting=i.boosting||held==='boost';
+    const braking=i.braking||held==='brake';
+    this.hud.markThrottle(boosting?'boost':braking?'brake':'');
     if(this.phase==='ready'){
       this.timer-=dt;
-      if(this.timer<=0)this.phase='live';
+      if(this.timer<=0){i.resetRollTap();this.phase='live';}
     }else{
       let x=i.moveX,y=i.moveY;
-      if(!x&&!y&&i.mouse.active){
+      if(!x&&!y&&!held&&i.mouse.active){
         const axis=a=>Math.sign(a)*Math.max(0,Math.abs(a)-.045)*1.7;
         x=axis(i.mouse.nx);y=axis(i.mouse.ny);
       }
       const sens=g.settings.sensitivity||1;
       const drive=p.drive;
-      m.advance(dt,{x:x*sens,y:y*sens*(g.settings.invertY?-1:1),boosting:i.boosting,braking:i.braking,
-        shoot:i.firing,lock:i.chargeHeld,bomb:i.justPressed('KeyB'),
-        roll:i.justPressed('KeyQ','RollLeft')?-1:i.justPressed('KeyE','RollRight')?1:0});
+      m.advance(dt,{x:x*sens,y:y*sens*(g.settings.invertY?-1:1),boosting,braking,
+        shoot:i.firing,lock:i.chargeHeld,bomb:i.justPressed('KeyB'),roll:rollDirection(i)});
       if(p.drive!==drive&&p.drive===1)audio.boost();
       if(m.result){
         this.phase='finish';this.timer=1.65;this.controls(false);

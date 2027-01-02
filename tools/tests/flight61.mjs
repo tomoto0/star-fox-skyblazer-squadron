@@ -25,7 +25,7 @@ test('Air Duel thrust is isolated from Thorne and the campaign. Brake tightens t
       throttle(s,m,{boosting:true});
       const factor=s===p?3.5:2.2;
       near(s.speedFactor,factor);
-      near(s.vel.length()/CRUISE,factor);
+      near(s.vel.length()/(CRUISE*1.35),factor);
       throttle(s,m,{boosting:true});
       assert.equal(s.speedFactor,1);
       assert.ok(s.releaseDrive);
@@ -35,7 +35,7 @@ test('Air Duel thrust is isolated from Thorne and the campaign. Brake tightens t
       throttle(s,m,{braking:true,x:1},90);
       near(s.speedFactor,.42);
       const angle=s.forward.angleTo(before);
-      assert.ok(s===p?angle>1.4:angle<1.2);
+      assert.ok(angle>1.4); // Both aircraft compensate for the faster cruise.
     }
   }
 });
@@ -103,25 +103,44 @@ test('The last 75 ms accept a follow-up roll and a laser reflects to its shooter
   }
 });
 
-test('Thorne abandons a sustained tail, banks away and withholds all fire while repositioning',()=>{
-  for(const level of [0,1,2]){
+test('A sustained tail ends in a reproducible, range-dependent pass with a finite ceasefire',()=>{
+  const dt=1/90;
+  function run(level,gap){
     const m=new DuelMatch(space(),'skyblazer',level),{ace:e,pilot:p,ai}=m;
-    e.pos.set(0,0,0);p.pos.set(0,0,132);p.vel.set(0,0,46);
-    for(let i=0;i<180&&!ai.pass;i++){
-      m.time+=1/60;
-      ai.command(m,e,p);
-    }
-    assert.ok(ai.resetUntil>m.time+2);
-    assert.equal(ai.mode,'cross');
-    m.lance.next=0;
-    for(let i=0;i<90;i++){
-      m.time+=1/60;
-      const order=ai.command(m,e,p);
-      assert.ok(!order.shoot&&!order.lock&&!order.bomb&&!order.mine);
+    p.pos.set(0,0,0);e.pos.set(0,0,gap);e.q.copy(p.q);fly(e,{},0,m);
+    assert.equal(ai.resetUntil,0);
+    while(!ai.resetUntil&&m.time<3)m.step(dt,{});
+    const {time:start}=m,{resetUntil:until,pass}=ai,shots=e.shots;
+    assert.ok(shots>0&&pass&&start<[1.4,1.9,2.7][level]);
+    assert.ok(until-start>=[3,2.45,1.9][level]&&until-start<3.5);
+    // Deliberately keep every channel available. Verify the match and the
+    // independent Lance gate, including ticks between reaction samples.
+    m.lance.next=0;e.lock=1;
+    m.fx=(kind,s)=>{
+      if(s===e&&m.time<until)assert.ok(!['fire','windup','discharge','lock'].includes(kind),kind);
+    };
+    while(m.time+dt<until){
+      m.step(dt,{});
+      const order=ai.order;
+      assert.equal(ai.resetUntil,until);
+      assert.ok(order.holdFire&&!order.shoot&&!order.lock&&!order.bomb&&!order.mine);
+      assert.ok(!ai.dropAt&&!ai.fuse&&!ai.burstEnd&&!e.lock);
+      assert.equal(e.shots,shots);assert.equal(e.bomb,1);
       m.lance.tick(m);
-      assert.ok(!m.lance.active);
+      assert.ok(!m.lance.active&&!m.lance.firing);
     }
-    ai.breakAway(e,m.time);assert.equal(ai.flyBy,'climb');
-    ai.breakAway(e,m.time);assert.equal(ai.flyBy,'flank');
+    const offset=e.pos.clone().sub(p.pos);
+    while(ai.order.holdFire&&m.time<until+.5)m.step(dt,{});
+    assert.ok(m.time>=until&&!ai.order.holdFire,'resume on the next observation');
+    return {pass,start,until,offset};
+  }
+  for(const level of [0,1,2]){
+    const runs=[95,180,240].map(gap=>run(level,gap));
+    assert.deepEqual([95,180,240].map(gap=>run(level,gap)),runs);
+    assert.equal(new Set(runs.map(r=>r.pass)).size,3);
+    const [near,mid,far]=runs.map(r=>r.offset);
+    assert.ok(near.z< -20&&Math.abs(near.x)>40,'overtake, not a label change');
+    assert.ok(mid.z>0&&Math.abs(mid.x)>65&&Math.abs(mid.y)<35,'wide shoulder');
+    assert.ok(Math.abs(far.y)>65&&Math.abs(far.x)<45,'vertical separation');
   }
 });
